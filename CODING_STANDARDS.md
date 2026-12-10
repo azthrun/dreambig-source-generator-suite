@@ -9,7 +9,7 @@ Terms are from `GLOSSARY.md`; the reasons behind rules are in `docs/adr/`.
 - **Pipeline shape.** Find targets with `SyntaxProvider.ForAttributeWithMetadataName`, keyed on the Product's own attribute. The predicate checks syntax kinds only; the transform turns the target into a model and does nothing else; `RegisterSourceOutput` reports diagnostics and emits source from that model alone.
 - **Value-equatable models.** Every model that crosses a pipeline step compares by value: records of strings, numbers, booleans, enums, `TextSpan`/`LinePositionSpan`, other value-equatable records, and collections wrapped in a type with element-wise equality (`ImmutableArray<T>` and arrays compare by reference). A model never holds an `ISymbol`, `SyntaxNode`, `SemanticModel`, `Compilation`, or `Location`; carry a location as data (the scaffold's `LocationInfo`) and rebuild it when reporting.
 - **Whole-compilation inputs are a last resort.** Combining with `CompilationProvider` re-runs the step on every keystroke. Pull the few values the generator needs (e.g. from `ParseOptionsProvider` or `AnalyzerConfigOptionsProvider`) into their own small value-equatable model first.
-- **Cancellation.** Helpers called from a step take the step's `CancellationToken` and pass it on to every Roslyn call that accepts one (CA2016 only covers direct calls).
+- **Cancellation.** A helper called from a step that makes a Roslyn call accepting a `CancellationToken` takes the step's token and passes it on (CA2016 only covers direct calls).
 - **Caching is tested.** Every step that produces a model has a `WithTrackingName` constant, and a test asserts an unrelated edit leaves that step `Cached` or `Unchanged`.
 - **Deterministic output.** The same input always gives byte-identical output: stable ordering (sort by name, never by hash or discovery order), `\n` line endings, no timestamps, paths, or machine data. The only version stamp is the one in `[GeneratedCode]`.
 
@@ -27,7 +27,7 @@ Every generated file is read by a Consumer's compiler with the Consumer's settin
 ## Diagnostics
 
 - **IDs** are `DB<CODE>` plus three digits, numbered in order from `001`. A shipped ID is never renumbered or given a new meaning; a retired rule keeps its ID unused.
-- **Help link** `<repo>/blob/main/src/<Product>/diagnostics/<ID>.md`, and that page exists in the same change, with the sections Cause, Rule description, and How to fix (the scaffold's page is the template). Changing a rule's meaning, severity, or message updates its page.
+- **Help link** `<repo>/blob/main/src/<Product>/diagnostics/<ID>.md`, and that page exists in the same change, with the sections Cause, Rule description, and How to fix (the scaffold's page is the template). Changing a rule's severity or message, or an unshipped rule's meaning, updates its page.
 - **Location** is the narrowest syntax that names the problem (an identifier, not the whole declaration).
 - **Messages** name the Consumer's symbol and say what to change; title and message are Consumer-facing, not generator internals.
 
@@ -52,6 +52,6 @@ The scaffolded tests project shows each kind.
 
 `src/Shared/` is compiled into every generator (ADR 0006).
 
-- Add a helper there only when a second Product needs it; until then it lives in the Product's generator.
+- Add a helper there only when a second Product needs it; until then it lives in the Product's generator. Exception: polyfills every generator needs on `netstandard2.0` (e.g. `IsExternalInit`) belong there from the start.
 - Every type is `internal` and Product-agnostic: no Product names, short codes, or attributes.
 - A change there changes every Product's package; its commit says so, and each Product's next Release notes mention any Consumer-visible effect.

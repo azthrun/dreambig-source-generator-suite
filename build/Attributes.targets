@@ -84,7 +84,8 @@
     full history and tags: a shallow clone (CI without fetch-depth: 0) fails the pack instead of silently skipping.
 
     The baseline package is downloaded from $(DreamBigPackageValidationFeed) (nuget.org's flat container by default)
-    into obj/package-validation/. An intentional break within a major needs a committed CompatibilitySuppressions.xml;
+    into obj/package-validation/. A committed CompatibilitySuppressions.xml is only for a validation false positive or a
+    break no Consumer can observe (CODING_STANDARDS.md "Breaking changes"; a Consumer-breaking change is a major bump);
     generate it with `dotnet pack -p:ApiCompatGenerateSuppressionFile=true`.
   -->
   <PropertyGroup>

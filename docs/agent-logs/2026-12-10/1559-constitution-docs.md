@@ -10,6 +10,7 @@ Finish the constitution (#10): `CODING_STANDARDS.md` with the judgement rules `/
 - `CLAUDE.md`: a "Where things are" pointer list (standards, glossary, ADRs, `new-product`, releasing); the three "Agent skills" subsections condensed to one line each; Agent log and Commits sections kept; hook setup folded into Commits.
 - `README.md`: suite intro, empty Product table, row template, contributor commands, links.
 - R1 review fixes: hook scope stated precisely in `CLAUDE.md`; test, scaffold-claim, nested/generic, cancellation, and `CompatibilitySuppressions.xml` rules narrowed in `CODING_STANDARDS.md`; `## Agent skills` restored in `CLAUDE.md`; `src/Shared/README.md` reduced to a pointer; first-release README row added as step 7 of `docs/releasing.md` and worded the same in all three places.
+- R2 review fixes: cancellation rule scoped to helpers making cancellable Roslyn calls; `IsExternalInit`-style polyfills exempted from the second-Product rule for `src/Shared/`; help-link bullet no longer implies changing a shipped rule's meaning; `build/Attributes.targets` package-validation comment aligned with "Breaking changes".
 
 ## Decisions
 
@@ -19,6 +20,7 @@ Finish the constitution (#10): `CODING_STANDARDS.md` with the judgement rules `/
 - `CLAUDE.md` keeps an `## Agent skills` heading for the issue tracker, triage labels, and domain docs: skills look for that heading, so folding it into "Where things are" broke them.
 - `src/Shared/README.md` points at `CODING_STANDARDS.md` instead of restating the rule, after its copy drifted ("when a Product needs it" vs "a second Product").
 - `CLAUDE.md` hook check says "prints nothing" rather than "prints `.githooks`": `core.hooksPath` may be absolute (it is in the maintainer's clone).
+- `build/Attributes.targets` comment changed (comment only) because it allowed suppressing an intentional break within a major, contradicting `CODING_STANDARDS.md`; one source of truth for when suppression is allowed.
 
 ## Follow-ups
 
