@@ -1,3 +1,12 @@
+## Where things are
+
+- **Writing or reviewing code**: `CODING_STANDARDS.md` holds the judgement rules; build config, analyzers, the hook, and CI enforce the rest.
+- **Terms**: `GLOSSARY.md`. Use its terms (**Product**, **Consumer**, **Product short code**, **Release notes**, **Agent log**) and avoid the synonyms it lists.
+- **Decisions**: `docs/adr/`. Read the ADRs your change touches; flag a change that contradicts one rather than overriding it.
+- **New Product**: `dotnet run tools/new-product.cs -- --name DreamBig.<Name> --code <CODE> [--sample]`; never lay one out by hand.
+- **Releasing**: `docs/releasing.md`.
+- **Issues, triage labels, domain docs**: `docs/agents/`. Issues live in GitHub Issues for azthrun/dreambig-source-generator-suite, via `gh`.
+
 ## Agent log
 
 Every session that changes the repo writes one **Agent log** (ADR 0007):
@@ -20,18 +29,4 @@ Agent-Log: <path of this session's Agent log>
 - Header: Conventional Commits. Scope is a **Product short code** for work inside one Product, else `repo`.
 - Body: always present.
 - `Refs:` when the work belongs to an issue; `Agent-Log:` always.
-- A `commit-msg` hook checks the header, and the body and Agent log when `Agent-Log:` is present; enable it once per clone with `git config core.hooksPath .githooks` (see `.githooks/README.md`).
-
-## Agent skills
-
-### Issue tracker
-
-Issues are tracked in GitHub Issues for azthrun/dreambig-source-generator-suite, using the `gh` CLI. See `docs/agents/issue-tracker.md`.
-
-### Triage labels
-
-Uses the default triage labels (needs-triage, needs-info, ready-for-agent, ready-for-human, wontfix). See `docs/agents/triage-labels.md`.
-
-### Domain docs
-
-Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. Use `GLOSSARY.md` terms; read the ADRs in `docs/adr/` that touch your change. See `docs/agents/domain.md`.
+- The `commit-msg` hook checks all of this once the clone's `core.hooksPath` points at `.githooks`; if `git config core.hooksPath` prints nothing, run `git config core.hooksPath .githooks`. Details in `.githooks/README.md`.
