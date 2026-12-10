@@ -28,6 +28,7 @@ Make a freshly scaffolded Product start from working examples of the agreed conv
 
 - R1 findings, all fixed in F1: hint name crashed (CS8785) on keyword-escaped namespaces; `[GeneratedCode]` on the Consumer's partial type marked hand-written code as generated; the diagnostic test checked only the span, not the file path and line/column; a broken inline-code span in this log.
 - R2 findings, all fixed in F2: snapshots compiled into the tests project (Verify 32 leaves them in `Compile`); this log's false claim that Verify excludes them; marked record classes ignored by the generator; follow-up below for the repo URL constant.
+- R3 (F2 changes only): no issues; loop ended clean.
 
 ## Follow-ups
 
