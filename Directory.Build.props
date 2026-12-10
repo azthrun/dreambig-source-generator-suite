@@ -21,6 +21,19 @@
   </PropertyGroup>
 
   <!--
+    SourceLink (bundled with the .NET SDK) maps every PDB to this repo's sources on GitHub, so Consumers can debug
+    into the attributes library. CI builds also normalize source paths, making their output reproducible.
+  -->
+  <PropertyGroup Label="SourceLink">
+    <DreamBigRepositoryUrl>https://github.com/azthrun/dreambig-source-generator-suite</DreamBigRepositoryUrl>
+    <RepositoryUrl>$(DreamBigRepositoryUrl)</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
+  </PropertyGroup>
+
+  <!--
     Project role and Product, derived from the project name (no per-project opt-in):
       DreamBig.<X>.Generator -> Generator   DreamBig.<X>.Tests -> Tests   DreamBig.<X>.Sample -> Sample
       DreamBig.<X>           -> Attributes  (the Product's only packable project)

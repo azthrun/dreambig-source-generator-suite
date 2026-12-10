@@ -23,4 +23,61 @@
       <TfmSpecificPackageFile Include="@(_DreamBigGeneratorAssembly)" PackagePath="analyzers/dotnet/cs" />
     </ItemGroup>
   </Target>
+
+  <!-- The Product README in the attributes-library folder is the package readme; pack fails (NU5039) without it. -->
+  <ItemGroup>
+    <None Update="README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+
+  <!--
+    Release notes: releases/v<version>.md for the exact version being packed becomes the package release notes.
+    A missing file is not an error here; the release workflow refuses to publish a version without one.
+  -->
+  <Target Name="_DreamBigReleaseNotes" BeforeTargets="GenerateNuspec" DependsOnTargets="MinVer">
+    <PropertyGroup>
+      <_DreamBigReleaseNotesFile>$(MSBuildProjectDirectory)/releases/v$(PackageVersion).md</_DreamBigReleaseNotesFile>
+      <PackageReleaseNotes Condition="Exists('$(_DreamBigReleaseNotesFile)')">$([System.IO.File]::ReadAllText('$(_DreamBigReleaseNotesFile)').Trim())</PackageReleaseNotes>
+    </PropertyGroup>
+  </Target>
+
+  <!--
+    Package validation from 1.0.0 on; before 1.0.0 the API may still change freely. The baseline is the nearest earlier
+    stable tag of this Product at 1.0.0 or above, downloaded from nuget.org; with none (e.g. packing 1.0.0 itself) the
+    package is still validated on its own. Set in a target because the version comes from MinVer at build time.
+  -->
+  <PropertyGroup>
+    <DreamBigPackageValidationFeed Condition="'$(DreamBigPackageValidationFeed)' == ''">https://api.nuget.org/v3-flatcontainer</DreamBigPackageValidationFeed>
+  </PropertyGroup>
+
+  <Target Name="_DreamBigPackageValidation" BeforeTargets="Pack" DependsOnTargets="MinVer">
+    <PropertyGroup>
+      <EnablePackageValidation>false</EnablePackageValidation>
+      <EnablePackageValidation Condition="$([MSBuild]::VersionGreaterThanOrEquals('$(PackageVersion)', '1.0.0'))">true</EnablePackageValidation>
+      <_DreamBigTagPrefix>$(MinVerTagPrefix)</_DreamBigTagPrefix>
+    </PropertyGroup>
+
+    <!-- Nearest earlier stable tag: prereleases and the tag being packed are excluded. -->
+    <Exec Condition="'$(EnablePackageValidation)' == 'true'"
+          Command="git describe --tags --abbrev=0 --match &quot;$(_DreamBigTagPrefix)*&quot; --exclude &quot;$(_DreamBigTagPrefix)*-*&quot; --exclude &quot;$(_DreamBigTagPrefix)$(PackageVersion)&quot; HEAD"
+          WorkingDirectory="$(MSBuildProjectDirectory)"
+          ConsoleToMSBuild="true" IgnoreExitCode="true" StandardOutputImportance="Low" StandardErrorImportance="Low" EchoOff="true">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_DreamBigPreviousTag" />
+      <Output TaskParameter="ExitCode" PropertyName="_DreamBigDescribeExitCode" />
+    </Exec>
+
+    <PropertyGroup Condition="'$(EnablePackageValidation)' == 'true' and '$(_DreamBigDescribeExitCode)' == '0' and $(_DreamBigPreviousTag.StartsWith('$(_DreamBigTagPrefix)'))">
+      <_DreamBigPreviousVersion>$(_DreamBigPreviousTag.Substring($(_DreamBigTagPrefix.Length)).Split('+')[0])</_DreamBigPreviousVersion>
+      <PackageValidationBaselineVersion Condition="$([MSBuild]::VersionGreaterThanOrEquals('$(_DreamBigPreviousVersion)', '1.0.0'))">$(_DreamBigPreviousVersion)</PackageValidationBaselineVersion>
+    </PropertyGroup>
+
+    <PropertyGroup Condition="'$(PackageValidationBaselineVersion)' != ''">
+      <_DreamBigBaselineId>$(PackageId.ToLowerInvariant())</_DreamBigBaselineId>
+      <_DreamBigBaselineDirectory>$(BaseIntermediateOutputPath)package-validation/</_DreamBigBaselineDirectory>
+      <PackageValidationBaselinePath>$(_DreamBigBaselineDirectory)$(_DreamBigBaselineId).$(PackageValidationBaselineVersion).nupkg</PackageValidationBaselinePath>
+    </PropertyGroup>
+
+    <DownloadFile Condition="'$(PackageValidationBaselineVersion)' != '' and !Exists('$(PackageValidationBaselinePath)')"
+                  SourceUrl="$(DreamBigPackageValidationFeed)/$(_DreamBigBaselineId)/$(PackageValidationBaselineVersion)/$(_DreamBigBaselineId).$(PackageValidationBaselineVersion).nupkg"
+                  DestinationFolder="$(_DreamBigBaselineDirectory)" />
+  </Target>
 </Project>

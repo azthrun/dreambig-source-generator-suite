@@ -74,4 +74,14 @@ public sealed class ProductScaffolderTests : IDisposable
         Assert.False(result.Succeeded);
         Assert.Empty(Directory.EnumerateFileSystemEntries(_root));
     }
+
+    [Fact]
+    public void Creates_the_Product_readme_and_an_empty_releases_folder()
+    {
+        ProductScaffolder.Create(_root, new ProductRequest("DreamBig.Foo", "FOO", IncludeSample: false));
+
+        Assert.Contains("# DreamBig.Foo", File.ReadAllText(Path.Combine(_root, "src/DreamBig.Foo/README.md")), StringComparison.Ordinal);
+        var releases = Path.Combine(_root, "src/DreamBig.Foo/releases");
+        Assert.Equal([".gitkeep"], Directory.EnumerateFiles(releases).Select(Path.GetFileName));
+    }
 }

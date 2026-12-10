@@ -5,4 +5,28 @@
     <IsPackable>true</IsPackable>
     <PackageId>$(MSBuildProjectName)</PackageId>
   </PropertyGroup>
+
+  <!-- Package metadata, the same for every Product. A Product csproj may override Description and PackageTags only. -->
+  <PropertyGroup Label="Package metadata">
+    <Authors>Terry Chen</Authors>
+    <Company>$(Authors)</Company>
+    <Copyright>Copyright (c) $(Authors)</Copyright>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageIcon>icon.png</PackageIcon>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageProjectUrl>$(DreamBigRepositoryUrl)/tree/main/src/$(DreamBigProductName)</PackageProjectUrl>
+    <Description>$(DreamBigProductName): a C# source generator from the DreamBig Source Generator Suite.</Description>
+    <PackageTags>source-generator;roslyn;csharp;dreambig</PackageTags>
+  </PropertyGroup>
+
+  <!-- Symbols ship as a .snupkg next to the .nupkg; SourceLink settings live in the root Directory.Build.props. -->
+  <PropertyGroup Label="Symbols">
+    <DebugType>portable</DebugType>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="$(DreamBigRepoRoot)build/icon.png" Pack="true" PackagePath="/" Visible="false" />
+  </ItemGroup>
 </Project>

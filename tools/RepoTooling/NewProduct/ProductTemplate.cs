@@ -65,6 +65,24 @@ public static partial class ProductTemplate
                 public sealed class ExampleAttribute : Attribute;
 
                 """),
+            // Product docs live in the attributes-library folder: README (the package readme) and releases/v<semver>.md.
+            new($"src/{n}/README.md", $"""
+                # {n}
+
+                A C# source generator. Placeholder: describe what {n} generates and why a Consumer wants it.
+
+                ## Install
+
+                ```shell
+                dotnet add package {n}
+                ```
+
+                ## Usage
+
+                Mark a class with `[{n}.Example]`. Placeholder: replace with the Product's real attributes and output.
+
+                """),
+            new($"src/{n}/releases/.gitkeep", string.Empty),
         ];
 
         files.AddRange(GeneratorFiles(request, generatorClass));
