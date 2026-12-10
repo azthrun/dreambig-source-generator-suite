@@ -25,6 +25,7 @@ Issue #9: Dependabot that leaves the Roslyn floor alone, rulesets blocking force
 - R1: 1 issue (Trusted Publishing scopes missing); F1 added them.
 - R2: 1 issue (hook step lacked the .NET SDK prerequisite and a smoke-test undo); F2 added both.
 - R3: 2 issues (SDK check ran outside the clone and accepted other majors; smoke test could not tell an SDK error from a pass); F3 fixed both.
+- R4 (F3's changes): no issues; loop ended clean.
 
 ## Follow-ups
 
