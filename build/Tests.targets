@@ -1,0 +1,10 @@
+<Project>
+  <!--
+    Snapshots are data, not code. Verify.XunitV3 32 (pinned) leaves *.verified.cs / *.received.cs in Compile, so the
+    snapshot would be compiled into the tests and a leftover .received.cs from a failed run would break the build
+    (CS0111). Removed here, not in Tests.props, because the SDK adds its default Compile glob after the props phase.
+  -->
+  <ItemGroup Condition="'$(DreamBigProductName)' != ''">
+    <Compile Remove="**/*.verified.cs;**/*.received.cs" />
+  </ItemGroup>
+</Project>

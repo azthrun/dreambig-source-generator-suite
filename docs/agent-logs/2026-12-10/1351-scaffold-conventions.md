@@ -21,14 +21,17 @@ Make a freshly scaffolded Product start from working examples of the agreed conv
 - **Example diagnostic** severity Error, category `Usage`; help link `https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/<Name>/diagnostics/DB<CODE>001.md`. The repo URL is `ProductTemplate.RepositoryUrl`.
 - **`[GeneratedCode]` placement**: on each emitted member when the generator extends a Consumer's partial type, on the type only when the generator wholly owns it. Marking the Consumer's partial type would mark its hand-written members as generated, so analyzers would skip them. Stated in the scaffolded `ExampleSource` doc comment.
 - Diagnostic locations go through `LocationInfo` → `Location.Create(path, span, lineSpan)` so the model stays equatable.
-- Verify removes `*.verified.*` from `Compile` itself, so the `.verified.cs` snapshot is not compiled into the tests project.
+- **Snapshots excluded from `Compile`** in `build/Tests.targets` (Product test projects only): Verify 32 does not remove `*.verified.cs` / `*.received.cs` from `Compile` (33+ does), so the snapshot was compiled into the tests and a leftover `.received.cs` from a failed run broke the build (CS0111). It is a `.targets` file, not `Tests.props`, because the SDK adds its default `Compile` glob after the props phase, so a `Remove` there does nothing. Scaffold-and-pack drops a `.received.cs` copy before building to keep this covered.
+- **Records**: `[Example]` targets `AttributeTargets.Class`, which includes record classes, so the generator also accepts `record` / `record class` declarations and emits a `partial record` part; before, a marked record got neither output nor the diagnostic.
 
 ## Review
 
 - R1 findings, all fixed in F1: hint name crashed (CS8785) on keyword-escaped namespaces; `[GeneratedCode]` on the Consumer's partial type marked hand-written code as generated; the diagnostic test checked only the span, not the file path and line/column; a broken inline-code span in this log.
+- R2 findings, all fixed in F2: snapshots compiled into the tests project (Verify 32 leaves them in `Compile`); this log's false claim that Verify excludes them; marked record classes ignored by the generator; follow-up below for the repo URL constant.
 
 ## Follow-ups
 
 - Maintainer decision: stay on Verify 32.0.1 (MIT) or move to 33+ and set a SponsorCheck licence/exemption property.
 - #9 (Dependabot): ignore `Verify*` major 33+ unless that decision changes.
 - #4 also edits `ProductTemplate.cs` (attributes/sample entries) and `ScaffoldAndPackTests.cs`; expect small merge conflicts around the `Render` list and after the `dotnet test` line.
+- After merging #4: point #4's `RepositoryUrl` constant in `ScaffoldAndPackTests` (and its `DreamBigRepositoryUrl` property) at a single source shared with `ProductTemplate.RepositoryUrl`.

@@ -137,6 +137,24 @@ public static partial class ProductTemplate
                 }
 
                 [Fact]
+                public void A_marked_partial_record_gets_a_generated_record_part()
+                {
+                    const string Source = """
+                        namespace Consumer;
+
+                        [global::{{n}}.Example]
+                        public partial record Target(int Value);
+                        """;
+
+                    var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(Source));
+
+                    Assert.Empty(diagnostics);
+                    Assert.Empty(GeneratorHarness.Problems(output));
+                    Assert.Contains("partial record Target", Assert.Single(driver.GetRunResult().GeneratedTrees).ToString(), StringComparison.Ordinal);
+                    Assert.Single(output.GetTypeByMetadataName("Consumer.Target")!.GetMembers("Describe"));
+                }
+
+                [Fact]
                 public void Reports_{{diagnosticId}}_on_the_name_of_a_class_that_is_not_partial()
                 {
                     const string Source = """

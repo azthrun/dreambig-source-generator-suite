@@ -59,6 +59,10 @@ public sealed class ScaffoldAndPackTests : IDisposable
         await GitAsync(["-c", "user.name=scaffold-test", "-c", "user.email=scaffold-test@example.invalid", "-c", "commit.gpgsign=false", "commit", "--quiet", "--no-verify", "-m", "scaffold"], ct);
         await GitAsync(["-c", "tag.gpgSign=false", "tag", $"{Product}/v{Version}"], ct);
 
+        // A leftover .received.cs from a failed snapshot run must not be compiled (it duplicates the .verified.cs members).
+        var verified = Directory.GetFiles(Path.Combine(_root, $"tests/{Product}.Tests/Snapshots"), "*.verified.cs").Single();
+        File.Copy(verified, verified.Replace(".verified.cs", ".received.cs", StringComparison.Ordinal));
+
         await DotnetAsync(_root, ["build", "DreamBig.SourceGeneratorSuite.slnx"], ct);
         await DotnetAsync(_root, ["format", "DreamBig.SourceGeneratorSuite.slnx", "--verify-no-changes", "--no-restore"], ct);
         await DotnetAsync(_root, ["test", "--solution", "DreamBig.SourceGeneratorSuite.slnx", "--no-build"], ct);
