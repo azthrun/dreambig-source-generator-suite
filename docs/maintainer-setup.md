@@ -15,21 +15,22 @@ Values used below:
 
 Once in every new clone; worktrees of that clone share the setting.
 
-1. Open a terminal at the root of the clone.
-2. Check the current setting:
+1. Install the .NET 10 SDK (the `commit-msg` hook runs `dotnet run --file tools/check-commit-msg.cs`; `global.json` pins 10.0.100 with `rollForward: latestFeature`). Check: `dotnet --version` prints `10.0.1xx` or later.
+2. Open a terminal at the root of the clone.
+3. Check the current setting:
 
    ```bash
    git config core.hooksPath
    ```
 
-3. If it prints nothing, run:
+4. If it prints nothing, run:
 
    ```bash
    git config core.hooksPath .githooks
    ```
 
-4. Check again: it prints `.githooks` (an absolute path to this clone's `.githooks` also works).
-5. Optional smoke test: `git commit --allow-empty -m "bad header"` must be rejected by the `commit-msg` hook. Nothing is committed.
+5. Check again: it prints `.githooks` (an absolute path to this clone's `.githooks` also works).
+6. Optional smoke test: `git commit --allow-empty -m "bad header"` must be rejected by the `commit-msg` hook. If it is rejected, nothing is committed. If it is accepted, the hook isn't running: undo with `git reset --soft HEAD~1`, then recheck sub-steps 1 and 3-5.
 
 Details: [`.githooks/README.md`](../.githooks/README.md).
 
