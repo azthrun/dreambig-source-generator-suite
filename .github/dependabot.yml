@@ -1,0 +1,32 @@
+# Weekly, grouped version updates for NuGet packages and GitHub Actions (issue #9).
+# Commit messages use the repo's conventions (CLAUDE.md, Commits), so the CI commit check passes on Dependabot PRs.
+version: 2
+
+updates:
+  - package-ecosystem: nuget
+    # Central Package Management: every version lives in Directory.Packages.props at the root.
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      nuget:
+        patterns: ['*']
+    ignore:
+      # Roslyn floor (ADR 0003): Microsoft.CodeAnalysis.CSharp tracks the oldest in-support SDK, and
+      # Microsoft.CodeAnalysis.Analyzers must still load in that compiler. Both are raised by hand.
+      - dependency-name: 'Microsoft.CodeAnalysis.*'
+      # Verify 33+ ships under a separate EULA (see Directory.Packages.props); raising it is a deliberate decision.
+      - dependency-name: 'Verify.XunitV3'
+        versions: ['>= 33']
+    commit-message:
+      prefix: 'chore(repo)'
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns: ['*']
+    commit-message:
+      prefix: 'ci(repo)'

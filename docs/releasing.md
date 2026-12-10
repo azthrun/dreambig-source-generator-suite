@@ -36,7 +36,7 @@ Steps 4 and 5 run in a separate job that alone has `id-token: write` and `conten
 6. Watch the **Release** run under **Actions**. When it is green the package is on nuget.org (indexing takes a few minutes) and the GitHub Release exists.
 7. For a Product's first release, once the run is green, add its row to the Product table in the root `README.md` (see "Adding a row" there).
 
-Release tags are meant to be permanent (rulesets from #9 will block deleting them), so run step 3 before pushing a tag. Push release tags one at a time, never with `git push --tags`: GitHub creates no push events when more than 3 tags are pushed at once, so no release would run. If a run fails:
+Release tags are permanent (a ruleset blocks deleting or moving them, [`maintainer-setup.md`](maintainer-setup.md) step 5), so run step 3 before pushing a tag. Push release tags one at a time, never with `git push --tags`: GitHub creates no push events when more than 3 tags are pushed at once, so no release would run. If a run fails:
 
 - **Gate, build, test, or pack failed** (nothing was published):
   - Transient cause (network, the nuget.org baseline download, a runner fault): **Re-run failed jobs** on the same tag.
@@ -103,7 +103,7 @@ The same text is embedded in the package (shown on nuget.org) and becomes the Gi
 
 ## One-time setup
 
-Publishing needs, once per repo (step-by-step instructions belong to the repo-hygiene ticket, #9):
+Publishing needs, once per repo (step by step in [`maintainer-setup.md`](maintainer-setup.md), steps 2-4):
 
 - A Trusted Publishing policy on nuget.org for repository `azthrun/dreambig-source-generator-suite`, workflow file `release.yml`, no environment.
 - A repository variable (not a secret) `NUGET_USER` holding the nuget.org account name that owns the policy; `NuGet/login` needs it.
