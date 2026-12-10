@@ -34,6 +34,7 @@ Steps 4 and 5 run in a separate job that alone has `id-token: write` and `conten
    ```
 
 6. Watch the **Release** run under **Actions**. When it is green the package is on nuget.org (indexing takes a few minutes) and the GitHub Release exists.
+7. For a Product's first release, once the run is green, add its row to the Product table in the root `README.md` (see "Adding a row" there).
 
 Release tags are meant to be permanent (rulesets from #9 will block deleting them), so run step 3 before pushing a tag. Push release tags one at a time, never with `git push --tags`: GitHub creates no push events when more than 3 tags are pushed at once, so no release would run. If a run fails:
 

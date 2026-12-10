@@ -1,11 +1,16 @@
 ## Where things are
 
 - **Writing or reviewing code**: `CODING_STANDARDS.md` holds the judgement rules; build config, analyzers, the hook, and CI enforce the rest.
-- **Terms**: `GLOSSARY.md`. Use its terms (**Product**, **Consumer**, **Product short code**, **Release notes**, **Agent log**) and avoid the synonyms it lists.
+- **Terms**: `GLOSSARY.md`. Use its terms and avoid the synonyms it lists.
 - **Decisions**: `docs/adr/`. Read the ADRs your change touches; flag a change that contradicts one rather than overriding it.
 - **New Product**: `dotnet run tools/new-product.cs -- --name DreamBig.<Name> --code <CODE> [--sample]`; never lay one out by hand.
 - **Releasing**: `docs/releasing.md`.
-- **Issues, triage labels, domain docs**: `docs/agents/`. Issues live in GitHub Issues for azthrun/dreambig-source-generator-suite, via `gh`.
+
+## Agent skills
+
+- **Issue tracker**: GitHub Issues for azthrun/dreambig-source-generator-suite, via `gh`. See `docs/agents/issue-tracker.md`.
+- **Triage labels**: the default five. See `docs/agents/triage-labels.md`.
+- **Domain docs**: single-context. See `docs/agents/domain.md`.
 
 ## Agent log
 
@@ -29,4 +34,4 @@ Agent-Log: <path of this session's Agent log>
 - Header: Conventional Commits. Scope is a **Product short code** for work inside one Product, else `repo`.
 - Body: always present.
 - `Refs:` when the work belongs to an issue; `Agent-Log:` always.
-- The `commit-msg` hook checks all of this once the clone's `core.hooksPath` points at `.githooks`; if `git config core.hooksPath` prints nothing, run `git config core.hooksPath .githooks`. Details in `.githooks/README.md`.
+- The `commit-msg` hook checks the header, and the body and Agent log only when `Agent-Log:` is present; it does not require `Refs:` or `Agent-Log:`. Enable it once per clone: if `git config core.hooksPath` prints nothing, run `git config core.hooksPath .githooks`. Details in `.githooks/README.md`.
