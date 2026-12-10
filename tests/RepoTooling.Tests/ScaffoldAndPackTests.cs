@@ -120,9 +120,28 @@ public sealed class ScaffoldAndPackTests : IDisposable
 
         var symbolsPath = Path.Combine(output, $"{Product}.{Version}.snupkg");
         Assert.True(File.Exists(symbolsPath), "The symbols package was not produced.");
-        using var symbols = ZipFile.OpenRead(symbolsPath);
-        var pdb = await ReadBytesAsync(symbols.GetEntry($"lib/netstandard2.0/{Product}.pdb")!, ct);
-        Assert.Contains(RepositoryUrl.Replace("https://github.com/", "https://raw.githubusercontent.com/", StringComparison.Ordinal), SourceLinkJson(pdb), StringComparison.Ordinal);
+        using (var symbols = ZipFile.OpenRead(symbolsPath))
+        {
+            // Both the attributes library and the generator ship symbols mapped to GitHub; the PDBs stay out of the .nupkg.
+            var rawSources = RepositoryUrl.Replace("https://github.com/", "https://raw.githubusercontent.com/", StringComparison.Ordinal);
+            foreach (var pdbPath in new[] { $"lib/netstandard2.0/{Product}.pdb", $"analyzers/dotnet/cs/{Product}.Generator.pdb" })
+            {
+                var pdbEntry = symbols.GetEntry(pdbPath);
+                Assert.True(pdbEntry is not null, $"The symbols package has no {pdbPath}.");
+                Assert.Contains(rawSources, SourceLinkJson(await ReadBytesAsync(pdbEntry, ct)), StringComparison.Ordinal);
+            }
+        }
+
+        Assert.DoesNotContain(entries, e => e.EndsWith(".pdb", StringComparison.Ordinal));
+
+        // Editing only the release notes repacks the same version with the new notes (pack is otherwise incremental).
+        package.Dispose();
+        const string EditedNotes = "First release, reworded.";
+        await File.WriteAllTextAsync(Path.Combine(_root, $"src/{Product}/releases/v{Version}.md"), EditedNotes + "\n", ct);
+        await DotnetAsync(_root, ["pack", $"src/{Product}/{Product}.csproj", "--configuration", "Release", "--output", output], ct);
+        using var repacked = ZipFile.OpenRead(packages[0]);
+        var repackedNuspec = XDocument.Load(repacked.Entries.Single(e => e.FullName.EndsWith(".nuspec", StringComparison.Ordinal)).Open());
+        Assert.Equal(EditedNotes, repackedNuspec.Descendants().Single(e => e.Name.LocalName == "releaseNotes").Value);
     }
 
     [Fact]
@@ -222,12 +241,12 @@ public sealed class ScaffoldAndPackTests : IDisposable
     }
 
     /// <summary>
-    /// A NuGet flat-container feed on 127.0.0.1 serving the packages in a folder at
+    /// A NuGet flat-container feed on localhost serving the packages in a folder at
     /// <c>/&lt;lowerid&gt;/&lt;version&gt;/&lt;lowerid&gt;.&lt;version&gt;.nupkg</c>; anything else is a 404. Records the paths requested.
     /// </summary>
     private sealed class FlatContainerFeed : IDisposable
     {
-        private readonly HttpListener _listener = new();
+        private readonly HttpListener _listener;
         private readonly string _packageId;
         private readonly string _folder;
         private readonly List<string> _requests = [];
@@ -237,14 +256,41 @@ public sealed class ScaffoldAndPackTests : IDisposable
         {
             _packageId = packageId;
             _folder = folder;
+            // A free port is picked and then bound, so another process may take it in between: retry with a new one.
+            // localhost (not 127.0.0.1) needs no URL ACL on Windows.
+            for (var attempt = 1; ; attempt++)
+            {
+                var listener = new HttpListener();
+                var url = $"http://localhost:{FreePort()}";
+                listener.Prefixes.Add(url + "/");
+                try
+                {
+                    listener.Start();
+                    _listener = listener;
+                    Url = url;
+                    break;
+                }
+                catch (HttpListenerException) when (attempt < 5)
+                {
+                    listener.Close();
+                }
+            }
+
+            _serving = Task.Run(ServeAsync);
+        }
+
+        private static int FreePort()
+        {
             var probe = new TcpListener(IPAddress.Loopback, 0);
             probe.Start();
-            var port = ((IPEndPoint)probe.LocalEndpoint).Port;
-            probe.Stop();
-            Url = $"http://127.0.0.1:{port}";
-            _listener.Prefixes.Add(Url + "/");
-            _listener.Start();
-            _serving = Task.Run(ServeAsync);
+            try
+            {
+                return ((IPEndPoint)probe.LocalEndpoint).Port;
+            }
+            finally
+            {
+                probe.Stop();
+            }
         }
 
         public string Url { get; }

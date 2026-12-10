@@ -6,9 +6,10 @@
   -->
   <PropertyGroup>
     <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);_DreamBigPackGenerator</TargetsForTfmSpecificContentInPackage>
+    <TargetsForTfmSpecificDebugSymbolsInPackage>$(TargetsForTfmSpecificDebugSymbolsInPackage);_DreamBigPackGeneratorSymbols</TargetsForTfmSpecificDebugSymbolsInPackage>
   </PropertyGroup>
 
-  <Target Name="_DreamBigPackGenerator">
+  <Target Name="_DreamBigGetGeneratorAssembly">
     <ItemGroup>
       <_DreamBigGeneratorProject Include="@(ProjectReference)" Condition="$([System.String]::Copy('%(Filename)').EndsWith('.Generator'))" />
     </ItemGroup>
@@ -18,9 +19,26 @@
     <MSBuild Projects="@(_DreamBigGeneratorProject)" Targets="GetTargetPath" Properties="Configuration=$(Configuration)">
       <Output TaskParameter="TargetOutputs" ItemName="_DreamBigGeneratorAssembly" />
     </MSBuild>
+  </Target>
 
+  <Target Name="_DreamBigPackGenerator" DependsOnTargets="_DreamBigGetGeneratorAssembly">
     <ItemGroup>
       <TfmSpecificPackageFile Include="@(_DreamBigGeneratorAssembly)" PackagePath="analyzers/dotnet/cs" />
+    </ItemGroup>
+  </Target>
+
+  <!--
+    The generator's PDB goes into the .snupkg at the generator's own path (analyzers/dotnet/cs). Symbol files are only
+    placed relative to the build-output folder (lib/<tfm>/), so TargetPath climbs out of it; packing the PDB as content
+    instead would also ship it in the .nupkg.
+  -->
+  <Target Name="_DreamBigPackGeneratorSymbols" DependsOnTargets="_DreamBigGetGeneratorAssembly">
+    <ItemGroup>
+      <_DreamBigGeneratorSymbols Include="@(_DreamBigGeneratorAssembly->'%(RootDir)%(Directory)%(Filename).pdb')" />
+      <TfmSpecificDebugSymbolsFile Include="@(_DreamBigGeneratorSymbols)">
+        <TargetFramework>$(TargetFramework)</TargetFramework>
+        <TargetPath>../../analyzers/dotnet/cs/%(_DreamBigGeneratorSymbols.Filename)%(_DreamBigGeneratorSymbols.Extension)</TargetPath>
+      </TfmSpecificDebugSymbolsFile>
     </ItemGroup>
   </Target>
 
@@ -37,7 +55,22 @@
     <PropertyGroup>
       <_DreamBigReleaseNotesFile>$(MSBuildProjectDirectory)/releases/v$(PackageVersion).md</_DreamBigReleaseNotesFile>
       <PackageReleaseNotes Condition="Exists('$(_DreamBigReleaseNotesFile)')">$([System.IO.File]::ReadAllText('$(_DreamBigReleaseNotesFile)').Trim())</PackageReleaseNotes>
+      <_DreamBigReleaseNotesMarker>$(IntermediateOutputPath)dreambig-release-notes.hash</_DreamBigReleaseNotesMarker>
     </PropertyGroup>
+
+    <!--
+      GenerateNuspec is incremental on @(NuGetPackInput), which knows nothing about the notes file. A marker holding
+      the notes' hash is rewritten only when the notes change (edited, added, or deleted) and joins the pack inputs,
+      so a notes-only change repacks. BeforeTargets runs after GenerateNuspec's DependsOnTargets have computed
+      @(NuGetPackInput) and before its up-to-date check.
+    -->
+    <WriteLinesToFile File="$(_DreamBigReleaseNotesMarker)"
+                      Lines="$(PackageVersion) $([MSBuild]::StableStringHash('$(PackageReleaseNotes)'))"
+                      Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <NuGetPackInput Include="$(_DreamBigReleaseNotesMarker)" />
+      <FileWrites Include="$(_DreamBigReleaseNotesMarker)" />
+    </ItemGroup>
   </Target>
 
   <!--
@@ -69,19 +102,26 @@
       <_DreamBigBaselineVersion />
     </PropertyGroup>
 
+    <!--
+      ConsoleOutput holds stderr lines too (e.g. git warnings), so the answer is the line that is exactly true or
+      false; anything else (no such line) counts as a failure rather than as "not shallow".
+    -->
     <Exec Condition="'$(EnablePackageValidation)' == 'true'"
           Command="git rev-parse --is-shallow-repository"
           WorkingDirectory="$(MSBuildProjectDirectory)"
           ConsoleToMSBuild="true" IgnoreExitCode="true" StandardOutputImportance="Low" StandardErrorImportance="Low" EchoOff="true">
-      <Output TaskParameter="ConsoleOutput" PropertyName="_DreamBigShallow" />
+      <Output TaskParameter="ConsoleOutput" ItemName="_DreamBigShallowLine" />
       <Output TaskParameter="ExitCode" PropertyName="_DreamBigShallowExitCode" />
     </Exec>
-    <Error Condition="'$(EnablePackageValidation)' == 'true' and '$(_DreamBigShallowExitCode)' != '0'"
-           Text="Package validation for $(PackageId) $(PackageVersion) needs git to find its baseline, but `git rev-parse --is-shallow-repository` failed: $(_DreamBigShallow)" />
-    <Error Condition="'$(EnablePackageValidation)' == 'true' and '$(_DreamBigShallow)' == 'true'"
+    <ItemGroup Condition="'$(EnablePackageValidation)' == 'true'">
+      <_DreamBigShallowAnswer Include="@(_DreamBigShallowLine)" Condition="'%(Identity)' == 'true' or '%(Identity)' == 'false'" />
+    </ItemGroup>
+    <Error Condition="'$(EnablePackageValidation)' == 'true' and ('$(_DreamBigShallowExitCode)' != '0' or '@(_DreamBigShallowAnswer)' == '')"
+           Text="Package validation for $(PackageId) $(PackageVersion) needs git to find its baseline, but `git rev-parse --is-shallow-repository` failed (exit code $(_DreamBigShallowExitCode)): @(_DreamBigShallowLine, ' ')" />
+    <Error Condition="'$(EnablePackageValidation)' == 'true' and '@(_DreamBigShallowAnswer)' != 'false'"
            Text="Package validation for $(PackageId) $(PackageVersion) needs the full git history and tags to find its baseline, but this is a shallow clone. Fetch full history (e.g. actions/checkout with fetch-depth: 0, or `git fetch --unshallow --tags`)." />
 
-    <!-- Same-major tags merged into HEAD, highest version first. -->
+    <!-- Same-major tags merged into HEAD, highest version first. Only lines starting with the tag prefix count, so git warnings on stderr are ignored. -->
     <Exec Condition="'$(EnablePackageValidation)' == 'true'"
           Command="git tag --merged HEAD --list &quot;$(_DreamBigTagPrefix)$(_DreamBigMajor).*&quot; --sort=-version:refname"
           WorkingDirectory="$(MSBuildProjectDirectory)"
