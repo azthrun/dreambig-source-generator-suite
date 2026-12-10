@@ -15,8 +15,14 @@ Values used below:
 
 Once in every new clone; worktrees of that clone share the setting.
 
-1. Install the .NET 10 SDK (the `commit-msg` hook runs `dotnet run --file tools/check-commit-msg.cs`; `global.json` pins 10.0.100 with `rollForward: latestFeature`). Check: `dotnet --version` prints `10.0.1xx` or later.
-2. Open a terminal at the root of the clone.
+1. Open a terminal at the root of the clone.
+2. Install the .NET 10 SDK, feature band 10.0.100 or higher (any 10.0.x with x ≥ 100). The `commit-msg` hook runs `dotnet run --file tools/check-commit-msg.cs`, and `global.json` pins 10.0.100 with `rollForward: latestFeature`, which never moves to another major: an SDK 11 alone does not work. Check at the root of the clone (outside it, `dotnet --version` ignores `global.json`):
+
+   ```bash
+   dotnet --version
+   ```
+
+   It must print `10.0.x` with x ≥ 100 (e.g. `10.0.100`). An error instead means no matching SDK is installed.
 3. Check the current setting:
 
    ```bash
@@ -30,7 +36,10 @@ Once in every new clone; worktrees of that clone share the setting.
    ```
 
 5. Check again: it prints `.githooks` (an absolute path to this clone's `.githooks` also works).
-6. Optional smoke test: `git commit --allow-empty -m "bad header"` must be rejected by the `commit-msg` hook. If it is rejected, nothing is committed. If it is accepted, the hook isn't running: undo with `git reset --soft HEAD~1`, then recheck sub-steps 1 and 3-5.
+6. Optional smoke test: run `git commit --allow-empty -m "bad header"`.
+   - Pass: the commit is rejected with `Commit message rejected (see CLAUDE.md, Commits):` followed by `Header 'bad header' must be '<type>(<scope>): <summary>' (Conventional Commits).` Nothing is committed.
+   - A `dotnet` or SDK error instead (the commit also fails, but the checker never ran): go back to sub-step 2.
+   - Accepted: the hook isn't running. Undo with `git reset --soft HEAD~1`, then recheck sub-steps 3-5.
 
 Details: [`.githooks/README.md`](../.githooks/README.md).
 
