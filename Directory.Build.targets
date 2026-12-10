@@ -1,0 +1,3 @@
+<Project>
+  <Import Project="build/Attributes.targets" Condition="'$(DreamBigProjectRole)' == 'Attributes'" />
+</Project>

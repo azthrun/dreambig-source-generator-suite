@@ -1,0 +1,21 @@
+<Project>
+  <!-- Every package version lives here (Central Package Management); projects never set Version on a PackageReference. -->
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+
+  <ItemGroup Label="Build">
+    <PackageVersion Include="MinVer" Version="8.0.0" />
+  </ItemGroup>
+
+  <ItemGroup Label="Generators">
+    <!-- Roslyn floor (ADR 0003): the version shipped with the .NET 10.0.100 SDK. Raise only when the oldest in-support SDK moves. -->
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" />
+    <!-- Newest release whose analyzers still load in the floor compiler (5.x releases need a 5.3+ compiler). -->
+    <PackageVersion Include="Microsoft.CodeAnalysis.Analyzers" Version="4.14.0" />
+  </ItemGroup>
+
+  <ItemGroup Label="Tests">
+    <PackageVersion Include="xunit.v3" Version="4.0.4" />
+  </ItemGroup>
+</Project>

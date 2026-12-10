@@ -1,0 +1,26 @@
+<Project>
+  <!--
+    Packs the Product's generator into analyzers/dotnet/cs. The attributes csproj references the generator with
+    ReferenceOutputAssembly="false" PrivateAssets="all", so it is built first but is neither compiled against nor
+    listed as a Consumer runtime dependency (ADR 0002).
+  -->
+  <PropertyGroup>
+    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);_DreamBigPackGenerator</TargetsForTfmSpecificContentInPackage>
+  </PropertyGroup>
+
+  <Target Name="_DreamBigPackGenerator">
+    <ItemGroup>
+      <_DreamBigGeneratorProject Include="@(ProjectReference)" Condition="$([System.String]::Copy('%(Filename)').EndsWith('.Generator'))" />
+    </ItemGroup>
+
+    <Error Condition="'@(_DreamBigGeneratorProject)' == ''" Text="$(MSBuildProjectName) must reference its generator project ($(MSBuildProjectName).Generator) to be packed." />
+
+    <MSBuild Projects="@(_DreamBigGeneratorProject)" Targets="GetTargetPath" Properties="Configuration=$(Configuration)">
+      <Output TaskParameter="TargetOutputs" ItemName="_DreamBigGeneratorAssembly" />
+    </MSBuild>
+
+    <ItemGroup>
+      <TfmSpecificPackageFile Include="@(_DreamBigGeneratorAssembly)" PackagePath="analyzers/dotnet/cs" />
+    </ItemGroup>
+  </Target>
+</Project>

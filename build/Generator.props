@@ -1,0 +1,19 @@
+<Project>
+  <!-- Generator projects: loaded by the compiler, so netstandard2.0 against the Roslyn floor (ADR 0003). Shipped inside the Product package, never alone. -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <IsRoslynComponent>true</IsRoslynComponent>
+    <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.CodeAnalysis.Analyzers" PrivateAssets="all" />
+  </ItemGroup>
+
+  <!-- Shared generator helpers are compiled in as internal source, not referenced as an assembly (ADR 0006). -->
+  <ItemGroup>
+    <Compile Include="$(DreamBigRepoRoot)src/Shared/**/*.cs" Link="Shared/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

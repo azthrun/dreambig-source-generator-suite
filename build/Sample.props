@@ -1,0 +1,8 @@
+<Project>
+  <!-- Optional sample app showing a Consumer's view of the Product. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+</Project>

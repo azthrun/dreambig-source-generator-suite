@@ -1,0 +1,60 @@
+<Project>
+  <!--
+    Applies to every project in the repo, including file-based apps under tools/.
+    Strictness is never opt-in: projects do not override these settings.
+  -->
+  <PropertyGroup>
+    <DreamBigRepoRoot>$(MSBuildThisFileDirectory)</DreamBigRepoRoot>
+  </PropertyGroup>
+
+  <PropertyGroup Label="Strictness">
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- NuGet vulnerability advisories stay visible but must not break unrelated builds the day an advisory is published; Dependabot handles them. -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1901;NU1902;NU1903;NU1904</WarningsNotAsErrors>
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+
+  <!--
+    Project role and Product, derived from the project name (no per-project opt-in):
+      DreamBig.<X>.Generator -> Generator   DreamBig.<X>.Tests -> Tests   DreamBig.<X>.Sample -> Sample
+      DreamBig.<X>           -> Attributes  (the Product's only packable project)
+      *.Tests outside a Product (repo tooling) -> Tests
+  -->
+  <PropertyGroup>
+    <DreamBigProjectRole Condition="$(MSBuildProjectName.EndsWith('.Generator'))">Generator</DreamBigProjectRole>
+    <DreamBigProjectRole Condition="$(MSBuildProjectName.EndsWith('.Tests'))">Tests</DreamBigProjectRole>
+    <DreamBigProjectRole Condition="$(MSBuildProjectName.EndsWith('.Sample'))">Sample</DreamBigProjectRole>
+    <DreamBigProjectRole Condition="'$(DreamBigProjectRole)' == '' and $(MSBuildProjectName.StartsWith('DreamBig.'))">Attributes</DreamBigProjectRole>
+
+    <DreamBigProductName Condition="'$(DreamBigProjectRole)' == 'Attributes'">$(MSBuildProjectName)</DreamBigProductName>
+    <DreamBigProductName Condition="'$(DreamBigProjectRole)' != 'Attributes' and '$(DreamBigProjectRole)' != '' and $(MSBuildProjectName.StartsWith('DreamBig.'))">$(MSBuildProjectName.Substring(0, $(MSBuildProjectName.LastIndexOf('.'))))</DreamBigProductName>
+  </PropertyGroup>
+
+  <!--
+    XML docs are generated everywhere because IDE0005 (unnecessary usings) only runs in the build when they are.
+    Missing public docs (CS1591) are an error only in attributes libraries, whose docs Consumers read (ADR 0002).
+  -->
+  <PropertyGroup>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn Condition="'$(DreamBigProjectRole)' != 'Attributes'">$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <!-- MinVer versions each Product from its own tags, DreamBig.<Product>/v<semver> (ADR 0004). -->
+  <PropertyGroup Condition="'$(DreamBigProductName)' != ''">
+    <MinVerTagPrefix>$(DreamBigProductName)/v</MinVerTagPrefix>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(DreamBigProductName)' != ''">
+    <PackageReference Include="MinVer" PrivateAssets="all" />
+  </ItemGroup>
+
+  <Import Project="build/Generator.props" Condition="'$(DreamBigProjectRole)' == 'Generator'" />
+  <Import Project="build/Attributes.props" Condition="'$(DreamBigProjectRole)' == 'Attributes'" />
+  <Import Project="build/Tests.props" Condition="'$(DreamBigProjectRole)' == 'Tests'" />
+  <Import Project="build/Sample.props" Condition="'$(DreamBigProjectRole)' == 'Sample'" />
+</Project>

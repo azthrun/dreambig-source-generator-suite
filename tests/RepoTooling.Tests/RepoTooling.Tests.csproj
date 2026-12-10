@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Tests for repo infrastructure (tools and shared build), separate from Product tests. -->
+  <ItemGroup>
+    <ProjectReference Include="../../tools/RepoTooling/RepoTooling.csproj" />
+  </ItemGroup>
+</Project>
