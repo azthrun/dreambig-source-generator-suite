@@ -41,9 +41,18 @@
   </Target>
 
   <!--
-    Package validation from 1.0.0 on; before 1.0.0 the API may still change freely. The baseline is the nearest earlier
-    stable tag of this Product at 1.0.0 or above, downloaded from nuget.org; with none (e.g. packing 1.0.0 itself) the
-    package is still validated on its own. Set in a target because the version comes from MinVer at build time.
+    Package validation from 1.0.0 on (SemVer: 1.0.0 prereleases such as 1.0.0-rc.1 still count as before 1.0.0, when
+    the API may change freely). Set in a target because the version comes from MinVer at build time.
+
+    Baseline: the highest stable tag of this Product with the same major version as the version being packed and
+    strictly lower than its release part (so the tag being packed and later hotfix lines are excluded), among the tags
+    merged into HEAD. Prereleases are never a baseline; a different major has none, since a major bump may break the
+    API. With no baseline (e.g. 1.0.0 or 2.0.0-beta.1) the package is still validated on its own. The lookup needs the
+    full history and tags: a shallow clone (CI without fetch-depth: 0) fails the pack instead of silently skipping.
+
+    The baseline package is downloaded from $(DreamBigPackageValidationFeed) (nuget.org's flat container by default)
+    into obj/package-validation/. An intentional break within a major needs a committed CompatibilitySuppressions.xml;
+    generate it with `dotnet pack -p:ApiCompatGenerateSuppressionFile=true`.
   -->
   <PropertyGroup>
     <DreamBigPackageValidationFeed Condition="'$(DreamBigPackageValidationFeed)' == ''">https://api.nuget.org/v3-flatcontainer</DreamBigPackageValidationFeed>
@@ -51,33 +60,78 @@
 
   <Target Name="_DreamBigPackageValidation" BeforeTargets="Pack" DependsOnTargets="MinVer">
     <PropertyGroup>
-      <EnablePackageValidation>false</EnablePackageValidation>
-      <EnablePackageValidation Condition="$([MSBuild]::VersionGreaterThanOrEquals('$(PackageVersion)', '1.0.0'))">true</EnablePackageValidation>
       <_DreamBigTagPrefix>$(MinVerTagPrefix)</_DreamBigTagPrefix>
+      <_DreamBigVersion>$(PackageVersion.Split('+')[0])</_DreamBigVersion>
+      <_DreamBigRelease>$(_DreamBigVersion.Split('-')[0])</_DreamBigRelease>
+      <_DreamBigMajor>$(_DreamBigRelease.Split('.')[0])</_DreamBigMajor>
+      <EnablePackageValidation>false</EnablePackageValidation>
+      <EnablePackageValidation Condition="$([MSBuild]::VersionGreaterThan('$(_DreamBigRelease)', '1.0.0')) or '$(_DreamBigVersion)' == '1.0.0'">true</EnablePackageValidation>
+      <_DreamBigBaselineVersion />
     </PropertyGroup>
 
-    <!-- Nearest earlier stable tag: prereleases and the tag being packed are excluded. -->
     <Exec Condition="'$(EnablePackageValidation)' == 'true'"
-          Command="git describe --tags --abbrev=0 --match &quot;$(_DreamBigTagPrefix)*&quot; --exclude &quot;$(_DreamBigTagPrefix)*-*&quot; --exclude &quot;$(_DreamBigTagPrefix)$(PackageVersion)&quot; HEAD"
+          Command="git rev-parse --is-shallow-repository"
           WorkingDirectory="$(MSBuildProjectDirectory)"
           ConsoleToMSBuild="true" IgnoreExitCode="true" StandardOutputImportance="Low" StandardErrorImportance="Low" EchoOff="true">
-      <Output TaskParameter="ConsoleOutput" PropertyName="_DreamBigPreviousTag" />
-      <Output TaskParameter="ExitCode" PropertyName="_DreamBigDescribeExitCode" />
+      <Output TaskParameter="ConsoleOutput" PropertyName="_DreamBigShallow" />
+      <Output TaskParameter="ExitCode" PropertyName="_DreamBigShallowExitCode" />
     </Exec>
+    <Error Condition="'$(EnablePackageValidation)' == 'true' and '$(_DreamBigShallowExitCode)' != '0'"
+           Text="Package validation for $(PackageId) $(PackageVersion) needs git to find its baseline, but `git rev-parse --is-shallow-repository` failed: $(_DreamBigShallow)" />
+    <Error Condition="'$(EnablePackageValidation)' == 'true' and '$(_DreamBigShallow)' == 'true'"
+           Text="Package validation for $(PackageId) $(PackageVersion) needs the full git history and tags to find its baseline, but this is a shallow clone. Fetch full history (e.g. actions/checkout with fetch-depth: 0, or `git fetch --unshallow --tags`)." />
 
-    <PropertyGroup Condition="'$(EnablePackageValidation)' == 'true' and '$(_DreamBigDescribeExitCode)' == '0' and $(_DreamBigPreviousTag.StartsWith('$(_DreamBigTagPrefix)'))">
-      <_DreamBigPreviousVersion>$(_DreamBigPreviousTag.Substring($(_DreamBigTagPrefix.Length)).Split('+')[0])</_DreamBigPreviousVersion>
-      <PackageValidationBaselineVersion Condition="$([MSBuild]::VersionGreaterThanOrEquals('$(_DreamBigPreviousVersion)', '1.0.0'))">$(_DreamBigPreviousVersion)</PackageValidationBaselineVersion>
+    <!-- Same-major tags merged into HEAD, highest version first. -->
+    <Exec Condition="'$(EnablePackageValidation)' == 'true'"
+          Command="git tag --merged HEAD --list &quot;$(_DreamBigTagPrefix)$(_DreamBigMajor).*&quot; --sort=-version:refname"
+          WorkingDirectory="$(MSBuildProjectDirectory)"
+          ConsoleToMSBuild="true" IgnoreExitCode="true" StandardOutputImportance="Low" StandardErrorImportance="Low" EchoOff="true">
+      <Output TaskParameter="ConsoleOutput" ItemName="_DreamBigTagLine" />
+      <Output TaskParameter="ExitCode" PropertyName="_DreamBigTagExitCode" />
+    </Exec>
+    <Error Condition="'$(EnablePackageValidation)' == 'true' and '$(_DreamBigTagExitCode)' != '0'"
+           Text="Package validation for $(PackageId) $(PackageVersion) could not list git tags to find its baseline (exit code $(_DreamBigTagExitCode)): @(_DreamBigTagLine, ' ')" />
+
+    <ItemGroup Condition="'$(EnablePackageValidation)' == 'true'">
+      <_DreamBigTag Include="@(_DreamBigTagLine)" Condition="$([System.String]::Copy('%(Identity)').StartsWith('$(_DreamBigTagPrefix)'))">
+        <Version>$([System.String]::Copy('%(Identity)').Substring($(_DreamBigTagPrefix.Length)).Split('+')[0])</Version>
+      </_DreamBigTag>
+      <_DreamBigBaselineCandidate Include="@(_DreamBigTag)"
+                                  Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(Version)', '^$(_DreamBigMajor)\.[0-9]+\.[0-9]+\z')) and $([MSBuild]::VersionLessThan('%(Version)', '$(_DreamBigRelease)'))" />
+    </ItemGroup>
+
+    <!-- The listing is sorted highest version first, so the first candidate is the baseline. -->
+    <PropertyGroup Condition="'@(_DreamBigBaselineCandidate)' != ''">
+      <_DreamBigBaselineVersion>@(_DreamBigBaselineCandidate->'%(Version)')</_DreamBigBaselineVersion>
+      <_DreamBigBaselineVersion>$(_DreamBigBaselineVersion.Split(';')[0])</_DreamBigBaselineVersion>
     </PropertyGroup>
 
-    <PropertyGroup Condition="'$(PackageValidationBaselineVersion)' != ''">
+    <PropertyGroup Condition="'$(_DreamBigBaselineVersion)' != ''">
+      <PackageValidationBaselineVersion>$(_DreamBigBaselineVersion)</PackageValidationBaselineVersion>
       <_DreamBigBaselineId>$(PackageId.ToLowerInvariant())</_DreamBigBaselineId>
       <_DreamBigBaselineDirectory>$(BaseIntermediateOutputPath)package-validation/</_DreamBigBaselineDirectory>
-      <PackageValidationBaselinePath>$(_DreamBigBaselineDirectory)$(_DreamBigBaselineId).$(PackageValidationBaselineVersion).nupkg</PackageValidationBaselinePath>
+      <_DreamBigBaselineFileName>$(_DreamBigBaselineId).$(_DreamBigBaselineVersion).nupkg</_DreamBigBaselineFileName>
+      <_DreamBigBaselineUrl>$(DreamBigPackageValidationFeed.TrimEnd('/'))/$(_DreamBigBaselineId)/$(_DreamBigBaselineVersion)/$(_DreamBigBaselineFileName)</_DreamBigBaselineUrl>
+      <_DreamBigBaselineDownloadDirectory>$(_DreamBigBaselineDirectory)download-$([System.Guid]::NewGuid().ToString('N'))/</_DreamBigBaselineDownloadDirectory>
+      <PackageValidationBaselinePath>$(_DreamBigBaselineDirectory)$(_DreamBigBaselineFileName)</PackageValidationBaselinePath>
     </PropertyGroup>
 
-    <DownloadFile Condition="'$(PackageValidationBaselineVersion)' != '' and !Exists('$(PackageValidationBaselinePath)')"
-                  SourceUrl="$(DreamBigPackageValidationFeed)/$(_DreamBigBaselineId)/$(PackageValidationBaselineVersion)/$(_DreamBigBaselineId).$(PackageValidationBaselineVersion).nupkg"
-                  DestinationFolder="$(_DreamBigBaselineDirectory)" />
+    <!-- Downloaded into a fresh folder and moved into place only on success, so a partial file is never a cached baseline. -->
+    <DownloadFile Condition="'$(_DreamBigBaselineVersion)' != '' and !Exists('$(PackageValidationBaselinePath)')"
+                  SourceUrl="$(_DreamBigBaselineUrl)"
+                  DestinationFolder="$(_DreamBigBaselineDownloadDirectory)"
+                  DestinationFileName="$(_DreamBigBaselineFileName)"
+                  Retries="3" RetryDelayMilliseconds="2000"
+                  ContinueOnError="true" />
+    <PropertyGroup Condition="'$(_DreamBigBaselineVersion)' != '' and !Exists('$(PackageValidationBaselinePath)')">
+      <_DreamBigBaselineDownloaded>$(MSBuildLastTaskResult)</_DreamBigBaselineDownloaded>
+    </PropertyGroup>
+    <Move Condition="'$(_DreamBigBaselineDownloaded)' == 'true'"
+          SourceFiles="$(_DreamBigBaselineDownloadDirectory)$(_DreamBigBaselineFileName)"
+          DestinationFiles="$(PackageValidationBaselinePath)" />
+    <RemoveDir Condition="'$(_DreamBigBaselineDownloadDirectory)' != '' and Exists('$(_DreamBigBaselineDownloadDirectory)')"
+               Directories="$(_DreamBigBaselineDownloadDirectory)" />
+    <Error Condition="'$(_DreamBigBaselineDownloaded)' == 'false'"
+           Text="Package validation for $(PackageId) $(PackageVersion) could not download its baseline $(PackageId) $(_DreamBigBaselineVersion) from $(_DreamBigBaselineUrl). Check that this version was published, or point DreamBigPackageValidationFeed at a flat-container feed that has it." />
   </Target>
 </Project>

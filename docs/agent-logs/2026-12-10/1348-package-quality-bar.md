@@ -11,13 +11,15 @@ Every Product package meets the quality bar (#4): metadata set once, packed READ
 - `build/Attributes.targets`: packs `README.md` from the attributes-library folder; `_DreamBigReleaseNotes` embeds `releases/v$(PackageVersion).md`; `_DreamBigPackageValidation` turns validation on from 1.0.0 and picks the baseline.
 - `build/icon.png`: placeholder package icon (generated, 256×256).
 - Scaffold template: `src/<Name>/README.md` and `src/<Name>/releases/.gitkeep`.
-- Tests: seam test asserts license, icon, readme, release notes (with `;` and `%`), authors, repository url + commit, Reproducible debug entry, `.snupkg` with a SourceLink map to `raw.githubusercontent.com`; a second seam test walks 0.9.0 → 1.0.0 → 1.1.0-beta.1 → 1.1.0 and proves a removed public type fails the pack with CP0001; a scaffolder test for README and `releases/`.
+- Tests: seam test asserts license, icon, readme, release notes (with `;` and `%`), authors, repository url + commit, Reproducible debug entry, `.snupkg` with a SourceLink map to `raw.githubusercontent.com`; a second seam test walks 0.9.0 → 1.0.0-rc.1 → 1.0.0 → 1.1.0-beta.1 → 1.1.0 → 1.0.1 → 1.2.0 → 2.0.0-beta.1 against a local flat-container feed (HttpListener) and proves the baseline rule, a missing-baseline error, a removed public type failing the pack with CP0001, and the shallow-clone error; a scaffolder test for README and `releases/`.
 
 ## Decisions
 
 - **Release notes and validation are set in targets**, not evaluation-time properties, because the version comes from MinVer's target. Both depend on `MinVer`; release notes run before `GenerateNuspec`, validation setup before `Pack` (the SDK's `RunPackageValidation` runs after `Pack` and checks `EnablePackageValidation` at that point).
-- **Baseline = nearest earlier stable tag ≥ 1.0.0**, found with `git describe --match <prefix>* --exclude <prefix>*-* --exclude <prefix><current>`. Prereleases never serve as baseline; 1.0.0 has none (0.x is not a contract) but is still validated on its own. Nearest-by-history equals previous-by-version on a linear `main`.
-- **Baseline downloaded with `DownloadFile`** from the nuget.org flat container into `obj/package-validation/` and passed as `PackageValidationBaselinePath`. The SDK's `PackageValidationBaselineVersion` route adds a `PackageDownload` at evaluation (restore) time, before MinVer has run, so it can't be used. The feed is overridable via `DreamBigPackageValidationFeed`; an existing file skips the download (the test seeds it).
+- **Validation off before 1.0.0, 1.0.0 prereleases included** (SemVer: 1.0.0-rc.1 precedes 1.0.0). On for 1.0.0 and everything above, prereleases such as 1.1.0-beta.1 or 2.0.0-beta.1 included.
+- **Baseline = highest stable tag of the same major, strictly below the release part of the version being packed**, from `git tag --merged HEAD --list "<prefix><major>.*" --sort=-version:refname`. Replaced the first cut's `git describe` (nearest by history), which picks 1.0.1 over 1.1.0 once a hotfix tag lands after 1.1.0. A different major has no baseline, since a major bump may break the API; an intentional break within a major needs a committed `CompatibilitySuppressions.xml` (`-p:ApiCompatGenerateSuppressionFile=true`). Prereleases never serve as baseline; 1.0.0 has none but is still validated on its own. The first listed candidate is taken (an MSBuild property-batching "max" did not see its own updates between buckets).
+- **Shallow clone or git failure is an error** while validation is on, rather than silently validating without a baseline; CI needs `fetch-depth: 0`.
+- **Baseline downloaded with `DownloadFile`** from the nuget.org flat container into `obj/package-validation/` and passed as `PackageValidationBaselinePath`. The SDK's `PackageValidationBaselineVersion` route adds a `PackageDownload` at evaluation (restore) time, before MinVer has run, so it can't be used. The feed is overridable via `DreamBigPackageValidationFeed`; an existing file skips the download. Downloads retry 3 times and land in a fresh temp folder, moved into place only on success, so a partial file is never cached. A failed download (e.g. 404 because the prior version was never published) stays a hard error naming the URL and the override.
 - A missing release-notes file is not a build error; refusing a release without notes is the release gate's job (#8).
 - README is attached with `None Update` in the targets (after default globs), so a Product without README fails pack with NU5039 instead of silently shipping none.
 - Icon lives in `build/` so the seam test's shared-build copy picks it up without touching `SharedBuildPaths` (keeps the #5 merge small).
@@ -29,3 +31,7 @@ Every Product package meets the quality bar (#4): metadata set once, packed READ
 - No `LICENSE` file at the repo root yet, although packages declare MIT.
 - The icon is a placeholder; replace `build/icon.png` with a designed one when available.
 - #8: the release gate, and CI must fetch full history (MinVer and the baseline lookup need tags).
+
+## Review
+
+- R1: 7 issues (shallow clone, download robustness, major bumps, nearest-vs-highest, 1.0.0 prereleases, untested download path, untracked LICENSE follow-up); fixed in F1 except LICENSE, filed as an issue.

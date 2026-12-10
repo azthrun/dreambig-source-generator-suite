@@ -1,4 +1,6 @@
 using System.IO.Compression;
+using System.Net;
+using System.Net.Sockets;
 using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
@@ -124,7 +126,7 @@ public sealed class ScaffoldAndPackTests : IDisposable
     }
 
     [Fact]
-    public async Task Package_validation_is_on_from_1_0_0_against_the_nearest_earlier_stable_tag()
+    public async Task Package_validation_is_on_from_1_0_0_against_the_highest_earlier_stable_tag_of_the_same_major()
     {
         var ct = TestContext.Current.CancellationToken;
         CopySharedBuild();
@@ -132,30 +134,76 @@ public sealed class ScaffoldAndPackTests : IDisposable
         await DotnetAsync(RepoPaths.Root, ["run", "--file", Path.Combine(RepoPaths.Root, "tools/new-product.cs"), "--", "--root", _root, "--name", Product, "--code", ShortCode], ct);
         await GitAsync(["init", "--quiet"], ct);
         var project = $"src/{Product}/{Product}.csproj";
-
-        await CommitAndTagAsync("0.9.0", ct);
-        Assert.Equal(("false", ""), await PackageValidationAsync(project, ct));
-
-        // 1.0.0 starts a new contract: validated, but 0.x is never its baseline.
-        await CommitAndTagAsync("1.0.0", ct);
-        Assert.Equal(("true", ""), await PackageValidationAsync(project, ct));
         var output = Path.Combine(_root, "artifacts");
-        await DotnetAsync(_root, ["pack", project, "--configuration", "Release", "--output", output], ct);
 
-        // Seed the baseline where the build would otherwise download it from nuget.org.
-        var baselines = Directory.CreateDirectory(Path.Combine(_root, $"src/{Product}/obj/package-validation")).FullName;
-        File.Copy(Path.Combine(output, $"{Product}.1.0.0.nupkg"), Path.Combine(baselines, $"{Product.ToLowerInvariant()}.1.0.0.nupkg"));
+        // Baselines come from a local flat-container feed serving what this test packed, never from nuget.org.
+        using var feed = new FlatContainerFeed(Product, output);
+        string[] Pack() => ["pack", project, "--configuration", "Release", "--output", output, $"-p:DreamBigPackageValidationFeed={feed.Url}"];
+        Task<(string Enabled, string Baseline)> Validation() => PackageValidationAsync(project, feed.Url, ct);
+
+        // Before 1.0.0, 1.0.0 prereleases included, the API may change freely.
+        await CommitAndTagAsync("0.9.0", ct);
+        Assert.Equal(("false", ""), await Validation());
+        await CommitAndTagAsync("1.0.0-rc.1", ct);
+        Assert.Equal(("false", ""), await Validation());
+
+        // 1.0.0 starts a new contract: validated, but neither 0.x nor its own prereleases are its baseline.
+        await CommitAndTagAsync("1.0.0", ct);
+        Assert.Equal(("true", ""), await Validation());
+        await DotnetAsync(_root, Pack(), ct);
+        Assert.Empty(feed.Requests);
 
         await CommitAndTagAsync("1.1.0-beta.1", ct);
-        Assert.Equal(("true", "1.0.0"), await PackageValidationAsync(project, ct));
+        Assert.Equal(("true", "1.0.0"), await Validation());
+        Assert.Equal([feed.PathOf("1.0.0")], feed.Requests);
 
-        // Removing a public type breaks 1.0.0; prereleases and the tag being packed are never the baseline.
-        File.Delete(Path.Combine(_root, $"src/{Product}/ExampleAttribute.cs"));
+        // Packing 1.1.0 validates against the downloaded 1.0.0; the tag being packed is never its own baseline.
         await CommitAndTagAsync("1.1.0", ct);
-        Assert.Equal(("true", "1.0.0"), await PackageValidationAsync(project, ct));
-        var breaking = await ProcessRunner.RunAsync(_root, "dotnet", ["pack", project, "--configuration", "Release", "--output", output], ct);
+        await DotnetAsync(_root, Pack(), ct);
+        Assert.Equal(("true", "1.0.0"), await Validation());
+
+        // A later 1.0.1 hotfix tag: it is checked against 1.0.0, and the highest version (1.1.0), not the nearest
+        // tag (1.0.1), is the baseline from then on.
+        await CommitAndTagAsync("1.0.1", ct);
+        Assert.Equal(("true", "1.0.0"), await Validation());
+
+        File.Delete(Path.Combine(_root, $"src/{Product}/ExampleAttribute.cs"));
+        await CommitAndTagAsync("1.2.0", ct);
+
+        // A baseline missing from the feed is a hard error naming the URL and the override, and caches nothing.
+        var missingFeed = feed.Url + "/missing";
+        var missing = await ProcessRunner.RunAsync(_root, "dotnet", ["msbuild", project, "-restore", "-nologo", "-p:Configuration=Release", $"-p:DreamBigPackageValidationFeed={missingFeed}", "-t:_DreamBigPackageValidation"], ct);
+        Assert.NotEqual(0, missing.ExitCode);
+        Assert.Contains($"{missingFeed}{feed.PathOf("1.1.0")}", missing.Output, StringComparison.Ordinal);
+        Assert.Contains("DreamBigPackageValidationFeed", missing.Output, StringComparison.Ordinal);
+        Assert.Empty(Directory.GetFileSystemEntries(Path.Combine(_root, $"src/{Product}/obj/package-validation"), "*1.1.0*", SearchOption.AllDirectories));
+
+        Assert.Equal(("true", "1.1.0"), await Validation());
+        Assert.Equal(feed.PathOf("1.1.0"), feed.Requests[^1]);
+        Assert.Contains(feed.PathOf("1.0.0"), feed.Requests);
+
+        // Removing a public type within a major breaks the baseline.
+        var breaking = await ProcessRunner.RunAsync(_root, "dotnet", Pack(), ct);
         Assert.NotEqual(0, breaking.ExitCode);
         Assert.Contains("CP0001", breaking.Output, StringComparison.Ordinal);
+
+        // A new major may break the API: validated, but without a baseline.
+        await CommitAndTagAsync("2.0.0-beta.1", ct);
+        Assert.Equal(("true", ""), await Validation());
+
+        // A shallow clone cannot find the baseline, so the lookup fails instead of silently skipping it.
+        var clone = Directory.CreateTempSubdirectory("dreambig-scaffold-shallow-").FullName;
+        try
+        {
+            await GitAsync(["clone", "--quiet", "--depth", "1", new Uri(_root).AbsoluteUri, clone], ct);
+            var shallow = await ProcessRunner.RunAsync(clone, "dotnet", ["msbuild", project, "-restore", "-nologo", "-p:Configuration=Release", "-t:_DreamBigPackageValidation"], ct);
+            Assert.NotEqual(0, shallow.ExitCode);
+            Assert.Contains("shallow clone", shallow.Output, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(clone, recursive: true);
+        }
     }
 
     private async Task CommitAndTagAsync(string version, CancellationToken ct)
@@ -166,11 +214,108 @@ public sealed class ScaffoldAndPackTests : IDisposable
     }
 
     /// <summary>Runs the package-validation setup target and returns (EnablePackageValidation, PackageValidationBaselineVersion).</summary>
-    private async Task<(string Enabled, string Baseline)> PackageValidationAsync(string project, CancellationToken ct)
+    private async Task<(string Enabled, string Baseline)> PackageValidationAsync(string project, string feed, CancellationToken ct)
     {
-        var json = await DotnetAsync(_root, ["msbuild", project, "-restore", "-nologo", "-p:Configuration=Release", "-t:_DreamBigPackageValidation", "-getProperty:EnablePackageValidation", "-getProperty:PackageValidationBaselineVersion"], ct);
+        var json = await DotnetAsync(_root, ["msbuild", project, "-restore", "-nologo", "-p:Configuration=Release", $"-p:DreamBigPackageValidationFeed={feed}", "-t:_DreamBigPackageValidation", "-getProperty:EnablePackageValidation", "-getProperty:PackageValidationBaselineVersion"], ct);
         var properties = System.Text.Json.JsonDocument.Parse(json[json.IndexOf('{', StringComparison.Ordinal)..]).RootElement.GetProperty("Properties");
         return (properties.GetProperty("EnablePackageValidation").GetString()!, properties.GetProperty("PackageValidationBaselineVersion").GetString()!);
+    }
+
+    /// <summary>
+    /// A NuGet flat-container feed on 127.0.0.1 serving the packages in a folder at
+    /// <c>/&lt;lowerid&gt;/&lt;version&gt;/&lt;lowerid&gt;.&lt;version&gt;.nupkg</c>; anything else is a 404. Records the paths requested.
+    /// </summary>
+    private sealed class FlatContainerFeed : IDisposable
+    {
+        private readonly HttpListener _listener = new();
+        private readonly string _packageId;
+        private readonly string _folder;
+        private readonly List<string> _requests = [];
+        private readonly Task _serving;
+
+        public FlatContainerFeed(string packageId, string folder)
+        {
+            _packageId = packageId;
+            _folder = folder;
+            var probe = new TcpListener(IPAddress.Loopback, 0);
+            probe.Start();
+            var port = ((IPEndPoint)probe.LocalEndpoint).Port;
+            probe.Stop();
+            Url = $"http://127.0.0.1:{port}";
+            _listener.Prefixes.Add(Url + "/");
+            _listener.Start();
+            _serving = Task.Run(ServeAsync);
+        }
+
+        public string Url { get; }
+
+        public IReadOnlyList<string> Requests
+        {
+            get
+            {
+                lock (_requests)
+                {
+                    return [.. _requests];
+                }
+            }
+        }
+
+        public string PathOf(string version)
+        {
+            var id = _packageId.ToLowerInvariant();
+            return $"/{id}/{version}/{id}.{version}.nupkg";
+        }
+
+        public void Dispose()
+        {
+            _listener.Stop();
+            _listener.Close();
+            try
+            {
+                _serving.Wait(TimeSpan.FromSeconds(5));
+            }
+            catch (AggregateException)
+            {
+            }
+        }
+
+        private async Task ServeAsync()
+        {
+            while (_listener.IsListening)
+            {
+                HttpListenerContext context;
+                try
+                {
+                    context = await _listener.GetContextAsync();
+                }
+                catch (Exception e) when (e is HttpListenerException or ObjectDisposedException or InvalidOperationException)
+                {
+                    return;
+                }
+
+                var path = context.Request.Url!.AbsolutePath;
+                lock (_requests)
+                {
+                    _requests.Add(path);
+                }
+
+                var segments = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+                var file = segments.Length == 3 && path == PathOf(segments[1])
+                    ? Path.Combine(_folder, $"{_packageId}.{segments[1]}.nupkg")
+                    : null;
+                using var response = context.Response;
+                if (file is null || !File.Exists(file))
+                {
+                    response.StatusCode = (int)HttpStatusCode.NotFound;
+                    continue;
+                }
+
+                var bytes = await File.ReadAllBytesAsync(file);
+                response.ContentType = "application/octet-stream";
+                response.ContentLength64 = bytes.Length;
+                await response.OutputStream.WriteAsync(bytes);
+            }
+        }
     }
 
     private static readonly Guid SourceLinkKind = new("CC110556-A091-4D38-9FEC-25AB9A351A6A");
