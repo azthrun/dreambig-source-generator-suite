@@ -39,3 +39,4 @@ Every Product package meets the quality bar (#4): metadata set once, packed READ
 
 - R1: 7 issues (shallow clone, download robustness, major bumps, nearest-vs-highest, 1.0.0 prereleases, untested download path, untracked LICENSE follow-up); fixed in F1 except LICENSE, filed as an issue.
 - R2: 4 issues (release-notes edits not repacking, generator PDB missing from .snupkg, shallow check fooled by git stderr, racy/Windows-unfriendly test feed port); fixed in F2.
+- R3 (F2 changes only): no issues; loop ended.
