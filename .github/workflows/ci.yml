@@ -11,8 +11,11 @@ on:
 permissions:
   contents: read
 
+# PRs share a group so a new push cancels the superseded run. Pushes to main get one group per
+# commit: a shared group would cancel a pending run when a newer one queues, leaving that push's
+# commits never checked or built.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
