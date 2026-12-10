@@ -17,5 +17,7 @@
 
   <ItemGroup Label="Tests">
     <PackageVersion Include="xunit.v3" Version="4.0.4" />
+    <!-- Last MIT release: Verify 33+ ships under a separate EULA whose SponsorCheck fails the build until a licence property is set. Do not raise without deciding that. -->
+    <PackageVersion Include="Verify.XunitV3" Version="32.0.1" />
   </ItemGroup>
 </Project>

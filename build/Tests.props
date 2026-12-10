@@ -11,4 +11,10 @@
     <PackageReference Include="xunit.v3" />
     <Using Include="Xunit" />
   </ItemGroup>
+
+  <!-- Product tests drive the generator through Roslyn and keep a few Verify snapshots (minimal policy: about one per feature). -->
+  <ItemGroup Condition="'$(DreamBigProductName)' != ''">
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+    <PackageReference Include="Verify.XunitV3" />
+  </ItemGroup>
 </Project>

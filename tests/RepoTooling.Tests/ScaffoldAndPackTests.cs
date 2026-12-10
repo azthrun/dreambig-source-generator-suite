@@ -62,6 +62,7 @@ public sealed class ScaffoldAndPackTests : IDisposable
         await DotnetAsync(_root, ["build", "DreamBig.SourceGeneratorSuite.slnx"], ct);
         await DotnetAsync(_root, ["format", "DreamBig.SourceGeneratorSuite.slnx", "--verify-no-changes", "--no-restore"], ct);
         await DotnetAsync(_root, ["test", "--solution", "DreamBig.SourceGeneratorSuite.slnx", "--no-build"], ct);
+        await AssertReleaseTrackingIsEnforcedAsync(ct);
         var output = Path.Combine(_root, "artifacts");
         await DotnetAsync(_root, ["pack", $"src/{Product}/{Product}.csproj", "--configuration", "Release", "--output", output], ct);
 
@@ -81,6 +82,25 @@ public sealed class ScaffoldAndPackTests : IDisposable
 
         var generator = package.GetEntry($"analyzers/dotnet/cs/{Product}.Generator.dll")!;
         Assert.Equal(TypeAttributes.NotPublic, await SharedProbeVisibilityAsync(generator, ct));
+    }
+
+    /// <summary>A diagnostic missing from the analyzer release-tracking files must break the generator's build.</summary>
+    private async Task AssertReleaseTrackingIsEnforcedAsync(CancellationToken ct)
+    {
+        var generator = $"src/{Product}.Generator";
+        var unshipped = Path.Combine(_root, generator, "AnalyzerReleases.Unshipped.md");
+        var tracked = await File.ReadAllTextAsync(unshipped, ct);
+        await File.WriteAllTextAsync(unshipped, "; Unshipped analyzer release\n", ct);
+        try
+        {
+            var build = await ProcessRunner.RunAsync(_root, "dotnet", ["build", generator, "--no-restore"], ct);
+            Assert.NotEqual(0, build.ExitCode);
+            Assert.Contains($"RS2000: Rule 'DB{ShortCode}001'", build.Output, StringComparison.Ordinal);
+        }
+        finally
+        {
+            await File.WriteAllTextAsync(unshipped, tracked, ct);
+        }
     }
 
     private void CopySharedBuild()

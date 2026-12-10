@@ -4,8 +4,18 @@ namespace RepoTooling.NewProduct;
 public sealed record ScaffoldFile(string RelativePath, string Content);
 
 /// <summary>Renders the files of a new Product. Pure: no file system access.</summary>
-public static class ProductTemplate
+public static partial class ProductTemplate
 {
+    /// <summary>The repo on GitHub; diagnostic help links point into it.</summary>
+    public const string RepositoryUrl = "https://github.com/azthrun/dreambig-source-generator-suite";
+
+    /// <summary>ID of the scaffolded example diagnostic, <c>DB&lt;CODE&gt;001</c>.</summary>
+    public static string ExampleDiagnosticId(ProductRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return $"DB{request.ShortCode}001";
+    }
+
     /// <summary>The project files the scaffold creates, relative to the repo root, in the order they are added to the solution (dependencies first).</summary>
     public static IReadOnlyList<string> ProjectPaths(ProductRequest request)
     {
@@ -55,84 +65,10 @@ public static class ProductTemplate
                 public sealed class ExampleAttribute : Attribute;
 
                 """),
-            new($"src/{n}.Generator/{n}.Generator.csproj", """
-                <Project Sdk="Microsoft.NET.Sdk">
-                </Project>
-
-                """),
-            new($"src/{n}.Generator/{generatorClass}.cs", $$"""
-                using Microsoft.CodeAnalysis;
-
-                namespace {{n}}.Generator;
-
-                /// <summary>The {{n}} source generator.</summary>
-                [Generator(LanguageNames.CSharp)]
-                public sealed class {{generatorClass}} : IIncrementalGenerator
-                {
-                    /// <inheritdoc />
-                    public void Initialize(IncrementalGeneratorInitializationContext context)
-                    {
-                        // Placeholder: build the Product's pipeline here.
-                    }
-                }
-
-                """),
-            new($"tests/{n}.Tests/{n}.Tests.csproj", $"""
-                <Project Sdk="Microsoft.NET.Sdk">
-                  <ItemGroup>
-                    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
-                  </ItemGroup>
-
-                  <ItemGroup>
-                    <ProjectReference Include="../../src/{n}/{n}.csproj" />
-                    <ProjectReference Include="../../src/{n}.Generator/{n}.Generator.csproj" />
-                  </ItemGroup>
-                </Project>
-
-                """),
-            new($"tests/{n}.Tests/{generatorClass}Tests.cs", $$""""
-                using {{n}}.Generator;
-                using Microsoft.CodeAnalysis;
-                using Microsoft.CodeAnalysis.CSharp;
-
-                namespace {{n}}.Tests;
-
-                public sealed class {{generatorClass}}Tests
-                {
-                    [Fact]
-                    public void Generator_runs_on_a_marked_class_without_diagnostics()
-                    {
-                        const string Source = """
-                            namespace Consumer;
-
-                            [global::{{n}}.Example]
-                            public partial class Target;
-                            """;
-
-                        var compilation = CSharpCompilation.Create(
-                            "Consumer",
-                            [CSharpSyntaxTree.ParseText(Source, cancellationToken: TestContext.Current.CancellationToken)],
-                            References(),
-                            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-
-                        GeneratorDriver driver = CSharpGeneratorDriver.Create(new {{generatorClass}}());
-                        driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics, TestContext.Current.CancellationToken);
-
-                        Assert.Empty(diagnostics);
-                        Assert.Empty(output.GetDiagnostics(TestContext.Current.CancellationToken));
-                    }
-
-                    private static IEnumerable<MetadataReference> References()
-                    {
-                        var platform = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator);
-                        return platform
-                            .Append(typeof(ExampleAttribute).Assembly.Location)
-                            .Select(path => MetadataReference.CreateFromFile(path));
-                    }
-                }
-
-                """"),
         ];
+
+        files.AddRange(GeneratorFiles(request, generatorClass));
+        files.AddRange(TestFiles(request, generatorClass));
 
         if (request.IncludeSample)
         {

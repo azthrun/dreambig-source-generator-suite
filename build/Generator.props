@@ -12,6 +12,12 @@
     <PackageReference Include="Microsoft.CodeAnalysis.Analyzers" PrivateAssets="all" />
   </ItemGroup>
 
+  <!-- Analyzer release tracking (RS2000-RS2008): every diagnostic ID is listed in these files, checked by Microsoft.CodeAnalysis.Analyzers. -->
+  <ItemGroup>
+    <AdditionalFiles Include="$(MSBuildProjectDirectory)/AnalyzerReleases.Shipped.md" />
+    <AdditionalFiles Include="$(MSBuildProjectDirectory)/AnalyzerReleases.Unshipped.md" />
+  </ItemGroup>
+
   <!-- Shared generator helpers are compiled in as internal source, not referenced as an assembly (ADR 0006). -->
   <ItemGroup>
     <Compile Include="$(DreamBigRepoRoot)src/Shared/**/*.cs" Link="Shared/%(RecursiveDir)%(Filename)%(Extension)" />
