@@ -1,0 +1,5 @@
+#!/bin/sh
+# Rejects commit messages that break the repo's commit conventions (ADR 0007, CLAUDE.md "Commits").
+# Enable once per clone: git config core.hooksPath .githooks
+root=$(git rev-parse --show-toplevel) || exit 1
+exec dotnet run --file "$root/tools/check-commit-msg.cs" -- "$1"

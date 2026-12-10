@@ -20,6 +20,7 @@ Agent-Log: <path of this session's Agent log>
 - Header: Conventional Commits. Scope is a **Product short code** for work inside one Product, else `repo`.
 - Body: always present.
 - `Refs:` when the work belongs to an issue; `Agent-Log:` always.
+- A `commit-msg` hook checks the header, and the body and Agent log when `Agent-Log:` is present; enable it once per clone with `git config core.hooksPath .githooks` (see `.githooks/README.md`).
 
 ## Agent skills
 
