@@ -105,7 +105,7 @@ The same text is embedded in the package (shown on nuget.org) and becomes the Gi
 
 Publishing needs, once per repo (step by step in [`maintainer-setup.md`](maintainer-setup.md), steps 2-4):
 
-- A Trusted Publishing policy on nuget.org for repository `azthrun/dreambig-source-generator-suite`, workflow file `release.yml`, no environment.
+- A Trusted Publishing policy on nuget.org for repository `azthrun/dreambig-source-generator-suite`, workflow file `release.yml`, no environment, scoped to push new packages and new versions for `DreamBig.*` (a Product's first release is a new package ID).
 - A repository variable (not a secret) `NUGET_USER` holding the nuget.org account name that owns the policy; `NuGet/login` needs it.
 
 Until then a pushed tag fails at the NuGet login step, after the packages are built and uploaded; nothing is published.

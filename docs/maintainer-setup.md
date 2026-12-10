@@ -59,9 +59,12 @@ The release workflow logs in with GitHub OIDC (ADR 0005); this policy is what nu
    - **Repository**: `dreambig-source-generator-suite`
    - **Workflow File**: `release.yml` (the file name only, without `.github/workflows/`).
    - **Environment**: leave empty (the workflow uses no GitHub Actions environment).
-4. Save. The policy may show as temporarily active for 7 days; it becomes permanently active after its first successful publish. If 7 days pass without a release it turns inactive; restart the window from the same page before the first release.
+4. Set the policy's scopes (the nuget.org docs give no exact labels for these settings):
+   - Allowed actions: pushing new packages **and** pushing new versions of existing packages. Every Product's first release pushes a brand-new package ID, so a policy limited to new versions of existing packages would reject it.
+   - Package glob pattern: `DreamBig.*`, so the policy covers every Product and nothing else the account owns.
+5. Save. The policy may show as temporarily active for 7 days; it becomes permanently active after its first successful publish. If 7 days pass without a release it turns inactive; restart the window from the same page before the first release.
 
-Send back: a screenshot or the text of the policy row (fields and status).
+Send back: a screenshot or the text of the policy row (fields, scopes with their glob pattern, and status).
 
 ## 4. Set the `NUGET_USER` repository variable on GitHub
 

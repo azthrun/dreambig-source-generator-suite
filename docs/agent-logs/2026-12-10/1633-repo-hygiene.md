@@ -17,8 +17,12 @@ Issue #9: Dependabot that leaves the Roslyn floor alone, rulesets blocking force
 - Commit prefixes `chore(repo)` (NuGet) and `ci(repo)` (Actions) so Dependabot commits pass the CI commit check (`repo` scope; no `Agent-Log:`, so no body needed).
 - Tag ruleset adds the `update` rule on top of `deletion` and `non_fast_forward`: a forward move of a tag is a fast-forward, which `non_fast_forward` alone would let through; release tags are meant to be permanent. Creation stays allowed.
 - No bypass actors and no required status checks or PRs, per the issue. `main` targeted by explicit ref, not `~DEFAULT_BRANCH`.
-- Trusted Publishing field labels taken from the nuget.org docs (2026-12-09); the docs name no policy-name or owner field label, so the steps describe those without exact labels.
+- Trusted Publishing field labels taken from the nuget.org docs (2026-12-09); the docs name no policy-name, owner, or scope labels, so the steps describe those without exact labels.
 - `CLAUDE.md`, `CODING_STANDARDS.md`, root `README.md` untouched (#10 owns them).
+
+## Review
+
+- R1: 1 issue (Trusted Publishing scopes missing); F1 added them.
 
 ## Follow-ups
 
