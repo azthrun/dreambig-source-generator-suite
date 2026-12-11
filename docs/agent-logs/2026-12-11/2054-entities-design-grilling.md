@@ -10,6 +10,7 @@ Sharpen the maintainer's idea for the suite's first Product before planning. The
 - `GLOSSARY.md`: new DreamBig.Entities section with **Entity**, **Member group**, **Entity defaults**, **Name template**, **Stamping**.
 - ADR 0009 (declare-only, ORM-agnostic) and ADR 0010 (one `[Entity]` attribute with flags).
 - Published the spec as #12 (`ready-for-agent`). Its single test seam is the scaffold's generator harness: compile-and-run, diagnostics, caching, and at most five Verify snapshots.
+- Split #12 into 11 tickets, #13–#23. Each is a sub-issue of #12 with native blocking edges and the `ready-for-agent` label. #13 (scaffold plus a default Entity) is the only one that can start now.
 
 ## Decisions
 
@@ -71,5 +72,4 @@ The agreed design, which is the input for `/to-spec`:
 
 ## Open follow-ups
 
-- `/to-tickets` from #12.
-- Scaffold the Product with `tools/new-product.cs --name DreamBig.Entities --code ENT`.
+- Implement #13 first (scaffold with `tools/new-product.cs --name DreamBig.Entities --code ENT`), then work the frontier. Tickets that run in parallel (#14/#16, then #17/#18/#19) all edit the shared `[Entity]` settings, so expect small merge conflicts.
