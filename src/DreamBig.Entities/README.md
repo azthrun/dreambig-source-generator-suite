@@ -1,6 +1,6 @@
 # DreamBig.Entities
 
-A C# source generator that writes the members every database entity repeats: an `Id`, when it was created and updated, and who created and updated it. Mark a `partial` class or record class with `[Entity]` and those members are generated into the other part of the type, so you keep your entity's single base-class slot for your own hierarchy, and records work too.
+A C# source generator that writes the members every database entity repeats: an `Id`, when it was created and updated, and who created and updated it. Mark a `partial` class or record class with `[Entity]` and those members are generated into the other part of the type, so you keep your Entity's single base-class slot for your own hierarchy, and records work too.
 
 DreamBig.Entities only declares the members. It never sets their values, adds ORM mapping attributes, or depends on an ORM, so it works the same with EF Core, NHibernate, Dapper, or plain SQL. Each group of members comes with a small interface, so you set the values once, in one hook written against the interfaces, for every Entity.
 

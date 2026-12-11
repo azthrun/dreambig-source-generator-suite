@@ -11,26 +11,36 @@ internal static class Diagnostics
 {
     private const string HelpLinkBase = "https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/";
 
+    // DBENT001 has two descriptors, one message for the Entity and one for a containing type; everything else they
+    // share comes from these consts so the two cannot drift apart. (Release tracking needs each descriptor created
+    // with constant arguments in place, so a shared factory method would hide the rule from it.)
+    private const string PartialId = "DBENT001";
+    private const string PartialTitle = "An Entity and its containing types must be partial";
+    private const string PartialCategory = "Usage";
+    private const DiagnosticSeverity PartialSeverity = DiagnosticSeverity.Error;
+    private const string PartialDescription = "DreamBig.Entities adds members to a type marked with [Entity] by generating another part of it, so the type and every type that contains it must be declared partial.";
+    private const string PartialHelpLink = HelpLinkBase + PartialId + ".md";
+
     public static readonly DiagnosticDescriptor EntityMustBePartial = new(
-        id: "DBENT001",
-        title: "An Entity and its containing types must be partial",
+        id: PartialId,
+        title: PartialTitle,
         messageFormat: "The Entity '{0}' must be declared partial so DreamBig.Entities can add its members",
-        category: "Usage",
-        defaultSeverity: DiagnosticSeverity.Error,
+        category: PartialCategory,
+        defaultSeverity: PartialSeverity,
         isEnabledByDefault: true,
-        description: "DreamBig.Entities adds members to a type marked with [Entity] by generating another part of it, so the type and every type that contains it must be declared partial.",
-        helpLinkUri: HelpLinkBase + "DBENT001.md");
+        description: PartialDescription,
+        helpLinkUri: PartialHelpLink);
 
     /// <summary>DBENT001 for a containing type of a nested Entity, so the message names both types.</summary>
     public static readonly DiagnosticDescriptor ContainingTypeMustBePartial = new(
-        id: "DBENT001",
-        title: "An Entity and its containing types must be partial",
+        id: PartialId,
+        title: PartialTitle,
         messageFormat: "Type '{0}' must be declared partial so DreamBig.Entities can add the members of the Entity '{1}'",
-        category: "Usage",
-        defaultSeverity: DiagnosticSeverity.Error,
+        category: PartialCategory,
+        defaultSeverity: PartialSeverity,
         isEnabledByDefault: true,
-        description: "DreamBig.Entities adds members to a type marked with [Entity] by generating another part of it, so the type and every type that contains it must be declared partial.",
-        helpLinkUri: HelpLinkBase + "DBENT001.md");
+        description: PartialDescription,
+        helpLinkUri: PartialHelpLink);
 
     public static readonly DiagnosticDescriptor EntityMustBeAClass = new(
         id: "DBENT002",

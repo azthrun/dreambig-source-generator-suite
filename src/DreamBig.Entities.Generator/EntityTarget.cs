@@ -67,11 +67,13 @@ internal sealed record EntityTarget(
             problems.Add(new(Diagnostics.LanguageVersionTooLow, syntax.Identifier.GetLocation(), entityName, languageVersion.ToDisplayString()));
         }
 
+        var namespacePrefix = global ? string.Empty : symbol.ContainingNamespace.ToDisplayString(HintNamespaceFormat) + ".";
+
         return new EntityTarget(
             global ? null : symbol.ContainingNamespace.ToDisplayString(),
             new([.. containing.Select(DeclarationOf)]),
             DeclarationOf(symbol),
-            $"{(global ? metadataName : $"{symbol.ContainingNamespace.ToDisplayString(HintNamespaceFormat)}.{metadataName}")}.ENT.g.cs",
+            $"{namespacePrefix}{metadataName}.ENT.g.cs",
             new(problems.ToImmutable()));
     }
 

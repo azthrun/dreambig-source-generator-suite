@@ -17,39 +17,55 @@ internal static class EntitySource
     private static readonly string Version = typeof(EntitySource).Assembly
         .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "0.0.0";
 
-    /// <summary>The default members, in the order they are emitted.</summary>
-    private static readonly MemberSpec[] Members =
+    /// <summary>
+    /// The default Member groups, in the order they are emitted: each one's interface goes on the base list and its
+    /// members into the body.
+    /// </summary>
+    private static readonly MemberGroup[] Groups =
     [
         new(
-            "Gets or sets the identifier of this Entity.",
-            "Your code or your database assigns it; DreamBig.Entities only declares it.",
-            "global::DreamBig.Entities.IHasId{TId}",
+            "global::DreamBig.Entities.IHasId",
+            "TId",
             "global::System.Guid",
-            "Id"),
+            [
+                new(
+                    "Gets or sets the identifier of this Entity.",
+                    "Your code or your database assigns it; DreamBig.Entities only declares it.",
+                    "global::System.Guid",
+                    "Id"),
+            ]),
         new(
-            "Gets or sets when this Entity was created.",
-            "Set it when the Entity is first saved; DreamBig.Entities only declares it.",
-            "global::DreamBig.Entities.ITimestamped{TTimestamp}",
+            "global::DreamBig.Entities.ITimestamped",
+            "TTimestamp",
             "global::System.DateTimeOffset",
-            "CreatedAt"),
+            [
+                new(
+                    "Gets or sets when this Entity was created.",
+                    "Set it when the Entity is first saved; DreamBig.Entities only declares it.",
+                    "global::System.DateTimeOffset",
+                    "CreatedAt"),
+                new(
+                    "Gets or sets when this Entity was last updated, or <see langword=\"null\"/> if it never was.",
+                    "Set it whenever the Entity is saved again; DreamBig.Entities only declares it.",
+                    "global::System.DateTimeOffset?",
+                    "UpdatedAt"),
+            ]),
         new(
-            "Gets or sets when this Entity was last updated, or <see langword=\"null\"/> if it never was.",
-            "Set it whenever the Entity is saved again; DreamBig.Entities only declares it.",
-            "global::DreamBig.Entities.ITimestamped{TTimestamp}",
-            "global::System.DateTimeOffset?",
-            "UpdatedAt"),
-        new(
-            "Gets or sets who created this Entity, or <see langword=\"null\"/> if that is not known.",
-            "Set it when the Entity is first saved; DreamBig.Entities only declares it.",
-            "global::DreamBig.Entities.IActorStamped{TActor}",
+            "global::DreamBig.Entities.IActorStamped",
+            "TActor",
             "string?",
-            "CreatedBy"),
-        new(
-            "Gets or sets who last updated this Entity, or <see langword=\"null\"/> if that is not known.",
-            "Set it whenever the Entity is saved again; DreamBig.Entities only declares it.",
-            "global::DreamBig.Entities.IActorStamped{TActor}",
-            "string?",
-            "UpdatedBy"),
+            [
+                new(
+                    "Gets or sets who created this Entity, or <see langword=\"null\"/> if that is not known.",
+                    "Set it when the Entity is first saved; DreamBig.Entities only declares it.",
+                    "string?",
+                    "CreatedBy"),
+                new(
+                    "Gets or sets who last updated this Entity, or <see langword=\"null\"/> if that is not known.",
+                    "Set it whenever the Entity is saved again; DreamBig.Entities only declares it.",
+                    "string?",
+                    "UpdatedBy"),
+            ]),
     ];
 
     private static readonly string GeneratedCode = $"[global::System.CodeDom.Compiler.GeneratedCode(\"{Product}\", \"{Version}\")]";
@@ -71,18 +87,25 @@ internal static class EntitySource
         }
 
         Line(source, depth, $"{target.Declaration.ToPartial()} :");
-        Line(source, depth + 1, "global::DreamBig.Entities.IHasId<global::System.Guid>,");
-        Line(source, depth + 1, "global::DreamBig.Entities.ITimestamped<global::System.DateTimeOffset>,");
-        Line(source, depth + 1, "global::DreamBig.Entities.IActorStamped<string?>");
-        Line(source, depth, "{");
-        for (var i = 0; i < Members.Length; i++)
+        for (var i = 0; i < Groups.Length; i++)
         {
-            if (i > 0)
-            {
-                source.Append('\n');
-            }
+            Line(source, depth + 1, $"{Groups[i].Interface}<{Groups[i].TypeArgument}>{(i < Groups.Length - 1 ? "," : string.Empty)}");
+        }
 
-            Member(source, depth + 1, Members[i]);
+        Line(source, depth, "{");
+        var first = true;
+        foreach (var group in Groups)
+        {
+            foreach (var member in group.Members)
+            {
+                if (!first)
+                {
+                    source.Append('\n');
+                }
+
+                first = false;
+                Member(source, depth + 1, group, member);
+            }
         }
 
         Line(source, depth, "}");
@@ -99,10 +122,10 @@ internal static class EntitySource
     /// Writes one public auto-property with no initialiser. Its docs say what it holds, who sets it, and the interface
     /// that exposes it for Stamping.
     /// </summary>
-    private static void Member(StringBuilder source, int depth, MemberSpec member)
+    private static void Member(StringBuilder source, int depth, MemberGroup group, MemberSpec member)
     {
         Line(source, depth, $"/// <summary>{member.Summary}</summary>");
-        Line(source, depth, $"/// <remarks>{member.SetBy} It is also reachable through <see cref=\"{member.InterfaceCref}.{member.Name}\"/>, so one hook that runs when Entities are saved can set it on every Entity.</remarks>");
+        Line(source, depth, $"/// <remarks>{member.SetBy} It is also reachable through <see cref=\"{group.Interface}{{{group.TypeParameter}}}.{member.Name}\"/>, so one hook that runs when Entities are saved can set it on every Entity.</remarks>");
         Line(source, depth, GeneratedCode);
         Line(source, depth, $"public {member.Type} {member.Name} {{ get; set; }}");
     }
@@ -110,11 +133,17 @@ internal static class EntitySource
     private static void Line(StringBuilder source, int depth, string text) =>
         source.Append(' ', depth * 4).Append(text).Append('\n');
 
-    /// <summary>One generated member: its docs, the interface that exposes it, its type, and its name.</summary>
+    /// <summary>A Member group: the interface that exposes it, as implemented by the Entity, and its members.</summary>
+    /// <param name="Interface">The interface's name, <c>global::</c>-qualified, without type parameters.</param>
+    /// <param name="TypeParameter">The interface's type parameter, for the <c>cref</c> in each member's docs.</param>
+    /// <param name="TypeArgument">The type argument the Entity implements the interface with, <c>global::</c>-qualified.</param>
+    /// <param name="Members">The group's members, in the order they are emitted.</param>
+    private sealed record MemberGroup(string Interface, string TypeParameter, string TypeArgument, MemberSpec[] Members);
+
+    /// <summary>One generated member: its docs, its type, and its name.</summary>
     /// <param name="Summary">The XML doc summary: what the member holds.</param>
     /// <param name="SetBy">The start of the XML doc remarks: who sets the member.</param>
-    /// <param name="InterfaceCref">The <c>cref</c> of the interface that declares the member, without the member name.</param>
     /// <param name="Type">The member's type, <c>global::</c>-qualified.</param>
     /// <param name="Name">The member's name.</param>
-    private sealed record MemberSpec(string Summary, string SetBy, string InterfaceCref, string Type, string Name);
+    private sealed record MemberSpec(string Summary, string SetBy, string Type, string Name);
 }
