@@ -1,6 +1,6 @@
 # One-time maintainer setup
 
-Steps only a human with the right accounts can do (issue #9). Do them in this order: the prefix and the Trusted Publishing policy must exist before the first release tag is pushed (`docs/releasing.md`).
+Steps only a human with the right accounts can do (issue #9). Do them in this order: the Trusted Publishing policy must exist before the first release tag is pushed (`docs/releasing.md`). Step 2 is optional.
 
 Values used below:
 
@@ -43,9 +43,9 @@ Once in every new clone; worktrees of that clone share the setting.
 
 Details: [`.githooks/README.md`](../.githooks/README.md).
 
-## 2. Reserve the `DreamBig.` package ID prefix on nuget.org
+## 2. Reserve the `DreamBig.` package ID prefix on nuget.org (optional)
 
-A reserved prefix stops other accounts from publishing `DreamBig.*` packages and shows the verified checkmark on nuget.org. Reservation is by email; nuget.org gives no turnaround time, so do this first.
+A reserved prefix stops other accounts from publishing `DreamBig.*` packages and shows the verified checkmark on nuget.org. Releases work without it. Skipping it means another account can take a `DreamBig.<Product>` ID before that Product's first release, which then fails, and look-alike packages carry no visible difference from yours. To lower that risk, publish each Product early (a prerelease is enough) to claim its ID. A prefix can still be requested later; nuget.org can apply it to IDs the account already owns. Reservation is by email and nuget.org gives no turnaround time, so if you do want it, do it first.
 
 1. Sign in at <https://www.nuget.org> with the account that will own the packages.
 2. Note the account's display name: click your username (top right) → **Account settings**; it is the username shown there.
@@ -61,10 +61,10 @@ Send back: the acceptance (or rejection reason) email's date.
 
 The release workflow logs in with GitHub OIDC (ADR 0005); this policy is what nuget.org matches it against. No API key is created.
 
-1. Sign in at <https://www.nuget.org> with the account that owns the `DreamBig.` prefix.
+1. Sign in at <https://www.nuget.org> with the account that will own the packages (the prefix owner, if you did step 2).
 2. Click your username (top right) → **Trusted Publishing**.
 3. Add a new trusted publishing policy and fill in:
-   - Owner of the policy: your own account (the prefix owner from step 2), not an organization. If the form asks for a policy name, any name works, e.g. `dreambig-source-generator-suite release`.
+   - Owner of the policy: your own account, not an organization. If the form asks for a policy name, any name works, e.g. `dreambig-source-generator-suite release`.
    - **Repository Owner**: `azthrun`
    - **Repository**: `dreambig-source-generator-suite`
    - **Workflow File**: `release.yml` (the file name only, without `.github/workflows/`).
@@ -82,7 +82,7 @@ Send back: a screenshot or the text of the policy row (fields, scopes with their
 
 1. Open <https://github.com/azthrun/dreambig-source-generator-suite>.
 2. **Settings** → **Secrets and variables** (left sidebar, under **Security**) → **Actions** → **Variables** tab → **New repository variable**.
-3. **Name**: `NUGET_USER`. **Value**: the nuget.org username from step 2.2 (not the email address).
+3. **Name**: `NUGET_USER`. **Value**: the nuget.org username of the account that owns the policy in step 3: click your username (top right) → **Account settings** (not the email address).
 4. **Add variable**.
 
 Or from a terminal signed in to `gh` as a repo admin:

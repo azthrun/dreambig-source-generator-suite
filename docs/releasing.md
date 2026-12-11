@@ -103,7 +103,7 @@ The same text is embedded in the package (shown on nuget.org) and becomes the Gi
 
 ## One-time setup
 
-Publishing needs, once per repo (step by step in [`maintainer-setup.md`](maintainer-setup.md), steps 2-4):
+Publishing needs, once per repo (step by step in [`maintainer-setup.md`](maintainer-setup.md), steps 3-4; step 2, reserving the `DreamBig.` prefix, is optional):
 
 - A Trusted Publishing policy on nuget.org for repository `azthrun/dreambig-source-generator-suite`, workflow file `release.yml`, no environment, scoped to push new packages and new versions for `DreamBig.*` (a Product's first release is a new package ID).
 - A repository variable (not a secret) `NUGET_USER` holding the nuget.org account name that owns the policy; `NuGet/login` needs it.
