@@ -9,6 +9,7 @@ Sharpen the maintainer's idea for the suite's first Product before planning. The
 - Ran seven interview rounds to an empty frontier and confirmed a shared understanding with the maintainer.
 - `GLOSSARY.md`: new DreamBig.Entities section with **Entity**, **Member group**, **Entity defaults**, **Name template**, **Stamping**.
 - ADR 0009 (declare-only, ORM-agnostic) and ADR 0010 (one `[Entity]` attribute with flags).
+- Published the spec as #12 (`ready-for-agent`). Its single test seam is the scaffold's generator harness: compile-and-run, diagnostics, caching, and at most five Verify snapshots.
 
 ## Decisions
 
@@ -70,5 +71,5 @@ The agreed design, which is the input for `/to-spec`:
 
 ## Open follow-ups
 
-- `/to-spec`, then `/to-tickets`.
+- `/to-tickets` from #12.
 - Scaffold the Product with `tools/new-product.cs --name DreamBig.Entities --code ENT`.
