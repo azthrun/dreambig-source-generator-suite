@@ -46,7 +46,7 @@ The scaffolded tests project shows each kind.
 - **Attributes library XML docs** are written for Consumers: what applying the attribute does and what gets generated, not how the generator works. The build requires the docs to exist, not to be useful.
 - **Release notes** follow `docs/releasing.md`: Consumer-facing, one file per version, breaking changes first with what to change. Notes of a published version are never edited.
 - **Breaking changes.** From 1.0.0 on, a change that breaks Consumer code is a major version, whether it breaks the attributes API (package validation catches that) or the generated code (renamed or removed members, changed signatures, a new error diagnostic on code that used to compile; nothing catches these). A `CompatibilitySuppressions.xml` entry is legitimate only for a validation false positive or a break no Consumer can observe, justified in the commit body.
-- **Root README.** When a Product's first version is published, add its row to the Product table in the root `README.md` (`docs/releasing.md`, "Release a version").
+- **Root README.** When a Product's first stable version (`1.0.0`) is published, add its row to the Product table in the root `README.md` (`docs/releasing.md`, "Release a version").
 
 ## Shared source
 
