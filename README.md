@@ -15,11 +15,11 @@ Every Product:
 | Product | NuGet | Docs |
 | --- | --- | --- |
 
-No Products have been released yet.
+No Product has a stable release yet.
 
 ### Adding a row
 
-When a Product's first version is published, add its row in alphabetical order, replacing `DreamBig.Foo` with the Product name, and delete the "No Products" line above if it is still there:
+When a Product's first stable version (`1.0.0`) is published, add its row in alphabetical order, replacing `DreamBig.Foo` with the Product name, and delete the "No Product" line above if it is still there:
 
 ```markdown
 | DreamBig.Foo | [![NuGet](https://img.shields.io/nuget/v/DreamBig.Foo.svg)](https://www.nuget.org/packages/DreamBig.Foo) | [README](src/DreamBig.Foo/README.md) |
