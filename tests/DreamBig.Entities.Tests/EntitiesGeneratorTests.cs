@@ -1,4 +1,3 @@
-using System.Runtime.Loader;
 using DreamBig.Entities.Generator;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -12,46 +11,89 @@ namespace DreamBig.Entities.Tests;
 /// </summary>
 public sealed class EntitiesGeneratorTests
 {
-    private const string MarkedPartialClass = """
-        namespace Consumer;
+    /// <summary>
+    /// Stamps an Entity through each interface, then reads every value back through both the interface and the
+    /// generated member, after showing that a new Entity starts with default values (no initialisers).
+    /// </summary>
+    private const string Probe = """
 
-        [global::DreamBig.Entities.Example]
-        public partial class Target;
+        internal static class Probe
+        {
+            public static string Run()
+            {
+                var entity = new Target();
+                var fresh = $"{entity.Id}|{entity.CreatedAt:O}|{entity.UpdatedAt is null}|{entity.CreatedBy is null}|{entity.UpdatedBy is null}";
+
+                global::DreamBig.Entities.IHasId<global::System.Guid> identity = entity;
+                global::DreamBig.Entities.ITimestamped<global::System.DateTimeOffset> timestamps = entity;
+                global::DreamBig.Entities.IActorStamped<string?> actors = entity;
+                identity.Id = new global::System.Guid("6f1c1a52-6a4e-4d43-9c2b-6a1f8b7f0c11");
+                timestamps.CreatedAt = new global::System.DateTimeOffset(2026, 1, 2, 3, 4, 5, global::System.TimeSpan.Zero);
+                timestamps.UpdatedAt = new global::System.DateTimeOffset(2026, 6, 7, 8, 9, 10, global::System.TimeSpan.Zero);
+                actors.CreatedBy = "alice";
+                actors.UpdatedBy = "bob";
+
+                return fresh
+                    + $"\n{identity.Id}|{timestamps.CreatedAt:O}|{timestamps.UpdatedAt:O}|{actors.CreatedBy}|{actors.UpdatedBy}"
+                    + $"\n{entity.Id}|{entity.CreatedAt:O}|{entity.UpdatedAt:O}|{entity.CreatedBy}|{entity.UpdatedBy}";
+            }
+        }
         """;
 
+    private const string Expected =
+        "00000000-0000-0000-0000-000000000000|0001-01-01T00:00:00.0000000+00:00|True|True|True\n"
+        + "6f1c1a52-6a4e-4d43-9c2b-6a1f8b7f0c11|2026-01-02T03:04:05.0000000+00:00|2026-06-07T08:09:10.0000000+00:00|alice|bob\n"
+        + "6f1c1a52-6a4e-4d43-9c2b-6a1f8b7f0c11|2026-01-02T03:04:05.0000000+00:00|2026-06-07T08:09:10.0000000+00:00|alice|bob";
+
     [Fact]
-    public void Generated_code_compiles_and_runs_in_the_Consumer_assembly()
+    public void A_default_Entity_gets_the_members_and_interfaces_and_can_be_stamped_through_them()
     {
-        var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(MarkedPartialClass));
+        const string Source = """
+            /// <summary>A public Entity, so a generated member without XML docs would be reported.</summary>
+            [global::DreamBig.Entities.Entity]
+            public partial class Target
+            {
+            }
+            """ + Probe;
+
+        var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(Source));
 
         Assert.Empty(diagnostics);
         Assert.Empty(GeneratorHarness.Problems(output));
-        Assert.Equal("Consumer.Target.ENT.g.cs", Path.GetFileName(Assert.Single(driver.GetRunResult().GeneratedTrees).FilePath));
-
-        using var assembly = new MemoryStream();
-        var emit = output.Emit(assembly, cancellationToken: TestContext.Current.CancellationToken);
-        Assert.True(emit.Success, string.Join(Environment.NewLine, emit.Diagnostics));
-
-        assembly.Position = 0;
-        var context = new AssemblyLoadContext("Consumer", isCollectible: true);
-        try
-        {
-            var describe = context.LoadFromStream(assembly).GetType("Consumer.Target")!.GetMethod("Describe")!;
-            Assert.Equal("Target is marked with [Example].", describe.Invoke(null, null));
-        }
-        finally
-        {
-            context.Unload();
-        }
+        Assert.Equal("Target.ENT.g.cs", Path.GetFileName(Assert.Single(driver.GetRunResult().GeneratedTrees).FilePath));
+        Assert.Equal(Expected, GeneratorHarness.Invoke(output, "Probe", "Run"));
     }
 
     [Fact]
-    public void A_class_in_a_keyword_namespace_generates_and_compiles()
+    public void A_partial_record_class_Entity_gets_the_members_and_interfaces()
+    {
+        const string Source = """
+            /// <summary>A positional record Entity.</summary>
+            /// <param name="Name">A Consumer member.</param>
+            [global::DreamBig.Entities.Entity]
+            public partial record class Target(string Name)
+            {
+                /// <summary>Lets the probe create the record.</summary>
+                public Target() : this("name") { }
+            }
+            """ + Probe;
+
+        var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(Source));
+
+        Assert.Empty(diagnostics);
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Contains("partial record Target", Assert.Single(driver.GetRunResult().GeneratedTrees).ToString(), StringComparison.Ordinal);
+        Assert.Equal(Expected, GeneratorHarness.Invoke(output, "Probe", "Run"));
+    }
+
+    [Fact]
+    public void An_Entity_in_a_keyword_namespace_generates_and_compiles()
     {
         const string Source = """
             namespace @class.@event;
 
-            [global::DreamBig.Entities.Example]
+            /// <summary>An Entity in a namespace made of keywords.</summary>
+            [global::DreamBig.Entities.Entity]
             public partial class Target;
             """;
 
@@ -60,62 +102,185 @@ public sealed class EntitiesGeneratorTests
         Assert.Empty(diagnostics);
         Assert.Empty(GeneratorHarness.Problems(output));
         Assert.Equal("class.event.Target.ENT.g.cs", Path.GetFileName(Assert.Single(driver.GetRunResult().GeneratedTrees).FilePath));
+        Assert.Equal(5, EntityInterfaces(output, "class.event.Target").Count());
     }
 
     [Fact]
-    public void A_marked_partial_record_gets_a_generated_record_part()
+    public void A_nested_generic_Entity_inside_generic_and_value_containing_types_generates_and_compiles()
     {
         const string Source = """
-            namespace Consumer;
-
-            [global::DreamBig.Entities.Example]
-            public partial record Target(int Value);
+            namespace Consumer
+            {
+                /// <summary>A generic containing class.</summary>
+                /// <typeparam name="TKey">A type parameter.</typeparam>
+                public static partial class Outer<TKey>
+                    where TKey : notnull
+                {
+                    /// <summary>A containing record struct.</summary>
+                    public partial record struct Middle
+                    {
+                        /// <summary>A generic nested Entity with a keyword type parameter.</summary>
+                        /// <typeparam name="event">A type parameter.</typeparam>
+                        [global::DreamBig.Entities.Entity]
+                        public sealed partial class @class<@event>
+                            where @event : class
+                        {
+                            /// <summary>A Consumer member using both type parameters.</summary>
+                            public global::System.Collections.Generic.Dictionary<TKey, @event>? Items { get; set; }
+                        }
+                    }
+                }
+            }
             """;
 
         var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(Source));
 
         Assert.Empty(diagnostics);
         Assert.Empty(GeneratorHarness.Problems(output));
-        Assert.Contains("partial record Target", Assert.Single(driver.GetRunResult().GeneratedTrees).ToString(), StringComparison.Ordinal);
-        Assert.Single(output.GetTypeByMetadataName("Consumer.Target")!.GetMembers("Describe"));
+        Assert.Equal("Consumer.Outer`1+Middle+class`1.ENT.g.cs", Path.GetFileName(Assert.Single(driver.GetRunResult().GeneratedTrees).FilePath));
+        Assert.Equal(5, EntityInterfaces(output, "Consumer.Outer`1+Middle+class`1").Count());
     }
 
     [Fact]
-    public void Reports_DBENT001_on_the_name_of_a_class_that_is_not_partial()
+    public void Reports_DBENT001_on_the_name_of_an_Entity_that_is_not_partial()
     {
         const string Source = """
             namespace Consumer;
 
-            [global::DreamBig.Entities.Example]
+            [global::DreamBig.Entities.Entity]
             public class Target;
             """;
 
         var (_, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(Source));
 
-        var diagnostic = Assert.Single(diagnostics);
-        Assert.Equal("DBENT001", diagnostic.Id);
-        Assert.Equal(new(Source.IndexOf("Target", StringComparison.Ordinal), "Target".Length), diagnostic.Location.SourceSpan);
-        var lineSpan = diagnostic.Location.GetLineSpan();
-        Assert.Equal("Source0.cs", lineSpan.Path);
-        Assert.Equal(new LinePosition(3, "public class ".Length), lineSpan.StartLinePosition);
-        Assert.EndsWith("/src/DreamBig.Entities/diagnostics/DBENT001.md", diagnostic.Descriptor.HelpLinkUri, StringComparison.Ordinal);
+        AssertReported(Assert.Single(diagnostics), "DBENT001", Source, "Target", line: 3, "public class ".Length);
+        Assert.Equal("Type 'Consumer.Target' must be declared partial so DreamBig.Entities can add the members of the Entity 'Consumer.Target'", Assert.Single(diagnostics).GetMessage(System.Globalization.CultureInfo.InvariantCulture));
         Assert.Empty(driver.GetRunResult().GeneratedTrees);
     }
 
     [Fact]
-    public void An_unrelated_edit_leaves_the_model_cached()
+    public void Reports_DBENT001_on_the_name_of_a_containing_type_that_is_not_partial()
     {
-        var compilation = GeneratorHarness.Compile(MarkedPartialClass);
+        const string Source = """
+            namespace Consumer;
+
+            public class Outer
+            {
+                [global::DreamBig.Entities.Entity]
+                public partial class Target;
+            }
+            """;
+
+        var (_, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(Source));
+
+        AssertReported(Assert.Single(diagnostics), "DBENT001", Source, "Outer", line: 2, "public class ".Length);
+        Assert.Contains("'Consumer.Outer'", Assert.Single(diagnostics).GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        Assert.Empty(driver.GetRunResult().GeneratedTrees);
+    }
+
+    [Theory]
+    [InlineData("partial struct")]
+    [InlineData("partial record struct")]
+    [InlineData("struct")]
+    public void Reports_DBENT002_on_the_name_of_a_struct_or_record_struct(string declaration)
+    {
+        var source = $$"""
+            namespace Consumer;
+
+            [global::DreamBig.Entities.Entity]
+            public {{declaration}} Target { }
+            """;
+
+        var (_, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+
+        AssertReported(Assert.Single(diagnostics), "DBENT002", source, "Target", line: 3, $"public {declaration} ".Length);
+        Assert.Empty(driver.GetRunResult().GeneratedTrees);
+    }
+
+    [Fact]
+    public void Reports_DBENT003_on_the_name_of_an_Entity_in_a_project_below_CSharp_8()
+    {
+        const string Source = """
+            namespace Consumer
+            {
+                [global::DreamBig.Entities.Entity]
+                public partial class Target { }
+            }
+            """;
+
+        var options = GeneratorHarness.ConsumerParseOptions.WithLanguageVersion(LanguageVersion.CSharp7_3);
+        var (_, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(options, Source));
+
+        AssertReported(Assert.Single(diagnostics), "DBENT003", Source, "Target", line: 3, "    public partial class ".Length);
+        Assert.Contains("C# 7.3", Assert.Single(diagnostics).GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        Assert.Empty(driver.GetRunResult().GeneratedTrees);
+    }
+
+    [Fact]
+    public void A_default_Entity_compiles_and_runs_in_a_CSharp_8_project()
+    {
+        const string Source = """
+            namespace Consumer
+            {
+                /// <summary>An Entity in a project on the C# 8 floor.</summary>
+                [global::DreamBig.Entities.Entity]
+                public partial class Target { }
+            }
+            """ + Probe;
+
+        var options = GeneratorHarness.ConsumerParseOptions.WithLanguageVersion(LanguageVersion.CSharp8);
+        var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(options, Source.Replace("new Target()", "new Consumer.Target()", StringComparison.Ordinal)));
+
+        Assert.Empty(diagnostics);
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Single(driver.GetRunResult().GeneratedTrees);
+        Assert.Equal(Expected, GeneratorHarness.Invoke(output, "Probe", "Run"));
+    }
+
+    [Theory]
+    [InlineData("[global::DreamBig.Entities.Entity] public partial class Target { }")]
+    [InlineData("public static partial class Outer { [global::DreamBig.Entities.Entity] public partial class Target<T> { } }")]
+    [InlineData("[global::DreamBig.Entities.Entity] public class Target { }")]
+    public void An_unrelated_edit_leaves_the_Entity_model_cached(string declaration)
+    {
+        var source = "namespace Consumer;\n\n" + declaration;
+        var compilation = GeneratorHarness.Compile(source);
         var driver = GeneratorHarness.Driver().RunGenerators(compilation, TestContext.Current.CancellationToken);
 
         // Re-parse the same file with an unrelated addition: the generator re-runs its transform for this file,
         // and the model must compare equal, so nothing downstream runs again.
         var tree = compilation.SyntaxTrees.Single();
-        var edited = CSharpSyntaxTree.ParseText(MarkedPartialClass + "\n\ninternal sealed class Unrelated;\n", path: tree.FilePath, cancellationToken: TestContext.Current.CancellationToken);
+        var edited = CSharpSyntaxTree.ParseText(source + "\n\ninternal sealed class Unrelated;\n", GeneratorHarness.ConsumerParseOptions, tree.FilePath, cancellationToken: TestContext.Current.CancellationToken);
         driver = driver.RunGenerators(compilation.ReplaceSyntaxTree(tree, edited), TestContext.Current.CancellationToken);
 
-        var outputs = driver.GetRunResult().Results.Single().TrackedSteps[EntitiesGenerator.TargetsStep].SelectMany(step => step.Outputs);
-        Assert.All(outputs, output => Assert.Contains(output.Reason, new[] { IncrementalStepRunReason.Cached, IncrementalStepRunReason.Unchanged }));
+        var outputs = driver.GetRunResult().Results.Single().TrackedSteps[EntitiesGenerator.EntitiesStep].SelectMany(step => step.Outputs).ToList();
         Assert.NotEmpty(outputs);
+        Assert.All(outputs, output => Assert.Contains(output.Reason, new[] { IncrementalStepRunReason.Cached, IncrementalStepRunReason.Unchanged }));
+    }
+
+    /// <summary>Asserts the diagnostic's ID, its help page, and that it covers the first <paramref name="text"/> in the source, at the given line and column.</summary>
+    private static void AssertReported(Diagnostic diagnostic, string id, string source, string text, int line, int column)
+    {
+        Assert.Equal(id, diagnostic.Id);
+        Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
+        Assert.Equal(new(source.IndexOf(text, StringComparison.Ordinal), text.Length), diagnostic.Location.SourceSpan);
+        var lineSpan = diagnostic.Location.GetLineSpan();
+        Assert.Equal("Source0.cs", lineSpan.Path);
+        Assert.Equal(new LinePosition(line, column), lineSpan.StartLinePosition);
+        Assert.Equal($"https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/{id}.md", diagnostic.Descriptor.HelpLinkUri);
+        Assert.True(File.Exists(Path.Combine(RepoRoot(), "src", "DreamBig.Entities", "diagnostics", $"{id}.md")), $"Help page for {id} is missing.");
+    }
+
+    private static string RepoRoot([System.Runtime.CompilerServices.CallerFilePath] string path = "") =>
+        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(path)!, "..", ".."));
+
+    /// <summary>The Entity's properties declared by the generator's interfaces, as found on the compiled type.</summary>
+    private static IEnumerable<string> EntityInterfaces(Compilation compilation, string metadataName)
+    {
+        var type = compilation.GetTypeByMetadataName(metadataName)!;
+        return type.AllInterfaces
+            .Where(i => i.ContainingNamespace.ToDisplayString() == "DreamBig.Entities")
+            .SelectMany(i => i.GetMembers().OfType<IPropertySymbol>())
+            .Select(property => type.FindImplementationForInterfaceMember(property)!.Name);
     }
 }

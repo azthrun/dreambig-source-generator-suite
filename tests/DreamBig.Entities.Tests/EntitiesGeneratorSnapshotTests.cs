@@ -12,10 +12,11 @@ public sealed class EntitiesGeneratorSnapshotTests
     private static readonly string Version = typeof(EntitiesGenerator).Assembly
         .GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0];
 
+    /// <summary>Snapshot 1: a default Entity.</summary>
     [Fact]
-    public Task Generates_a_Describe_method_for_a_marked_partial_class()
+    public Task A_default_Entity()
     {
-        const string Source = "namespace Consumer;\n\n[global::DreamBig.Entities.Example]\npublic partial class Target;\n";
+        const string Source = "namespace Consumer;\n\n[global::DreamBig.Entities.Entity]\npublic partial class Order;\n";
 
         var (_, _, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(Source));
         var generated = Assert.Single(driver.GetRunResult().GeneratedTrees);

@@ -6,40 +6,44 @@ using Microsoft.CodeAnalysis.Text;
 namespace DreamBig.Entities.Generator;
 
 /// <summary>
-/// The DreamBig.Entities source generator. Placeholder: gives each partial class or record class marked with <c>[Example]</c> a
-/// <c>Describe()</c> method. Replace it with the Product's real pipeline, keeping its shape: incremental only,
-/// <c>ForAttributeWithMetadataName</c>, a value-equatable model, and diagnostics reported from that model.
+/// The DreamBig.Entities source generator: gives each <see langword="partial"/> class or record class marked with
+/// <c>[Entity]</c> the default Identity, Timestamps and Actor members and implements their interfaces.
 /// </summary>
 [Generator(LanguageNames.CSharp)]
 public sealed class EntitiesGenerator : IIncrementalGenerator
 {
-    /// <summary>Tracking name of the step that turns marked classes into models; the caching test asserts on it.</summary>
-    public const string TargetsStep = "ExampleTargets";
+    /// <summary>Tracking name of the step that turns marked types into models; the caching test asserts on it.</summary>
+    public const string EntitiesStep = "Entities";
 
-    private const string AttributeMetadataName = "DreamBig.Entities.ExampleAttribute";
+    private const string AttributeMetadataName = "DreamBig.Entities.EntityAttribute";
 
     /// <inheritdoc />
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
-        var targets = context.SyntaxProvider
+        var entities = context.SyntaxProvider
             .ForAttributeWithMetadataName(
                 AttributeMetadataName,
-                // Classes and record classes (`record` / `record class`); [Example] cannot target structs.
-                static (node, _) => node.IsKind(SyntaxKind.ClassDeclaration) || node.IsKind(SyntaxKind.RecordDeclaration),
-                static (attributeContext, _) => ExampleTarget.From(attributeContext))
-            .WithTrackingName(TargetsStep);
+                // Structs and record structs too, so they get an error rather than being ignored.
+                static (node, _) => node.IsKind(SyntaxKind.ClassDeclaration) || node.IsKind(SyntaxKind.RecordDeclaration)
+                    || node.IsKind(SyntaxKind.StructDeclaration) || node.IsKind(SyntaxKind.RecordStructDeclaration),
+                static (attributeContext, cancellationToken) => EntityTarget.From(attributeContext, cancellationToken))
+            .WithTrackingName(EntitiesStep);
 
-        context.RegisterSourceOutput(targets, static (production, target) => Emit(production, target));
+        context.RegisterSourceOutput(entities, static (production, entity) => Emit(production, entity));
     }
 
-    private static void Emit(SourceProductionContext context, ExampleTarget target)
+    private static void Emit(SourceProductionContext context, EntityTarget entity)
     {
-        if (!target.IsPartialTopLevel)
+        if (!entity.Problems.IsEmpty)
         {
-            context.ReportDiagnostic(Diagnostic.Create(Diagnostics.ExampleTargetMustBePartial, target.Location.ToLocation(), target.Name));
+            foreach (var problem in entity.Problems)
+            {
+                context.ReportDiagnostic(problem.ToDiagnostic());
+            }
+
             return;
         }
 
-        context.AddSource(target.HintName, SourceText.From(ExampleSource.Render(target), Encoding.UTF8));
+        context.AddSource(entity.HintName, SourceText.From(EntitySource.Render(entity), Encoding.UTF8));
     }
 }

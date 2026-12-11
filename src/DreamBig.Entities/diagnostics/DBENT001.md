@@ -1,4 +1,4 @@
-# DBENT001: Class marked with [Example] must be partial and top-level
+# DBENT001: An Entity and its containing types must be partial
 
 | Property | Value |
 | --- | --- |
@@ -8,17 +8,23 @@
 
 ## Cause
 
-A class (or record class) marked with `[Example]` is not declared `partial`, or is nested inside another type.
+A class or record class marked with `[Entity]` is not declared `partial`, or it is nested in a type that is not declared `partial`. The error is on the name of the type that lacks `partial`.
 
 ## Rule description
 
-DreamBig.Entities adds members to every class marked with `[Example]` by generating another part of that class. That is only possible when the class is declared `partial` and is not nested in another type.
+DreamBig.Entities adds the Entity's members (`Id`, `CreatedAt`, `UpdatedAt`, `CreatedBy`, `UpdatedBy`) by generating another part of the type. A type can only have another part when it is declared `partial`, and a nested type's generated part has to re-declare every type that contains it, so those must be `partial` too. Nothing is generated for the Entity until this is fixed.
 
 ## How to fix
 
-Declare the class `partial` and move it out of its containing type.
+Add `partial` to the type named in the error.
 
 ```csharp
-[Example]
-public partial class Target;
+public partial class Catalog
+{
+    [Entity]
+    public partial class Product
+    {
+        public string Name { get; set; } = "";
+    }
+}
 ```

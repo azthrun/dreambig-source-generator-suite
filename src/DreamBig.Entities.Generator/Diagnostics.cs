@@ -10,13 +10,42 @@ internal static class Diagnostics
 {
     private const string HelpLinkBase = "https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/";
 
-    public static readonly DiagnosticDescriptor ExampleTargetMustBePartial = new(
+    public static readonly DiagnosticDescriptor EntityMustBePartial = new(
         id: "DBENT001",
-        title: "Class marked with [Example] must be partial and top-level",
-        messageFormat: "Class '{0}' is marked with [Example] but is not a partial top-level class, so DreamBig.Entities cannot extend it",
+        title: "An Entity and its containing types must be partial",
+        messageFormat: "Type '{0}' must be declared partial so DreamBig.Entities can add the members of the Entity '{1}'",
         category: "Usage",
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "DreamBig.Entities adds members to classes marked with [Example], so each must be declared partial and not be nested in another type.",
+        description: "DreamBig.Entities adds members to a type marked with [Entity] by generating another part of it, so the type and every type that contains it must be declared partial.",
         helpLinkUri: HelpLinkBase + "DBENT001.md");
+
+    public static readonly DiagnosticDescriptor EntityMustBeAClass = new(
+        id: "DBENT002",
+        title: "An Entity must be a class or record class",
+        messageFormat: "'{0}' is a struct, but [Entity] applies only to a class or record class; declare it as a class or record class, or remove [Entity]",
+        category: "Usage",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "An Entity is a reference type: DreamBig.Entities generates nothing for a struct or record struct marked with [Entity].",
+        helpLinkUri: HelpLinkBase + "DBENT002.md");
+
+    public static readonly DiagnosticDescriptor LanguageVersionTooLow = new(
+        id: "DBENT003",
+        title: "DreamBig.Entities needs C# 8 or later",
+        messageFormat: "The Entity '{0}' needs C# 8 or later, but the project uses C# {1}; set LangVersion to 8.0 or later",
+        category: "Usage",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "The members DreamBig.Entities generates use nullable reference types, which need C# 8 or later, so it generates nothing for an Entity in a project on an older C# version.",
+        helpLinkUri: HelpLinkBase + "DBENT003.md");
+
+    /// <summary>Looks up a descriptor by ID, for a problem stored as data in a pipeline model.</summary>
+    public static DiagnosticDescriptor ById(string id) => id switch
+    {
+        "DBENT001" => EntityMustBePartial,
+        "DBENT002" => EntityMustBeAClass,
+        "DBENT003" => LanguageVersionTooLow,
+        _ => throw new ArgumentOutOfRangeException(nameof(id), id, "Unknown diagnostic ID."),
+    };
 }
