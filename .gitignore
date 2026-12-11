@@ -10,3 +10,16 @@ TestResults/
 *.snupkg
 *.received.*
 .DS_Store
+
+# Secrets and local-only config (ADR 0008): read secrets from environment variables or a vault instead.
+.env
+.env.*
+!.env.example
+*.pfx
+*.p12
+*.pem
+*.key
+secrets.json
+appsettings.local.json
+appsettings.*.local.json
+.claude/settings.local.json

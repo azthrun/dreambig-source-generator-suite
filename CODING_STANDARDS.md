@@ -1,6 +1,6 @@
 # Coding standards
 
-The judgement rules for this repo: what `/code-review` checks and what tooling cannot. Mechanical rules live in the build (`Directory.Build.props`, `build/`, `.editorconfig`, analyzers), the `commit-msg` hook, and CI; when this file and the tooling disagree, the tooling wins and this file is stale. The generator, diagnostic, and test code of a freshly scaffolded Product (`tools/new-product.cs`) is the reference implementation of these rules.
+The judgement rules for this repo: what `/code-review` checks and what tooling cannot. Mechanical rules live in the build (`Directory.Build.props`, `build/`, `.editorconfig`, analyzers), the `commit-msg` and `pre-commit` hooks, and CI; when this file and the tooling disagree, the tooling wins and this file is stale. The generator, diagnostic, and test code of a freshly scaffolded Product (`tools/new-product.cs`) is the reference implementation of these rules.
 
 Terms are from `GLOSSARY.md`; the reasons behind rules are in `docs/adr/`.
 
@@ -55,3 +55,12 @@ The scaffolded tests project shows each kind.
 - Add a helper there only when a second Product needs it; until then it lives in the Product's generator. Exception: polyfills every generator needs on `netstandard2.0` (e.g. `IsExternalInit`) belong there from the start.
 - Every type is `internal` and Product-agnostic: no Product names, short codes, or attributes.
 - A change there changes every Product's package; its commit says so, and each Product's next Release notes mention any Consumer-visible effect.
+
+## Secrets
+
+No secret is ever committed (ADR 0008); the `pre-commit` hook and CI scan for known formats, so this rule covers what they can't recognise.
+
+- Code, tests, samples, and workflows read secrets from environment variables, CI secrets or OIDC, or a vault. No literal credentials, connection strings with passwords, private keys, or tokens, not even "temporary" or test ones that work against a real service.
+- Placeholders in docs and examples are obviously fake (`<your-token>`, `example-password`), never a real value with a few characters changed.
+- A finding is never silenced by rewording the value to dodge the scanner. A true false positive gets a `gitleaks:allow` comment on the line or a `.gitleaksignore` fingerprint, justified in the commit body.
+- No `.gitleaks.toml` that disables or loosens gitleaks' default rules: CI loads it from the PR's own tree, so it could switch the scan off. `.gitleaksignore` entries only for justified false positives.

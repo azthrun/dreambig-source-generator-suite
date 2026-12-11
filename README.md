@@ -29,7 +29,7 @@ The badge shows the latest stable version (use `nuget/vpre` to include prereleas
 
 ## Contributing
 
-Requires the .NET 10 SDK (`global.json`). From the repo root:
+Requires the .NET 10 SDK (`global.json`) and [gitleaks](https://github.com/gitleaks/gitleaks) (macOS: `brew install gitleaks`), which the `pre-commit` hook needs: without it every commit is rejected. Details in `docs/maintainer-setup.md` step 1. From the repo root:
 
 ```bash
 git config core.hooksPath .githooks

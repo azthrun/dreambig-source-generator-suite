@@ -13,7 +13,7 @@ Values used below:
 
 ## 1. Enable the committed hooks (every clone)
 
-Once in every new clone; worktrees of that clone share the setting.
+Once in every new clone; worktrees of that clone share the setting. The hooks block commits that contain a secret (`pre-commit`, gitleaks) or break the commit conventions (`commit-msg`).
 
 1. Open a terminal at the root of the clone.
 2. Install the .NET 10 SDK, feature band 10.0.100 or higher (any 10.0.x with x ≥ 100). The `commit-msg` hook runs `dotnet run --file tools/check-commit-msg.cs`, and `global.json` pins 10.0.100 with `rollForward: latestFeature`, which never moves to another major: an SDK 11 alone does not work. Check at the root of the clone (outside it, `dotnet --version` ignores `global.json`):
@@ -23,25 +23,33 @@ Once in every new clone; worktrees of that clone share the setting.
    ```
 
    It must print `10.0.x` with x ≥ 100 (e.g. `10.0.100`). An error instead means no matching SDK is installed.
-3. Check the current setting:
+3. Install [gitleaks](https://github.com/gitleaks/gitleaks#installing) for the `pre-commit` secret scan (macOS: `brew install gitleaks`); without it the hook rejects every commit. Check:
+
+   ```bash
+   gitleaks version
+   ```
+
+   It must print a version number (e.g. `8.30.1`). `command not found` instead means gitleaks is not installed or not on `PATH`.
+4. Check the current setting:
 
    ```bash
    git config core.hooksPath
    ```
 
-4. If it prints nothing, run:
+5. If it prints nothing, run:
 
    ```bash
    git config core.hooksPath .githooks
    ```
 
-5. Check again: it prints `.githooks` (an absolute path to this clone's `.githooks` also works).
-6. Optional smoke test: run `git commit --allow-empty -m "bad header"`.
+6. Check again: it prints `.githooks` (an absolute path to this clone's `.githooks` also works).
+7. Optional smoke test: run `git commit --allow-empty -m "bad header"`.
    - Pass: the commit is rejected with `Commit message rejected (see CLAUDE.md, Commits):` followed by `Header 'bad header' must be '<type>(<scope>): <summary>' (Conventional Commits).` Nothing is committed.
    - A `dotnet` or SDK error instead (the commit also fails, but the checker never ran): go back to sub-step 2.
-   - Accepted: the hook isn't running. Undo with `git reset --soft HEAD~1`, then recheck sub-steps 3-5.
+   - Rejected with `pre-commit: gitleaks is not installed` instead (the message checker never ran): go back to sub-step 3.
+   - Accepted: the hooks aren't running. Undo with `git reset --soft HEAD~1`, then recheck sub-steps 4-6.
 
-Details: [`.githooks/README.md`](../.githooks/README.md).
+Details on both hooks: [`.githooks/README.md`](../.githooks/README.md).
 
 ## 2. Reserve the `DreamBig.` package ID prefix on nuget.org (optional)
 

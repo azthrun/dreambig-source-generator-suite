@@ -1,0 +1,10 @@
+#!/bin/sh
+# Blocks a commit whose staged changes contain a secret (ADR 0008). Needs gitleaks on PATH.
+# Enable once per clone: git config core.hooksPath .githooks
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "pre-commit: gitleaks is not installed, so staged changes can't be checked for secrets (ADR 0008)." >&2
+  echo "Install it (macOS: brew install gitleaks; other systems: https://github.com/gitleaks/gitleaks#installing), then commit again." >&2
+  exit 1
+fi
+root=$(git rev-parse --show-toplevel) || exit 1
+exec gitleaks git --pre-commit --staged --redact --verbose --no-banner --log-level warn "$root"
