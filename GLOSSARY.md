@@ -27,3 +27,25 @@ _Avoid_: changelog, what's new
 **Agent log**:
 The record of one coding-agent session's work in this repo: its goal, decisions, abandoned approaches, and open follow-ups that git history does not capture. Agent logs are grouped by calendar day.
 _Avoid_: changelog, session log, journal
+
+## DreamBig.Entities
+
+**Entity**:
+A **Consumer** type marked to receive the members that `DreamBig.Entities` generates.
+_Avoid_: model, table, domain object
+
+**Member group**:
+A set of related generated members on an **Entity** that is switched on or off as a unit and exposed through one interface: Identity, Timestamps, Actor, Soft delete, or Concurrency token.
+_Avoid_: feature, mixin, trait
+
+**Entity defaults**:
+The assembly-wide settings that apply to every **Entity** in that assembly unless the **Entity** overrides them.
+_Avoid_: global config, conventions
+
+**Name template**:
+The pattern that names a generated member, optionally built from the **Entity**'s own name.
+_Avoid_: naming convention, format string
+
+**Stamping**:
+Setting an **Entity**'s timestamp, actor, or soft-delete values when it is saved; always done by the **Consumer**'s code, never by the **Product**.
+_Avoid_: auditing, populating
