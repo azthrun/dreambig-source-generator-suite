@@ -8,10 +8,14 @@ public sealed class CommitMsgHookTests : IDisposable
 {
     private const string Log = "docs/agent-logs/2026-12-10/1354-probe.md";
 
-    /// <summary>What the hook needs from the repo: the shim, the checker and its core, and the shared build they compile with.</summary>
+    /// <summary>
+    /// What the hook needs from the repo: the shim, the checker and its core, and the shared build they compile with.
+    /// Only the <c>commit-msg</c> hook is copied: the <c>pre-commit</c> secret scan needs gitleaks, which this test
+    /// neither exercises nor requires (CI's repo-tooling job doesn't install it).
+    /// </summary>
     private static readonly string[] HookPaths =
     [
-        ".githooks",
+        ".githooks/commit-msg",
         "tools/check-commit-msg.cs",
         "tools/RepoTooling",
         "global.json",
