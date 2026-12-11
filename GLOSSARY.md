@@ -22,6 +22,10 @@ _Avoid_: prefix, abbreviation
 The Consumer-facing summary of what one published version of a **Product** contains, one file per version.
 _Avoid_: changelog, what's new
 
+**Prerelease**:
+A published version of a **Product** with a SemVer prerelease label (`1.0.0-alpha.1`, `-beta.N`, `-rc.N`) that comes before the stable version of the same number. NuGet hides it unless the Consumer opts in.
+_Avoid_: preview, nightly, pre-release
+
 ## Agent work
 
 **Agent log**:
