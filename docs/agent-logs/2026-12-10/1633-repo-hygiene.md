@@ -27,7 +27,10 @@ Issue #9: Dependabot that leaves the Roslyn floor alone, rulesets blocking force
 - R3: 2 issues (SDK check ran outside the clone and accepted other majors; smoke test could not tell an SDK error from a pass); F3 fixed both.
 - R4 (F3's changes): no issues; loop ended clean.
 
+## Applied
+
+- Maintainer approved; both rulesets created with `gh api` and active: Protect main (id 29257309), Protect release tags (id 29257310).
+
 ## Follow-ups
 
-- Rulesets are applied only after the maintainer approves; until then `docs/releasing.md`'s permanence claim is not enforced.
 - `global.json` SDK updates are not covered (issue asks NuGet + Actions only); Dependabot's `dotnet-sdk` ecosystem could be considered with ADR 0003 in mind.
