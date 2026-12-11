@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 
 namespace DreamBig.Entities.Generator;
@@ -11,6 +12,17 @@ internal static class Diagnostics
     private const string HelpLinkBase = "https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/";
 
     public static readonly DiagnosticDescriptor EntityMustBePartial = new(
+        id: "DBENT001",
+        title: "An Entity and its containing types must be partial",
+        messageFormat: "The Entity '{0}' must be declared partial so DreamBig.Entities can add its members",
+        category: "Usage",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "DreamBig.Entities adds members to a type marked with [Entity] by generating another part of it, so the type and every type that contains it must be declared partial.",
+        helpLinkUri: HelpLinkBase + "DBENT001.md");
+
+    /// <summary>DBENT001 for a containing type of a nested Entity, so the message names both types.</summary>
+    public static readonly DiagnosticDescriptor ContainingTypeMustBePartial = new(
         id: "DBENT001",
         title: "An Entity and its containing types must be partial",
         messageFormat: "Type '{0}' must be declared partial so DreamBig.Entities can add the members of the Entity '{1}'",
@@ -40,12 +52,10 @@ internal static class Diagnostics
         description: "The members DreamBig.Entities generates use nullable reference types, which need C# 8 or later, so it generates nothing for an Entity in a project on an older C# version.",
         helpLinkUri: HelpLinkBase + "DBENT003.md");
 
-    /// <summary>Looks up a descriptor by ID, for a problem stored as data in a pipeline model.</summary>
-    public static DiagnosticDescriptor ById(string id) => id switch
-    {
-        "DBENT001" => EntityMustBePartial,
-        "DBENT002" => EntityMustBeAClass,
-        "DBENT003" => LanguageVersionTooLow,
-        _ => throw new ArgumentOutOfRangeException(nameof(id), id, "Unknown diagnostic ID."),
-    };
+    /// <summary>
+    /// Every descriptor, for a problem stored as data in a pipeline model: it holds a descriptor's index here, not its
+    /// ID, since DBENT001 has one message for the Entity and one for a containing type.
+    /// </summary>
+    public static ImmutableArray<DiagnosticDescriptor> All { get; } =
+        [EntityMustBePartial, ContainingTypeMustBePartial, EntityMustBeAClass, LanguageVersionTooLow];
 }

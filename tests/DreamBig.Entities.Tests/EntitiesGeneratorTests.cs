@@ -141,6 +141,31 @@ public sealed class EntitiesGeneratorTests
         Assert.Equal(5, EntityInterfaces(output, "Consumer.Outer`1+Middle+class`1").Count());
     }
 
+    [Theory]
+    [InlineData("ref partial struct")]
+    [InlineData("readonly ref partial struct")]
+    [InlineData("readonly partial struct")]
+    [InlineData("readonly partial record struct")]
+    public void An_Entity_nested_in_a_struct_with_modifiers_compiles_and_runs(string containing)
+    {
+        var source = $$"""
+            /// <summary>A containing struct declared with modifiers that come before <c>partial</c>.</summary>
+            public {{containing}} Outer
+            {
+                /// <summary>A nested Entity.</summary>
+                [global::DreamBig.Entities.Entity]
+                public partial class Target { }
+            }
+            """ + Probe.Replace("new Target()", "new Outer.Target()", StringComparison.Ordinal);
+
+        var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+
+        Assert.Empty(diagnostics);
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Single(driver.GetRunResult().GeneratedTrees);
+        Assert.Equal(Expected, GeneratorHarness.Invoke(output, "Probe", "Run"));
+    }
+
     [Fact]
     public void Reports_DBENT001_on_the_name_of_an_Entity_that_is_not_partial()
     {
@@ -154,7 +179,7 @@ public sealed class EntitiesGeneratorTests
         var (_, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(Source));
 
         AssertReported(Assert.Single(diagnostics), "DBENT001", Source, "Target", line: 3, "public class ".Length);
-        Assert.Equal("Type 'Consumer.Target' must be declared partial so DreamBig.Entities can add the members of the Entity 'Consumer.Target'", Assert.Single(diagnostics).GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal("The Entity 'Consumer.Target' must be declared partial so DreamBig.Entities can add its members", Assert.Single(diagnostics).GetMessage(System.Globalization.CultureInfo.InvariantCulture));
         Assert.Empty(driver.GetRunResult().GeneratedTrees);
     }
 
@@ -174,7 +199,7 @@ public sealed class EntitiesGeneratorTests
         var (_, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(Source));
 
         AssertReported(Assert.Single(diagnostics), "DBENT001", Source, "Outer", line: 2, "public class ".Length);
-        Assert.Contains("'Consumer.Outer'", Assert.Single(diagnostics).GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        Assert.Equal("Type 'Consumer.Outer' must be declared partial so DreamBig.Entities can add the members of the Entity 'Consumer.Outer.Target'", Assert.Single(diagnostics).GetMessage(System.Globalization.CultureInfo.InvariantCulture));
         Assert.Empty(driver.GetRunResult().GeneratedTrees);
     }
 

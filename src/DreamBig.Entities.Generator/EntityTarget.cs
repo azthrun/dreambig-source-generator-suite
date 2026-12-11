@@ -16,8 +16,8 @@ namespace DreamBig.Entities.Generator;
 /// <param name="Problems">Why the generator cannot extend the Entity; when any, it reports them and generates nothing.</param>
 internal sealed record EntityTarget(
     string? Namespace,
-    EquatableArray<string> ContainingTypes,
-    string Declaration,
+    EquatableArray<TypeDeclaration> ContainingTypes,
+    TypeDeclaration Declaration,
     string HintName,
     EquatableArray<EntityProblem> Problems)
 {
@@ -69,8 +69,8 @@ internal sealed record EntityTarget(
 
         return new EntityTarget(
             global ? null : symbol.ContainingNamespace.ToDisplayString(),
-            new([.. containing.Select(Declare)]),
-            Declare(symbol),
+            new([.. containing.Select(DeclarationOf)]),
+            DeclarationOf(symbol),
             $"{(global ? metadataName : $"{symbol.ContainingNamespace.ToDisplayString(HintNamespaceFormat)}.{metadataName}")}.ENT.g.cs",
             new(problems.ToImmutable()));
     }
@@ -86,13 +86,13 @@ internal sealed record EntityTarget(
         {
             if (FirstNonPartialDeclaration(type, cancellationToken) is { } declaration)
             {
-                problems.Add(new(Diagnostics.EntityMustBePartial, declaration.Identifier.GetLocation(), type.ToDisplayString(), entityName));
+                problems.Add(new(Diagnostics.ContainingTypeMustBePartial, declaration.Identifier.GetLocation(), type.ToDisplayString(), entityName));
             }
         }
 
         if (!syntax.Modifiers.Any(SyntaxKind.PartialKeyword))
         {
-            problems.Add(new(Diagnostics.EntityMustBePartial, syntax.Identifier.GetLocation(), entityName, entityName));
+            problems.Add(new(Diagnostics.EntityMustBePartial, syntax.Identifier.GetLocation(), entityName));
         }
     }
 
@@ -102,18 +102,31 @@ internal sealed record EntityTarget(
             .OfType<TypeDeclarationSyntax>()
             .FirstOrDefault(declaration => !declaration.Modifiers.Any(SyntaxKind.PartialKeyword));
 
-    private static string Declare(INamedTypeSymbol type)
+    private static TypeDeclaration DeclarationOf(INamedTypeSymbol type)
     {
         var keyword = type switch
         {
             { TypeKind: TypeKind.Interface } => "interface",
             { TypeKind: TypeKind.Struct, IsRecord: true } => "record struct",
-            { TypeKind: TypeKind.Struct, IsRefLikeType: true } => "ref struct",
             { TypeKind: TypeKind.Struct } => "struct",
             { IsRecord: true } => "record",
             _ => "class",
         };
 
-        return $"{keyword} {type.ToDisplayString(DeclarationFormat)}";
+        // ref goes before partial, so it is kept apart from the keyword; readonly, which also goes before partial,
+        // need not be repeated, so it stays on the Consumer's part alone.
+        var modifier = type.IsRefLikeType ? "ref" : null;
+
+        return new(modifier, keyword, type.ToDisplayString(DeclarationFormat));
     }
+}
+
+/// <summary>How a generated part re-declares a type: <c>[Modifier] partial Keyword Name</c>.</summary>
+/// <param name="Modifier">A modifier the generated part repeats, which C# puts before <c>partial</c> (<c>ref</c>), or <see langword="null"/>.</param>
+/// <param name="Keyword">The type's keyword, e.g. <c>class</c>, <c>record</c>, or <c>record struct</c>.</param>
+/// <param name="Name">The type's name as declared, keywords escaped, with its type parameters.</param>
+internal sealed record TypeDeclaration(string? Modifier, string Keyword, string Name)
+{
+    /// <summary>The partial declaration, e.g. <c>ref partial struct Outer</c> or <c>partial class Order&lt;T&gt;</c>.</summary>
+    public string ToPartial() => $"{(Modifier is null ? string.Empty : Modifier + " ")}partial {Keyword} {Name}";
 }

@@ -17,6 +17,41 @@ internal static class EntitySource
     private static readonly string Version = typeof(EntitySource).Assembly
         .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "0.0.0";
 
+    /// <summary>The default members, in the order they are emitted.</summary>
+    private static readonly MemberSpec[] Members =
+    [
+        new(
+            "Gets or sets the identifier of this Entity.",
+            "Your code or your database assigns it; DreamBig.Entities only declares it.",
+            "global::DreamBig.Entities.IHasId{TId}",
+            "global::System.Guid",
+            "Id"),
+        new(
+            "Gets or sets when this Entity was created.",
+            "Set it when the Entity is first saved; DreamBig.Entities only declares it.",
+            "global::DreamBig.Entities.ITimestamped{TTimestamp}",
+            "global::System.DateTimeOffset",
+            "CreatedAt"),
+        new(
+            "Gets or sets when this Entity was last updated, or <see langword=\"null\"/> if it never was.",
+            "Set it whenever the Entity is saved again; DreamBig.Entities only declares it.",
+            "global::DreamBig.Entities.ITimestamped{TTimestamp}",
+            "global::System.DateTimeOffset?",
+            "UpdatedAt"),
+        new(
+            "Gets or sets who created this Entity, or <see langword=\"null\"/> if that is not known.",
+            "Set it when the Entity is first saved; DreamBig.Entities only declares it.",
+            "global::DreamBig.Entities.IActorStamped{TActor}",
+            "string?",
+            "CreatedBy"),
+        new(
+            "Gets or sets who last updated this Entity, or <see langword=\"null\"/> if that is not known.",
+            "Set it whenever the Entity is saved again; DreamBig.Entities only declares it.",
+            "global::DreamBig.Entities.IActorStamped{TActor}",
+            "string?",
+            "UpdatedBy"),
+    ];
+
     private static readonly string GeneratedCode = $"[global::System.CodeDom.Compiler.GeneratedCode(\"{Product}\", \"{Version}\")]";
 
     public static string Render(EntityTarget target)
@@ -31,59 +66,25 @@ internal static class EntitySource
 
         foreach (var containing in target.ContainingTypes)
         {
-            Line(source, depth, $"partial {containing}");
+            Line(source, depth, containing.ToPartial());
             Line(source, depth++, "{");
         }
 
-        Line(source, depth, $"partial {target.Declaration} :");
+        Line(source, depth, $"{target.Declaration.ToPartial()} :");
         Line(source, depth + 1, "global::DreamBig.Entities.IHasId<global::System.Guid>,");
         Line(source, depth + 1, "global::DreamBig.Entities.ITimestamped<global::System.DateTimeOffset>,");
         Line(source, depth + 1, "global::DreamBig.Entities.IActorStamped<string?>");
         Line(source, depth, "{");
-        Member(
-            source,
-            depth + 1,
-            "Gets or sets the identifier of this Entity.",
-            "Your code or your database assigns it; DreamBig.Entities only declares it.",
-            "global::DreamBig.Entities.IHasId{TId}",
-            "global::System.Guid",
-            "Id");
-        source.Append('\n');
-        Member(
-            source,
-            depth + 1,
-            "Gets or sets when this Entity was created.",
-            "Set it when the Entity is first saved; DreamBig.Entities only declares it.",
-            "global::DreamBig.Entities.ITimestamped{TTimestamp}",
-            "global::System.DateTimeOffset",
-            "CreatedAt");
-        source.Append('\n');
-        Member(
-            source,
-            depth + 1,
-            "Gets or sets when this Entity was last updated, or <see langword=\"null\"/> if it never was.",
-            "Set it whenever the Entity is saved again; DreamBig.Entities only declares it.",
-            "global::DreamBig.Entities.ITimestamped{TTimestamp}",
-            "global::System.DateTimeOffset?",
-            "UpdatedAt");
-        source.Append('\n');
-        Member(
-            source,
-            depth + 1,
-            "Gets or sets who created this Entity, or <see langword=\"null\"/> if that is not known.",
-            "Set it when the Entity is first saved; DreamBig.Entities only declares it.",
-            "global::DreamBig.Entities.IActorStamped{TActor}",
-            "string?",
-            "CreatedBy");
-        source.Append('\n');
-        Member(
-            source,
-            depth + 1,
-            "Gets or sets who last updated this Entity, or <see langword=\"null\"/> if that is not known.",
-            "Set it whenever the Entity is saved again; DreamBig.Entities only declares it.",
-            "global::DreamBig.Entities.IActorStamped{TActor}",
-            "string?",
-            "UpdatedBy");
+        for (var i = 0; i < Members.Length; i++)
+        {
+            if (i > 0)
+            {
+                source.Append('\n');
+            }
+
+            Member(source, depth + 1, Members[i]);
+        }
+
         Line(source, depth, "}");
 
         while (depth > 0)
@@ -98,14 +99,22 @@ internal static class EntitySource
     /// Writes one public auto-property with no initialiser. Its docs say what it holds, who sets it, and the interface
     /// that exposes it for Stamping.
     /// </summary>
-    private static void Member(StringBuilder source, int depth, string summary, string setBy, string interfaceCref, string type, string name)
+    private static void Member(StringBuilder source, int depth, MemberSpec member)
     {
-        Line(source, depth, $"/// <summary>{summary}</summary>");
-        Line(source, depth, $"/// <remarks>{setBy} It is also reachable through <see cref=\"{interfaceCref}.{name}\"/>, so one hook that runs when Entities are saved can set it on every Entity.</remarks>");
+        Line(source, depth, $"/// <summary>{member.Summary}</summary>");
+        Line(source, depth, $"/// <remarks>{member.SetBy} It is also reachable through <see cref=\"{member.InterfaceCref}.{member.Name}\"/>, so one hook that runs when Entities are saved can set it on every Entity.</remarks>");
         Line(source, depth, GeneratedCode);
-        Line(source, depth, $"public {type} {name} {{ get; set; }}");
+        Line(source, depth, $"public {member.Type} {member.Name} {{ get; set; }}");
     }
 
     private static void Line(StringBuilder source, int depth, string text) =>
         source.Append(' ', depth * 4).Append(text).Append('\n');
+
+    /// <summary>One generated member: its docs, the interface that exposes it, its type, and its name.</summary>
+    /// <param name="Summary">The XML doc summary: what the member holds.</param>
+    /// <param name="SetBy">The start of the XML doc remarks: who sets the member.</param>
+    /// <param name="InterfaceCref">The <c>cref</c> of the interface that declares the member, without the member name.</param>
+    /// <param name="Type">The member's type, <c>global::</c>-qualified.</param>
+    /// <param name="Name">The member's name.</param>
+    private sealed record MemberSpec(string Summary, string SetBy, string InterfaceCref, string Type, string Name);
 }
