@@ -207,21 +207,30 @@ public sealed class EntitiesGeneratorTests
         Assert.Subset(members.ToHashSet(), expectedMembers.ToHashSet());
     }
 
+    /// <summary>
+    /// Each case gives the two settings, the interfaces' type arguments, the values stamped through them, and the
+    /// Entity's Id and CreatedBy as printed. C# 8 has no <c>nint</c>, so <see cref="IntPtr"/> has to keep its full name.
+    /// </summary>
     [Theory]
-    [InlineData("long", "Guid")]
-    [InlineData("string", "string")]
-    [InlineData("int?", "Guid?")]
-    public void A_retyped_Entity_can_be_stamped_through_its_interfaces_in_a_CSharp_8_project(string idType, string actorType)
+    [InlineData("long", "long", "42", "0", "42", "Guid", "Guid?", "Guid.Empty", "00000000-0000-0000-0000-000000000000")]
+    [InlineData("string", "string?", "\"42\"", "", "42", "string", "string?", "\"alice\"", "alice")]
+    [InlineData("int?", "int?", "42", "", "42", "Guid?", "Guid?", "Guid.Empty", "00000000-0000-0000-0000-000000000000")]
+    [InlineData("IntPtr", "IntPtr", "new IntPtr(42)", "0", "42", "UIntPtr", "UIntPtr?", "new UIntPtr(7)", "7")]
+    [InlineData("List<IntPtr>", "List<IntPtr>?", "new List<IntPtr>()", "", "System.Collections.Generic.List`1[System.IntPtr]", "UIntPtr[]", "UIntPtr[]?", "new UIntPtr[0]", "System.UIntPtr[]")]
+    public void A_retyped_Entity_can_be_stamped_through_its_interfaces_in_a_CSharp_8_project(
+        string idType,
+        string idArgument,
+        string idValue,
+        string unsetId,
+        string stampedId,
+        string actorType,
+        string actorArgument,
+        string actorValue,
+        string stampedActor)
     {
-        var (id, idValue) = idType switch
-        {
-            "long" => ("long", "42"),
-            "string" => ("string?", "\"42\""),
-            _ => ("int?", "42"),
-        };
-        var (actor, actorValue) = actorType == "string" ? ("string?", "\"alice\"") : ("Guid?", "Guid.Empty");
         var source = $$"""
             using System;
+            using System.Collections.Generic;
             using DreamBig.Entities;
 
             namespace Consumer
@@ -237,9 +246,9 @@ public sealed class EntitiesGeneratorTests
                         var entity = new Target();
                         var fresh = $"{entity.Id}|{entity.UpdatedAt is null}|{entity.CreatedBy is null}|{entity.UpdatedBy is null}";
 
-                        ((IHasId<{{id}}>)entity).Id = {{idValue}};
+                        ((IHasId<{{idArgument}}>)entity).Id = {{idValue}};
                         ((ITimestamped<DateTime>)entity).UpdatedAt = new DateTime(2026, 6, 7);
-                        ((IActorStamped<{{actor}}>)entity).CreatedBy = {{actorValue}};
+                        ((IActorStamped<{{actorArgument}}>)entity).CreatedBy = {{actorValue}};
 
                         return fresh + $"\n{entity.Id}|{entity.UpdatedAt:yyyy-MM-dd}|{entity.CreatedBy}|{entity.UpdatedBy is null}";
                     }
@@ -252,9 +261,7 @@ public sealed class EntitiesGeneratorTests
 
         Assert.Empty(diagnostics);
         Assert.Empty(GeneratorHarness.Problems(output));
-        var expectedId = idType == "long" ? "0" : string.Empty;
-        var expectedActor = actorType == "string" ? "alice" : "00000000-0000-0000-0000-000000000000";
-        Assert.Equal($"{expectedId}|True|True|True\n42|2026-06-07|{expectedActor}|True", GeneratorHarness.Invoke(output, "Consumer.Probe", "Run"));
+        Assert.Equal($"{unsetId}|True|True|True\n{stampedId}|2026-06-07|{stampedActor}|True", GeneratorHarness.Invoke(output, "Consumer.Probe", "Run"));
     }
 
     [Fact]
@@ -387,6 +394,7 @@ public sealed class EntitiesGeneratorTests
     [InlineData("TimestampType = typeof(long)", "long")]
     [InlineData("TimestampType = typeof(global::System.DateTime?)", "System.DateTime?")]
     [InlineData("TimestampType = typeof(global::Consumer.DateTime)", "Consumer.DateTime")]
+    [InlineData("TimestampType = typeof(global::System.Collections.Generic.List<>)", "System.Collections.Generic.List<>")]
     [InlineData("TimestampType = null!", "null")]
     public void Reports_DBENT005_on_a_TimestampType_that_is_not_a_supported_type(string argument, string type)
     {
@@ -406,15 +414,27 @@ public sealed class EntitiesGeneratorTests
         Assert.Empty(driver.GetRunResult().GeneratedTrees);
     }
 
+    /// <summary>A missing type counts as missing wherever it is in the setting's type, so it causes no further errors.</summary>
     [Theory]
-    [InlineData("IdType")]
-    [InlineData("TimestampType")]
-    [InlineData("ActorType")]
+    [InlineData("IdType = typeof(Missing)")]
+    [InlineData("TimestampType = typeof(Missing)")]
+    [InlineData("ActorType = typeof(Missing)")]
+    [InlineData("IdType = typeof(List<Missing>)")]
+    [InlineData("IdType = typeof(Dictionary<int, List<Missing[]>>)")]
+    [InlineData("IdType = typeof(List<Missing>.Enumerator)")]
+    [InlineData("IdType = typeof(Missing*)")]
+    [InlineData("TimestampType = typeof(Missing?)")]
+    [InlineData("TimestampType = typeof(List<Missing>)")]
+    [InlineData("ActorType = typeof(Missing[])")]
+    [InlineData("ActorType = typeof((int, Missing))")]
     public void A_member_type_that_does_not_exist_is_reported_only_by_the_compiler(string setting)
     {
         var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile($$"""
+            #pragma warning disable CS8500 // The compiler also warns about a pointer to a missing type.
+            using System.Collections.Generic;
+
             /// <summary>An Entity with a mistyped setting.</summary>
-            [DreamBig.Entities.Entity({{setting}} = typeof(Missing))]
+            [DreamBig.Entities.Entity({{setting}})]
             public partial class Target;
             """));
 

@@ -3,7 +3,8 @@ namespace DreamBig.Entities;
 /// <summary>
 /// An Entity that records who created it and who last updated it: the Actor Member group. Every
 /// <see cref="EntityAttribute">[Entity]</see> implements it unless it sets <see cref="EntityAttribute.UseActor"/> to
-/// <see langword="false"/>, so one hook that runs when Entities are saved can set the actors of every Entity.
+/// <see langword="false"/>, so one hook that runs when Entities are saved can set the actors of every
+/// Entity that has this Member group with the same type.
 /// </summary>
 /// <typeparam name="TActor">
 /// The type that identifies an actor, such as a user name or a user id. An Entity implements

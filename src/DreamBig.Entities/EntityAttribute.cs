@@ -65,7 +65,8 @@ public sealed class EntityAttribute : Attribute
     public bool UseActor { get; set; } = true;
 
     /// <summary>
-    /// Gets or sets the type of <c>Id</c>, such as <c>typeof(long)</c>; any type, <see cref="Guid"/> by default.
+    /// Gets or sets the type of <c>Id</c>, such as <c>typeof(long)</c>: any type a public property of the
+    /// Entity can have, <see cref="Guid"/> by default.
     /// </summary>
     /// <remarks>
     /// The Entity implements <see cref="IHasId{TId}"/> with the same type. A reference type such as
@@ -82,8 +83,8 @@ public sealed class EntityAttribute : Attribute
     public Type TimestampType { get; set; } = typeof(DateTimeOffset);
 
     /// <summary>
-    /// Gets or sets the type of <c>CreatedBy</c> and <c>UpdatedBy</c>, such as your users' key type; any type,
-    /// <see cref="string"/> by default.
+    /// Gets or sets the type of <c>CreatedBy</c> and <c>UpdatedBy</c>, such as your users' key type: any type a
+    /// public property of the Entity can have, <see cref="string"/> by default.
     /// </summary>
     /// <remarks>
     /// Both members are nullable, since an actor may be unknown: <c>typeof(Guid)</c> gives <c>Guid?</c> members, and

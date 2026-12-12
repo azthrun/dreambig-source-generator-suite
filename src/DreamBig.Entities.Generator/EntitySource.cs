@@ -137,7 +137,7 @@ internal static class EntitySource
     private static void Member(StringBuilder source, int depth, MemberGroup group, MemberSpec member)
     {
         Line(source, depth, $"/// <summary>{member.Summary}</summary>");
-        Line(source, depth, $"/// <remarks>{member.SetBy} It is also reachable through <see cref=\"{group.Interface}{{{group.TypeParameter}}}.{member.Name}\"/>, so one hook that runs when Entities are saved can set it on every Entity.</remarks>");
+        Line(source, depth, $"/// <remarks>{member.SetBy} It is also reachable through <see cref=\"{group.Interface}{{{group.TypeParameter}}}.{member.Name}\"/>, so one hook that runs when Entities are saved can set it on every Entity that has this Member group with the same type.</remarks>");
         Line(source, depth, GeneratedCode);
         Line(source, depth, $"public {member.Type} {member.Name} {{ get; set; }}");
     }

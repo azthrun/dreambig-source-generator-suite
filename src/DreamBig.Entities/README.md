@@ -2,7 +2,7 @@
 
 A C# source generator that writes the members every database entity repeats: an `Id`, when it was created and updated, and who created and updated it. Mark a `partial` class or record class with `[Entity]` and those members are generated into the other part of the type, so you keep your Entity's single base-class slot for your own hierarchy, and records work too.
 
-DreamBig.Entities only declares the members. It never sets their values, adds ORM mapping attributes, or depends on an ORM, so it works the same with EF Core, NHibernate, Dapper, or plain SQL. Each group of members comes with a small interface, so you set the values once, in one hook written against the interfaces, for every Entity.
+DreamBig.Entities only declares the members. It never sets their values, adds ORM mapping attributes, or depends on an ORM, so it works the same with EF Core, NHibernate, Dapper, or plain SQL. Each group of members comes with a small interface, so you set the values once, in one hook written against the interfaces, for every Entity that has the group with the same type.
 
 ## Install
 
@@ -81,9 +81,9 @@ Every setting is an optional argument of `[Entity]` and applies to that Entity o
 | `UseId` | `true` | `false` leaves out `Id` and `IHasId<TId>`. |
 | `UseTimestamps` | `true` | `false` leaves out `CreatedAt`, `UpdatedAt` and `ITimestamped<TTimestamp>`. |
 | `UseActor` | `true` | `false` leaves out `CreatedBy`, `UpdatedBy` and `IActorStamped<TActor>`. |
-| `IdType` | `typeof(Guid)` | The type of `Id`: any type. |
+| `IdType` | `typeof(Guid)` | The type of `Id`: any type a public property of the Entity can have. |
 | `TimestampType` | `typeof(DateTimeOffset)` | The type of `CreatedAt`, and of `UpdatedAt` as its nullable form: `DateTimeOffset` or `DateTime`. |
-| `ActorType` | `typeof(string)` | The type of `CreatedBy` and `UpdatedBy`, always nullable: any type. |
+| `ActorType` | `typeof(string)` | The type of `CreatedBy` and `UpdatedBy`, always nullable: any type a public property of the Entity can have. |
 
 ```csharp
 [Entity(IdType = typeof(long), TimestampType = typeof(DateTime), ActorType = typeof(Guid))]
