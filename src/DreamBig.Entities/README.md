@@ -72,6 +72,41 @@ namespace Shop
 
 The members have public `get` and `set` accessors and no initial values: a new `Order` has an empty `Id`, a default `CreatedAt`, and `null` for the rest. Generating keys and reading the clock stay with your code or your database.
 
+## Settings
+
+Every setting is an optional argument of `[Entity]` and applies to that Entity only.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `UseId` | `true` | `false` leaves out `Id` and `IHasId<TId>`. |
+| `UseTimestamps` | `true` | `false` leaves out `CreatedAt`, `UpdatedAt` and `ITimestamped<TTimestamp>`. |
+| `UseActor` | `true` | `false` leaves out `CreatedBy`, `UpdatedBy` and `IActorStamped<TActor>`. |
+| `IdType` | `typeof(Guid)` | The type of `Id`: any type. |
+| `TimestampType` | `typeof(DateTimeOffset)` | The type of `CreatedAt`, and of `UpdatedAt` as its nullable form: `DateTimeOffset` or `DateTime`. |
+| `ActorType` | `typeof(string)` | The type of `CreatedBy` and `UpdatedBy`, always nullable: any type. |
+
+```csharp
+[Entity(IdType = typeof(long), TimestampType = typeof(DateTime), ActorType = typeof(Guid))]
+public partial class Invoice;
+
+// A join table with a composite key: no Id, and nobody to record.
+[Entity(UseId = false, UseActor = false)]
+public partial class OrderTag
+{
+    public Guid OrderId { get; set; }
+    public Guid TagId { get; set; }
+}
+```
+
+The interfaces follow the types you choose:
+
+| Entity | Members | Interfaces |
+| --- | --- | --- |
+| `Invoice` | `long Id`, `DateTime CreatedAt`, `DateTime? UpdatedAt`, `Guid? CreatedBy`, `Guid? UpdatedBy` | `IHasId<long>`, `ITimestamped<DateTime>`, `IActorStamped<Guid?>` |
+| `OrderTag` | `DateTimeOffset CreatedAt`, `DateTimeOffset? UpdatedAt` | `ITimestamped<DateTimeOffset>` |
+
+An `Id` of a reference type is nullable, because a new Entity has no `Id` yet: `IdType = typeof(string)` gives `string? Id` and `IHasId<string?>`.
+
 ## Setting the values
 
 Set the values in one place, through the interfaces, whatever ORM you use. For example, before saving:
@@ -98,6 +133,8 @@ void Stamp(object entity, bool isNew, DateTimeOffset now, string? user)
 }
 ```
 
+An Entity with other types implements the interfaces with those types, so match on them too: for the `Invoice` above, `IHasId<long>`, `ITimestamped<DateTime>` and `IActorStamped<Guid?>`.
+
 ## Diagnostics
 
 | ID | Severity | Reported when |
@@ -106,3 +143,4 @@ void Stamp(object entity, bool isNew, DateTimeOffset now, string? user)
 | [DBENT002](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT002.md) | Error | `[Entity]` is on a struct or record struct. |
 | [DBENT003](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT003.md) | Error | The project's C# version is below 8. |
 | [DBENT004](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT004.md) | Error | The Entity, or a type containing it, has the `file` modifier. |
+| [DBENT005](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT005.md) | Error | `TimestampType` is not `DateTimeOffset` or `DateTime`. |

@@ -2,10 +2,13 @@ namespace DreamBig.Entities;
 
 /// <summary>
 /// An Entity that records when it was created and when it was last updated: the Timestamps Member group. Every
-/// <see cref="EntityAttribute">[Entity]</see> implements it, so one hook that runs when Entities are saved can set the
-/// timestamps of every Entity.
+/// <see cref="EntityAttribute">[Entity]</see> implements it unless it sets <see cref="EntityAttribute.UseTimestamps"/> to
+/// <see langword="false"/>, so one hook that runs when Entities are saved can set the timestamps of every Entity.
 /// </summary>
-/// <typeparam name="TTimestamp">The type of the timestamps; <see cref="DateTimeOffset"/> by default.</typeparam>
+/// <typeparam name="TTimestamp">
+/// The type of the timestamps; <see cref="DateTimeOffset"/> by default, or the Entity's
+/// <see cref="EntityAttribute.TimestampType"/>.
+/// </typeparam>
 public interface ITimestamped<TTimestamp>
     where TTimestamp : struct
 {

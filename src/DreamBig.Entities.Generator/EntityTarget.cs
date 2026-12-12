@@ -12,12 +12,14 @@ namespace DreamBig.Entities.Generator;
 /// <param name="Namespace">Containing namespace as declared (keywords keep their <c>@</c>), or <see langword="null"/> for the global namespace.</param>
 /// <param name="ContainingTypes">Declarations of the containing types, outermost first, e.g. <c>class Outer&lt;TKey&gt;</c>.</param>
 /// <param name="Declaration">Declaration of the Entity itself, e.g. <c>class Order&lt;T&gt;</c> or <c>record Order</c>.</param>
+/// <param name="Settings">Which Member groups the Entity gets, and their types.</param>
 /// <param name="HintName">Generated file name: the namespace-qualified metadata name, then <c>.ENT.g.cs</c>.</param>
 /// <param name="Problems">Why the generator cannot extend the Entity; when any, it reports them and generates nothing.</param>
 internal sealed record EntityTarget(
     string? Namespace,
     EquatableArray<TypeDeclaration> ContainingTypes,
     TypeDeclaration Declaration,
+    EntitySettings Settings,
     string HintName,
     EquatableArray<EntityProblem> Problems)
 {
@@ -52,13 +54,17 @@ internal sealed record EntityTarget(
         var problems = ImmutableArray.CreateBuilder<EntityProblem>();
         if (symbol.TypeKind == TypeKind.Struct)
         {
-            // Not an Entity at all, so whether it is partial or file-local does not matter.
+            // Not an Entity at all, so its modifiers and settings do not matter.
             problems.Add(new(Diagnostics.EntityMustBeAClass, syntax.Identifier.GetLocation(), entityName));
         }
         else
         {
             AddPartialProblems(problems, syntax, containing, entityName, cancellationToken);
             AddFileLocalProblems(problems, symbol, syntax, containing, entityName, cancellationToken);
+            if (EntitySettings.TimestampTypeProblem(context.Attributes[0], entityName, cancellationToken) is { } problem)
+            {
+                problems.Add(problem);
+            }
         }
 
         // The generated code needs C# 8 (nullable reference types); the Entity's own file has the project's version.
@@ -74,6 +80,7 @@ internal sealed record EntityTarget(
             global ? null : symbol.ContainingNamespace.ToDisplayString(),
             new([.. containing.Select(DeclarationOf)]),
             DeclarationOf(symbol),
+            EntitySettings.From(context.Attributes[0]),
             $"{namespacePrefix}{metadataName}.ENT.g.cs",
             new(problems.ToImmutable()));
     }

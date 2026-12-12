@@ -90,6 +90,16 @@ internal static class Diagnostics
         description: FileLocalDescription,
         helpLinkUri: FileLocalHelpLink);
 
+    public static readonly DiagnosticDescriptor UnsupportedTimestampType = new(
+        id: "DBENT005",
+        title: "TimestampType must be DateTimeOffset or DateTime",
+        messageFormat: "The Entity '{0}' has TimestampType '{1}', but timestamps can only be System.DateTimeOffset or System.DateTime; use one of those types",
+        category: "Usage",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "The timestamps DreamBig.Entities generates are a System.DateTimeOffset (the default) or a System.DateTime, so it generates nothing for an Entity whose TimestampType is any other type.",
+        helpLinkUri: HelpLinkBase + "DBENT005.md");
+
     /// <summary>
     /// Every descriptor, for a problem stored as data in a pipeline model: it holds a descriptor's index here, not its
     /// ID, since DBENT001 and DBENT004 each have one message for the Entity and one for a containing type.
@@ -102,5 +112,6 @@ internal static class Diagnostics
         LanguageVersionTooLow,
         EntityMustNotBeFileLocal,
         ContainingTypeMustNotBeFileLocal,
+        UnsupportedTimestampType,
     ];
 }

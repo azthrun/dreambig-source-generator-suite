@@ -2,12 +2,13 @@ namespace DreamBig.Entities;
 
 /// <summary>
 /// An Entity that records who created it and who last updated it: the Actor Member group. Every
-/// <see cref="EntityAttribute">[Entity]</see> implements it, so one hook that runs when Entities are saved can set the
-/// actors of every Entity.
+/// <see cref="EntityAttribute">[Entity]</see> implements it unless it sets <see cref="EntityAttribute.UseActor"/> to
+/// <see langword="false"/>, so one hook that runs when Entities are saved can set the actors of every Entity.
 /// </summary>
 /// <typeparam name="TActor">
 /// The type that identifies an actor, such as a user name or a user id. An Entity implements
-/// <c>IActorStamped&lt;string?&gt;</c> by default, so its actors are <see langword="null"/> until they are set.
+/// <c>IActorStamped&lt;string?&gt;</c> by default, so its actors are <see langword="null"/> until they are set;
+/// <see cref="EntityAttribute.ActorType"/> changes the type, which stays nullable.
 /// </typeparam>
 public interface IActorStamped<TActor>
 {
