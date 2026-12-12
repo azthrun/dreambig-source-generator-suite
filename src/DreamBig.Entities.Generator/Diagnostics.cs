@@ -1,0 +1,117 @@
+using System.Collections.Immutable;
+using Microsoft.CodeAnalysis;
+
+namespace DreamBig.Entities.Generator;
+
+/// <summary>
+/// Every diagnostic the generator reports. IDs are <c>DBENT</c> plus three digits; each one is listed in
+/// <c>AnalyzerReleases.Unshipped.md</c> and documented on its help-link page in the Product's <c>diagnostics/</c> folder.
+/// </summary>
+internal static class Diagnostics
+{
+    private const string HelpLinkBase = "https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/";
+
+    // DBENT001 and DBENT004 each have two descriptors, one message for the Entity and one for a containing type; everything else
+    // the two share comes from these consts so they cannot drift apart. (Release tracking needs each descriptor created
+    // with constant arguments in place, so a shared factory method would hide the rule from it.)
+    private const string PartialId = "DBENT001";
+    private const string PartialTitle = "An Entity and its containing types must be partial";
+    private const string PartialCategory = "Usage";
+    private const DiagnosticSeverity PartialSeverity = DiagnosticSeverity.Error;
+    private const string PartialDescription = "DreamBig.Entities adds members to a type marked with [Entity] by generating another part of it, so the type and every type that contains it must be declared partial.";
+    private const string PartialHelpLink = HelpLinkBase + PartialId + ".md";
+
+    private const string FileLocalId = "DBENT004";
+    private const string FileLocalTitle = "An Entity and its containing types must not be file-local";
+    private const string FileLocalCategory = "Usage";
+    private const DiagnosticSeverity FileLocalSeverity = DiagnosticSeverity.Error;
+    private const string FileLocalDescription = "DreamBig.Entities adds members to a type marked with [Entity] by generating another part of it in another file, so neither the type nor a type that contains it can have the file modifier.";
+    private const string FileLocalHelpLink = HelpLinkBase + FileLocalId + ".md";
+
+    public static readonly DiagnosticDescriptor EntityMustBePartial = new(
+        id: PartialId,
+        title: PartialTitle,
+        messageFormat: "The Entity '{0}' must be declared partial so DreamBig.Entities can add its members",
+        category: PartialCategory,
+        defaultSeverity: PartialSeverity,
+        isEnabledByDefault: true,
+        description: PartialDescription,
+        helpLinkUri: PartialHelpLink);
+
+    /// <summary>DBENT001 for a containing type of a nested Entity, so the message names both types.</summary>
+    public static readonly DiagnosticDescriptor ContainingTypeMustBePartial = new(
+        id: PartialId,
+        title: PartialTitle,
+        messageFormat: "Type '{0}' must be declared partial so DreamBig.Entities can add the members of the Entity '{1}'",
+        category: PartialCategory,
+        defaultSeverity: PartialSeverity,
+        isEnabledByDefault: true,
+        description: PartialDescription,
+        helpLinkUri: PartialHelpLink);
+
+    public static readonly DiagnosticDescriptor EntityMustBeAClass = new(
+        id: "DBENT002",
+        title: "An Entity must be a class or record class",
+        messageFormat: "'{0}' is a struct, but [Entity] applies only to a class or record class; declare it as a class or record class, or remove [Entity]",
+        category: "Usage",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "An Entity is a reference type: DreamBig.Entities generates nothing for a struct or record struct marked with [Entity].",
+        helpLinkUri: HelpLinkBase + "DBENT002.md");
+
+    public static readonly DiagnosticDescriptor LanguageVersionTooLow = new(
+        id: "DBENT003",
+        title: "DreamBig.Entities needs C# 8 or later",
+        messageFormat: "The Entity '{0}' needs C# 8 or later, but the project uses C# {1}; set LangVersion to 8.0 or later",
+        category: "Usage",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "The members DreamBig.Entities generates use nullable reference types, which need C# 8 or later, so it generates nothing for an Entity in a project on an older C# version.",
+        helpLinkUri: HelpLinkBase + "DBENT003.md");
+
+    public static readonly DiagnosticDescriptor EntityMustNotBeFileLocal = new(
+        id: FileLocalId,
+        title: FileLocalTitle,
+        messageFormat: "The Entity '{0}' is file-local, so DreamBig.Entities cannot add its members; remove the file modifier, for example by declaring it internal",
+        category: FileLocalCategory,
+        defaultSeverity: FileLocalSeverity,
+        isEnabledByDefault: true,
+        description: FileLocalDescription,
+        helpLinkUri: FileLocalHelpLink);
+
+    /// <summary>DBENT004 for a containing type of a nested Entity, so the message names both types.</summary>
+    public static readonly DiagnosticDescriptor ContainingTypeMustNotBeFileLocal = new(
+        id: FileLocalId,
+        title: FileLocalTitle,
+        messageFormat: "Type '{0}' is file-local, so DreamBig.Entities cannot add the members of the Entity '{1}'; remove the file modifier, for example by declaring it internal",
+        category: FileLocalCategory,
+        defaultSeverity: FileLocalSeverity,
+        isEnabledByDefault: true,
+        description: FileLocalDescription,
+        helpLinkUri: FileLocalHelpLink);
+
+    public static readonly DiagnosticDescriptor UnsupportedTimestampType = new(
+        id: "DBENT005",
+        title: "TimestampType must be DateTimeOffset or DateTime",
+        messageFormat: "The Entity '{0}' has TimestampType '{1}', but timestamps can only be System.DateTimeOffset or System.DateTime; use one of those types",
+        category: "Usage",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "The timestamps DreamBig.Entities generates are a System.DateTimeOffset (the default) or a System.DateTime, so it generates nothing for an Entity whose TimestampType is any other type.",
+        helpLinkUri: HelpLinkBase + "DBENT005.md");
+
+    /// <summary>
+    /// Every descriptor, for a problem stored as data in a pipeline model: it holds a descriptor's index here, not its
+    /// ID, since DBENT001 and DBENT004 each have one message for the Entity and one for a containing type.
+    /// </summary>
+    public static ImmutableArray<DiagnosticDescriptor> All { get; } =
+    [
+        EntityMustBePartial,
+        ContainingTypeMustBePartial,
+        EntityMustBeAClass,
+        LanguageVersionTooLow,
+        EntityMustNotBeFileLocal,
+        ContainingTypeMustNotBeFileLocal,
+        UnsupportedTimestampType,
+    ];
+}

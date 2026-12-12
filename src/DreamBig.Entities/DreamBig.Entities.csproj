@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The Product's attributes library and its only packable project; the package also carries the generator (ADR 0002). -->
+  <PropertyGroup>
+    <ProductShortCode>ENT</ProductShortCode>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../DreamBig.Entities.Generator/DreamBig.Entities.Generator.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

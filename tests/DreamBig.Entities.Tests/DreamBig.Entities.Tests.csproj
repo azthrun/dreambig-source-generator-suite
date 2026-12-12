@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../src/DreamBig.Entities/DreamBig.Entities.csproj" />
+    <ProjectReference Include="../../src/DreamBig.Entities.Generator/DreamBig.Entities.Generator.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,586 @@
+using DreamBig.Entities.Generator;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Text;
+
+namespace DreamBig.Entities.Tests;
+
+/// <summary>
+/// Edge cases are tested by compiling and running the output or by targeted assertions, diagnostics by ID and
+/// location, and caching as plain checks; snapshots are kept for the main shape only (see the snapshot tests).
+/// </summary>
+public sealed class EntitiesGeneratorTests
+{
+    /// <summary>
+    /// Stamps an Entity through each interface, then reads every value back through both the interface and the
+    /// generated member, after showing that a new Entity starts with default values (no initialisers).
+    /// </summary>
+    private const string Probe = """
+
+        internal static class Probe
+        {
+            public static string Run()
+            {
+                var entity = new Target();
+                var fresh = $"{entity.Id}|{entity.CreatedAt:O}|{entity.UpdatedAt is null}|{entity.CreatedBy is null}|{entity.UpdatedBy is null}";
+
+                global::DreamBig.Entities.IHasId<global::System.Guid> identity = entity;
+                global::DreamBig.Entities.ITimestamped<global::System.DateTimeOffset> timestamps = entity;
+                global::DreamBig.Entities.IActorStamped<string?> actors = entity;
+                identity.Id = new global::System.Guid("6f1c1a52-6a4e-4d43-9c2b-6a1f8b7f0c11");
+                timestamps.CreatedAt = new global::System.DateTimeOffset(2026, 1, 2, 3, 4, 5, global::System.TimeSpan.Zero);
+                timestamps.UpdatedAt = new global::System.DateTimeOffset(2026, 6, 7, 8, 9, 10, global::System.TimeSpan.Zero);
+                actors.CreatedBy = "alice";
+                actors.UpdatedBy = "bob";
+
+                return fresh
+                    + $"\n{identity.Id}|{timestamps.CreatedAt:O}|{timestamps.UpdatedAt:O}|{actors.CreatedBy}|{actors.UpdatedBy}"
+                    + $"\n{entity.Id}|{entity.CreatedAt:O}|{entity.UpdatedAt:O}|{entity.CreatedBy}|{entity.UpdatedBy}";
+            }
+        }
+        """;
+
+    private const string Expected =
+        "00000000-0000-0000-0000-000000000000|0001-01-01T00:00:00.0000000+00:00|True|True|True\n"
+        + "6f1c1a52-6a4e-4d43-9c2b-6a1f8b7f0c11|2026-01-02T03:04:05.0000000+00:00|2026-06-07T08:09:10.0000000+00:00|alice|bob\n"
+        + "6f1c1a52-6a4e-4d43-9c2b-6a1f8b7f0c11|2026-01-02T03:04:05.0000000+00:00|2026-06-07T08:09:10.0000000+00:00|alice|bob";
+
+    [Fact]
+    public void A_default_Entity_gets_the_members_and_interfaces_and_can_be_stamped_through_them()
+    {
+        const string Source = """
+            /// <summary>A public Entity, so a generated member without XML docs would be reported.</summary>
+            [global::DreamBig.Entities.Entity]
+            public partial class Target
+            {
+            }
+            """ + Probe;
+
+        var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(Source));
+
+        Assert.Empty(diagnostics);
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Equal("Target.ENT.g.cs", Path.GetFileName(Assert.Single(driver.GetRunResult().GeneratedTrees).FilePath));
+        Assert.Equal(Expected, GeneratorHarness.Invoke(output, "Probe", "Run"));
+    }
+
+    [Fact]
+    public void A_partial_record_class_Entity_gets_the_members_and_interfaces()
+    {
+        const string Source = """
+            /// <summary>A positional record Entity.</summary>
+            /// <param name="Name">A Consumer member.</param>
+            [global::DreamBig.Entities.Entity]
+            public partial record class Target(string Name)
+            {
+                /// <summary>Lets the probe create the record.</summary>
+                public Target() : this("name") { }
+            }
+            """ + Probe;
+
+        var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(Source));
+
+        Assert.Empty(diagnostics);
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Contains("partial record Target", Assert.Single(driver.GetRunResult().GeneratedTrees).ToString(), StringComparison.Ordinal);
+        Assert.Equal(Expected, GeneratorHarness.Invoke(output, "Probe", "Run"));
+    }
+
+    [Fact]
+    public void An_Entity_in_a_keyword_namespace_generates_and_compiles()
+    {
+        const string Source = """
+            namespace @class.@event;
+
+            /// <summary>An Entity in a namespace made of keywords.</summary>
+            [global::DreamBig.Entities.Entity]
+            public partial class Target;
+            """;
+
+        var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(Source));
+
+        Assert.Empty(diagnostics);
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Equal("class.event.Target.ENT.g.cs", Path.GetFileName(Assert.Single(driver.GetRunResult().GeneratedTrees).FilePath));
+        Assert.Equal(5, EntityInterfaces(output, "class.event.Target").Count());
+    }
+
+    [Fact]
+    public void A_nested_generic_Entity_inside_generic_and_value_containing_types_generates_and_compiles()
+    {
+        const string Source = """
+            namespace Consumer
+            {
+                /// <summary>A generic containing class.</summary>
+                /// <typeparam name="TKey">A type parameter.</typeparam>
+                public static partial class Outer<TKey>
+                    where TKey : notnull
+                {
+                    /// <summary>A containing record struct.</summary>
+                    public partial record struct Middle
+                    {
+                        /// <summary>A generic nested Entity with a keyword type parameter.</summary>
+                        /// <typeparam name="event">A type parameter.</typeparam>
+                        [global::DreamBig.Entities.Entity]
+                        public sealed partial class @class<@event>
+                            where @event : class
+                        {
+                            /// <summary>A Consumer member using both type parameters.</summary>
+                            public global::System.Collections.Generic.Dictionary<TKey, @event>? Items { get; set; }
+                        }
+                    }
+                }
+            }
+            """;
+
+        var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(Source));
+
+        Assert.Empty(diagnostics);
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Equal("Consumer.Outer`1+Middle+class`1.ENT.g.cs", Path.GetFileName(Assert.Single(driver.GetRunResult().GeneratedTrees).FilePath));
+        Assert.Equal(5, EntityInterfaces(output, "Consumer.Outer`1+Middle+class`1").Count());
+    }
+
+    [Theory]
+    [InlineData("ref partial struct")]
+    [InlineData("readonly ref partial struct")]
+    [InlineData("readonly partial struct")]
+    [InlineData("readonly partial record struct")]
+    public void An_Entity_nested_in_a_struct_with_modifiers_compiles_and_runs(string containing)
+    {
+        var source = $$"""
+            /// <summary>A containing struct declared with modifiers that come before <c>partial</c>.</summary>
+            public {{containing}} Outer
+            {
+                /// <summary>A nested Entity.</summary>
+                [global::DreamBig.Entities.Entity]
+                public partial class Target { }
+            }
+            """ + Probe.Replace("new Target()", "new Outer.Target()", StringComparison.Ordinal);
+
+        var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+
+        Assert.Empty(diagnostics);
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Single(driver.GetRunResult().GeneratedTrees);
+        Assert.Equal(Expected, GeneratorHarness.Invoke(output, "Probe", "Run"));
+    }
+
+    [Theory]
+    [InlineData("UseId = false", "ITimestamped<DateTimeOffset>, IActorStamped<string?>", "CreatedAt, UpdatedAt, CreatedBy, UpdatedBy")]
+    [InlineData("UseTimestamps = false", "IHasId<Guid>, IActorStamped<string?>", "Id, CreatedBy, UpdatedBy")]
+    [InlineData("UseActor = false", "IHasId<Guid>, ITimestamped<DateTimeOffset>", "Id, CreatedAt, UpdatedAt")]
+    [InlineData("UseId = false, UseTimestamps = false, UseActor = false", "", "")]
+    [InlineData("UseId = true, UseTimestamps = true, UseActor = true", "IHasId<Guid>, ITimestamped<DateTimeOffset>, IActorStamped<string?>", "Id, CreatedAt, UpdatedAt, CreatedBy, UpdatedBy")]
+    public void An_opt_out_flag_removes_only_its_own_members_and_interface(string settings, string interfaces, string members)
+    {
+        var type = CompileEntity(settings);
+
+        Assert.Equal(interfaces, string.Join(", ", type.Interfaces.Select(ShortName)));
+        Assert.Equal(members, string.Join(", ", type.GetMembers().OfType<IPropertySymbol>().Select(property => property.Name)));
+    }
+
+    /// <summary>
+    /// A reference type is nullable on a member that has no initial value, so the Consumer's compiler reports nothing;
+    /// an actor is always nullable, since it may be unknown. A type that is already nullable stays as it is.
+    /// </summary>
+    [Theory]
+    [InlineData("IdType = typeof(long)", "IHasId<long>", "long Id")]
+    [InlineData("IdType = typeof(int?)", "IHasId<int?>", "int? Id")]
+    [InlineData("IdType = typeof(string)", "IHasId<string?>", "string? Id")]
+    [InlineData("IdType = typeof(byte[])", "IHasId<byte[]?>", "byte[]? Id")]
+    [InlineData("IdType = typeof(List<string?>)", "IHasId<List<string?>?>", "List<string?>? Id")]
+    [InlineData("IdType = typeof(@class.@event)", "IHasId<@event>", "@event Id")]
+    [InlineData("ActorType = typeof(Guid)", "IActorStamped<Guid?>", "Guid? CreatedBy", "Guid? UpdatedBy")]
+    [InlineData("ActorType = typeof(Guid?)", "IActorStamped<Guid?>", "Guid? CreatedBy", "Guid? UpdatedBy")]
+    [InlineData("ActorType = typeof(UserName)", "IActorStamped<UserName?>", "UserName? CreatedBy", "UserName? UpdatedBy")]
+    [InlineData("TimestampType = typeof(DateTime)", "ITimestamped<DateTime>", "DateTime CreatedAt", "DateTime? UpdatedAt")]
+    [InlineData("TimestampType = typeof(DateTimeOffset)", "ITimestamped<DateTimeOffset>", "DateTimeOffset CreatedAt", "DateTimeOffset? UpdatedAt")]
+    public void A_member_type_setting_changes_the_members_and_the_interface(string settings, string expectedInterface, params string[] expectedMembers)
+    {
+        var type = CompileEntity(settings);
+
+        Assert.Equal(3, type.Interfaces.Length);
+        Assert.Contains(expectedInterface, type.Interfaces.Select(ShortName));
+        var members = type.GetMembers().OfType<IPropertySymbol>().Select(property => $"{ShortName(property.Type)} {property.Name}").ToList();
+        Assert.Equal(5, members.Count);
+        Assert.Subset(members.ToHashSet(), expectedMembers.ToHashSet());
+    }
+
+    /// <summary>
+    /// Each case gives the two settings, the interfaces' type arguments, the values stamped through them, and the
+    /// Entity's Id and CreatedBy as printed. C# 8 has no <c>nint</c>, so <see cref="IntPtr"/> has to keep its full name.
+    /// </summary>
+    [Theory]
+    [InlineData("long", "long", "42", "0", "42", "Guid", "Guid?", "Guid.Empty", "00000000-0000-0000-0000-000000000000")]
+    [InlineData("string", "string?", "\"42\"", "", "42", "string", "string?", "\"alice\"", "alice")]
+    [InlineData("int?", "int?", "42", "", "42", "Guid?", "Guid?", "Guid.Empty", "00000000-0000-0000-0000-000000000000")]
+    [InlineData("IntPtr", "IntPtr", "new IntPtr(42)", "0", "42", "UIntPtr", "UIntPtr?", "new UIntPtr(7)", "7")]
+    [InlineData("List<IntPtr>", "List<IntPtr>?", "new List<IntPtr>()", "", "System.Collections.Generic.List`1[System.IntPtr]", "UIntPtr[]", "UIntPtr[]?", "new UIntPtr[0]", "System.UIntPtr[]")]
+    public void A_retyped_Entity_can_be_stamped_through_its_interfaces_in_a_CSharp_8_project(
+        string idType,
+        string idArgument,
+        string idValue,
+        string unsetId,
+        string stampedId,
+        string actorType,
+        string actorArgument,
+        string actorValue,
+        string stampedActor)
+    {
+        var source = $$"""
+            using System;
+            using System.Collections.Generic;
+            using DreamBig.Entities;
+
+            namespace Consumer
+            {
+                /// <summary>An Entity whose groups all have another type.</summary>
+                [Entity(IdType = typeof({{idType}}), TimestampType = typeof(DateTime), ActorType = typeof({{actorType}}))]
+                public partial class Target { }
+
+                internal static class Probe
+                {
+                    public static string Run()
+                    {
+                        var entity = new Target();
+                        var fresh = $"{entity.Id}|{entity.UpdatedAt is null}|{entity.CreatedBy is null}|{entity.UpdatedBy is null}";
+
+                        ((IHasId<{{idArgument}}>)entity).Id = {{idValue}};
+                        ((ITimestamped<DateTime>)entity).UpdatedAt = new DateTime(2026, 6, 7);
+                        ((IActorStamped<{{actorArgument}}>)entity).CreatedBy = {{actorValue}};
+
+                        return fresh + $"\n{entity.Id}|{entity.UpdatedAt:yyyy-MM-dd}|{entity.CreatedBy}|{entity.UpdatedBy is null}";
+                    }
+                }
+            }
+            """;
+
+        var options = GeneratorHarness.ConsumerParseOptions.WithLanguageVersion(LanguageVersion.CSharp8);
+        var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(options, source));
+
+        Assert.Empty(diagnostics);
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Equal($"{unsetId}|True|True|True\n{stampedId}|2026-06-07|{stampedActor}|True", GeneratorHarness.Invoke(output, "Consumer.Probe", "Run"));
+    }
+
+    [Fact]
+    public void Reports_DBENT001_on_the_name_of_an_Entity_that_is_not_partial()
+    {
+        const string Source = """
+            namespace Consumer;
+
+            [global::DreamBig.Entities.Entity]
+            public class Target;
+            """;
+
+        var (_, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(Source));
+
+        AssertReported(Assert.Single(diagnostics), "DBENT001", Source, "Target", line: 3, "public class ".Length);
+        Assert.Equal("The Entity 'Consumer.Target' must be declared partial so DreamBig.Entities can add its members", Assert.Single(diagnostics).GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Empty(driver.GetRunResult().GeneratedTrees);
+    }
+
+    [Fact]
+    public void Reports_DBENT001_on_the_name_of_a_containing_type_that_is_not_partial()
+    {
+        const string Source = """
+            namespace Consumer;
+
+            public class Outer
+            {
+                [global::DreamBig.Entities.Entity]
+                public partial class Target;
+            }
+            """;
+
+        var (_, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(Source));
+
+        AssertReported(Assert.Single(diagnostics), "DBENT001", Source, "Outer", line: 2, "public class ".Length);
+        Assert.Equal("Type 'Consumer.Outer' must be declared partial so DreamBig.Entities can add the members of the Entity 'Consumer.Outer.Target'", Assert.Single(diagnostics).GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Empty(driver.GetRunResult().GeneratedTrees);
+    }
+
+    [Theory]
+    [InlineData("partial struct")]
+    [InlineData("partial record struct")]
+    [InlineData("struct")]
+    public void Reports_DBENT002_on_the_name_of_a_struct_or_record_struct(string declaration)
+    {
+        var source = $$"""
+            namespace Consumer;
+
+            [global::DreamBig.Entities.Entity]
+            public {{declaration}} Target { }
+            """;
+
+        var (_, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+
+        AssertReported(Assert.Single(diagnostics), "DBENT002", source, "Target", line: 3, $"public {declaration} ".Length);
+        Assert.Empty(driver.GetRunResult().GeneratedTrees);
+    }
+
+    [Fact]
+    public void Reports_DBENT003_on_the_name_of_an_Entity_in_a_project_below_CSharp_8()
+    {
+        const string Source = """
+            namespace Consumer
+            {
+                [global::DreamBig.Entities.Entity]
+                public partial class Target { }
+            }
+            """;
+
+        var options = GeneratorHarness.ConsumerParseOptions.WithLanguageVersion(LanguageVersion.CSharp7_3);
+        var (_, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(options, Source));
+
+        AssertReported(Assert.Single(diagnostics), "DBENT003", Source, "Target", line: 3, "    public partial class ".Length);
+        Assert.Contains("C# 7.3", Assert.Single(diagnostics).GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        Assert.Empty(driver.GetRunResult().GeneratedTrees);
+    }
+
+    [Fact]
+    public void Reports_DBENT004_on_the_name_of_a_file_local_Entity_and_still_generates_the_other_Entities()
+    {
+        const string Source = """
+            namespace Consumer;
+
+            [global::DreamBig.Entities.Entity]
+            file partial class Target;
+
+            /// <summary>An Entity that is not file-local.</summary>
+            [global::DreamBig.Entities.Entity]
+            public partial class Other;
+            """;
+
+        var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(Source));
+
+        AssertReported(Assert.Single(diagnostics), "DBENT004", Source, "Target", line: 3, "file partial class ".Length);
+        Assert.Equal("The Entity 'Consumer.Target' is file-local, so DreamBig.Entities cannot add its members; remove the file modifier, for example by declaring it internal", Assert.Single(diagnostics).GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Equal("Consumer.Other.ENT.g.cs", Path.GetFileName(Assert.Single(driver.GetRunResult().GeneratedTrees).FilePath));
+        Assert.Equal(5, EntityInterfaces(output, "Consumer.Other").Count());
+    }
+
+    [Fact]
+    public void Reports_DBENT004_on_the_name_of_a_file_local_type_containing_an_Entity()
+    {
+        const string Source = """
+            namespace Consumer;
+
+            file partial class Outer
+            {
+                public partial class Middle
+                {
+                    [global::DreamBig.Entities.Entity]
+                    public partial class Target;
+                }
+            }
+
+            /// <summary>An Entity that is not file-local.</summary>
+            [global::DreamBig.Entities.Entity]
+            public partial class Other;
+            """;
+
+        var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(Source));
+
+        AssertReported(Assert.Single(diagnostics), "DBENT004", Source, "Outer", line: 2, "file partial class ".Length);
+        Assert.Equal("Type 'Consumer.Outer' is file-local, so DreamBig.Entities cannot add the members of the Entity 'Consumer.Outer.Middle.Target'; remove the file modifier, for example by declaring it internal", Assert.Single(diagnostics).GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Equal("Consumer.Other.ENT.g.cs", Path.GetFileName(Assert.Single(driver.GetRunResult().GeneratedTrees).FilePath));
+    }
+
+    [Theory]
+    [InlineData("TimestampType = typeof(long)", "long")]
+    [InlineData("TimestampType = typeof(global::System.DateTime?)", "System.DateTime?")]
+    [InlineData("TimestampType = typeof(global::Consumer.DateTime)", "Consumer.DateTime")]
+    [InlineData("TimestampType = typeof(global::System.Collections.Generic.List<>)", "System.Collections.Generic.List<>")]
+    [InlineData("TimestampType = null!", "null")]
+    public void Reports_DBENT005_on_a_TimestampType_that_is_not_a_supported_type(string argument, string type)
+    {
+        var source = $$"""
+            namespace Consumer;
+
+            [global::DreamBig.Entities.Entity(IdType = typeof(int), {{argument}})]
+            public partial class Target;
+
+            public struct DateTime;
+            """;
+
+        var (_, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+
+        AssertReported(Assert.Single(diagnostics), "DBENT005", source, argument, line: 2, "[global::DreamBig.Entities.Entity(IdType = typeof(int), ".Length);
+        Assert.Equal($"The Entity 'Consumer.Target' has TimestampType '{type}', but timestamps can only be System.DateTimeOffset or System.DateTime; use one of those types", Assert.Single(diagnostics).GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Empty(driver.GetRunResult().GeneratedTrees);
+    }
+
+    /// <summary>A missing type counts as missing wherever it is in the setting's type, so it causes no further errors.</summary>
+    [Theory]
+    [InlineData("IdType = typeof(Missing)")]
+    [InlineData("TimestampType = typeof(Missing)")]
+    [InlineData("ActorType = typeof(Missing)")]
+    [InlineData("IdType = typeof(List<Missing>)")]
+    [InlineData("IdType = typeof(Dictionary<int, List<Missing[]>>)")]
+    [InlineData("IdType = typeof(List<Missing>.Enumerator)")]
+    [InlineData("IdType = typeof(Missing*)")]
+    [InlineData("TimestampType = typeof(Missing?)")]
+    [InlineData("TimestampType = typeof(List<Missing>)")]
+    [InlineData("ActorType = typeof(Missing[])")]
+    [InlineData("ActorType = typeof((int, Missing))")]
+    public void A_member_type_that_does_not_exist_is_reported_only_by_the_compiler(string setting)
+    {
+        var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile($$"""
+            #pragma warning disable CS8500 // The compiler also warns about a pointer to a missing type.
+            using System.Collections.Generic;
+
+            /// <summary>An Entity with a mistyped setting.</summary>
+            [DreamBig.Entities.Entity({{setting}})]
+            public partial class Target;
+            """));
+
+        Assert.Empty(diagnostics);
+        Assert.Equal("CS0246", Assert.Single(GeneratorHarness.Problems(output)).Id);
+    }
+
+    /// <summary>
+    /// Every problem the Consumer has to fix is reported at once, except that a struct is not an Entity at all. The
+    /// last three cases are also compiler errors, and still must not make the generator throw (CS8785).
+    /// </summary>
+    [Theory]
+    [InlineData("[global::DreamBig.Entities.Entity] file class Target { }", "DBENT001 Target", "DBENT004 Target")]
+    [InlineData("file class Outer { [global::DreamBig.Entities.Entity] public class Target { } }", "DBENT001 Outer", "DBENT001 Target", "DBENT004 Outer")]
+    [InlineData("[global::DreamBig.Entities.Entity] file partial struct Target { }", "DBENT002 Target")]
+    [InlineData("[global::DreamBig.Entities.Entity(TimestampType = typeof(int))] public partial struct Target { }", "DBENT002 Target")]
+    [InlineData("[global::DreamBig.Entities.Entity(UseTimestamps = false, TimestampType = typeof(int))] file class Target { }", "DBENT001 Target", "DBENT004 Target", "DBENT005 TimestampType = typeof(int)")]
+    [InlineData("file partial class Outer { [global::DreamBig.Entities.Entity] public partial struct Target { } }", "DBENT002 Target")]
+    [InlineData("public partial class Outer { [global::DreamBig.Entities.Entity] file partial class Target { } }", "DBENT004 Target")]
+    [InlineData("[global::DreamBig.Entities.Entity] partial class Target { } file partial class Target { }", "DBENT004 Target")]
+    [InlineData("partial class Outer { [global::DreamBig.Entities.Entity] public partial class Target { } } file partial class Outer { }", "DBENT004 Outer")]
+    public void An_Entity_reports_every_problem_to_fix_at_once(string declaration, params string[] expected)
+    {
+        var (_, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(declaration));
+
+        Assert.Equal(expected, Reported(diagnostics, declaration));
+        Assert.Empty(driver.GetRunResult().GeneratedTrees);
+    }
+
+    [Fact]
+    public void A_file_local_Entity_in_a_project_below_CSharp_8_reports_DBENT003_and_DBENT004()
+    {
+        const string Source = "[global::DreamBig.Entities.Entity] file partial class Target { }";
+
+        var options = GeneratorHarness.ConsumerParseOptions.WithLanguageVersion(LanguageVersion.CSharp7_3);
+        var (_, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(options, Source));
+
+        Assert.Equal(["DBENT003 Target", "DBENT004 Target"], Reported(diagnostics, Source));
+        Assert.Empty(driver.GetRunResult().GeneratedTrees);
+    }
+
+    [Fact]
+    public void A_default_Entity_compiles_and_runs_in_a_CSharp_8_project()
+    {
+        const string Source = """
+            namespace Consumer
+            {
+                /// <summary>An Entity in a project on the C# 8 floor.</summary>
+                [global::DreamBig.Entities.Entity]
+                public partial class Target { }
+            }
+            """ + Probe;
+
+        var options = GeneratorHarness.ConsumerParseOptions.WithLanguageVersion(LanguageVersion.CSharp8);
+        var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(options, Source.Replace("new Target()", "new Consumer.Target()", StringComparison.Ordinal)));
+
+        Assert.Empty(diagnostics);
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Single(driver.GetRunResult().GeneratedTrees);
+        Assert.Equal(Expected, GeneratorHarness.Invoke(output, "Probe", "Run"));
+    }
+
+    [Theory]
+    [InlineData("[global::DreamBig.Entities.Entity] public partial class Target { }")]
+    [InlineData("public static partial class Outer { [global::DreamBig.Entities.Entity] public partial class Target<T> { } }")]
+    [InlineData("[global::DreamBig.Entities.Entity] public class Target { }")]
+    [InlineData("[global::DreamBig.Entities.Entity(UseActor = false, IdType = typeof(System.Collections.Generic.List<string?>), TimestampType = typeof(System.DateTime))] public partial class Target { }")]
+    [InlineData("[global::DreamBig.Entities.Entity(TimestampType = typeof(int))] public partial class Target { }")]
+    public void An_unrelated_edit_leaves_the_Entity_model_cached(string declaration)
+    {
+        var source = "namespace Consumer;\n\n" + declaration;
+        var compilation = GeneratorHarness.Compile(source);
+        var driver = GeneratorHarness.Driver().RunGenerators(compilation, TestContext.Current.CancellationToken);
+
+        // Re-parse the same file with an unrelated addition: the generator re-runs its transform for this file,
+        // and the model must compare equal, so nothing downstream runs again.
+        var tree = compilation.SyntaxTrees.Single();
+        var edited = CSharpSyntaxTree.ParseText(source + "\n\ninternal sealed class Unrelated;\n", GeneratorHarness.ConsumerParseOptions, tree.FilePath, cancellationToken: TestContext.Current.CancellationToken);
+        driver = driver.RunGenerators(compilation.ReplaceSyntaxTree(tree, edited), TestContext.Current.CancellationToken);
+
+        var outputs = driver.GetRunResult().Results.Single().TrackedSteps[EntitiesGenerator.EntitiesStep].SelectMany(step => step.Outputs).ToList();
+        Assert.NotEmpty(outputs);
+        Assert.All(outputs, output => Assert.Contains(output.Reason, new[] { IncrementalStepRunReason.Cached, IncrementalStepRunReason.Unchanged }));
+    }
+
+    /// <summary>Asserts the diagnostic's ID, its help page, and that it covers the first <paramref name="text"/> in the source, at the given line and column.</summary>
+    private static void AssertReported(Diagnostic diagnostic, string id, string source, string text, int line, int column)
+    {
+        Assert.Equal(id, diagnostic.Id);
+        Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
+        Assert.Equal(new(source.IndexOf(text, StringComparison.Ordinal), text.Length), diagnostic.Location.SourceSpan);
+        var lineSpan = diagnostic.Location.GetLineSpan();
+        Assert.Equal("Source0.cs", lineSpan.Path);
+        Assert.Equal(new LinePosition(line, column), lineSpan.StartLinePosition);
+        Assert.Equal($"https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/{id}.md", diagnostic.Descriptor.HelpLinkUri);
+        Assert.True(File.Exists(Path.Combine(RepoRoot(), "src", "DreamBig.Entities", "diagnostics", $"{id}.md")), $"Help page for {id} is missing.");
+    }
+
+    /// <summary>Each diagnostic as its ID and the source text it covers, in a stable order.</summary>
+    private static IEnumerable<string> Reported(IEnumerable<Diagnostic> diagnostics, string source) =>
+        diagnostics
+            .Select(diagnostic => $"{diagnostic.Id} {source.Substring(diagnostic.Location.SourceSpan.Start, diagnostic.Location.SourceSpan.Length)}")
+            .Order(StringComparer.Ordinal);
+
+    private static string RepoRoot([System.Runtime.CompilerServices.CallerFilePath] string path = "") =>
+        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(path)!, "..", ".."));
+
+    /// <summary>Compiles a public Entity with the given <c>[Entity]</c> arguments, asserts that nothing is reported, and returns it.</summary>
+    private static INamedTypeSymbol CompileEntity(string settings)
+    {
+        var source = $$"""
+            using System;
+            using System.Collections.Generic;
+
+            /// <summary>An Entity with settings.</summary>
+            [DreamBig.Entities.Entity({{settings}})]
+            public partial class Target;
+
+            /// <summary>A Consumer reference type.</summary>
+            public sealed class UserName;
+
+            namespace @class
+            {
+                /// <summary>A Consumer value type whose name needs escaping.</summary>
+                public struct @event;
+            }
+            """;
+
+        var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+
+        Assert.Empty(diagnostics);
+        Assert.Empty(GeneratorHarness.Problems(output));
+        return output.GetTypeByMetadataName("Target")!;
+    }
+
+    /// <summary>A type as a Consumer would write it with the usual usings, nullable annotations included.</summary>
+    private static string ShortName(ITypeSymbol type) =>
+        type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat.AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier));
+
+    /// <summary>The Entity's properties declared by the generator's interfaces, as found on the compiled type.</summary>
+    private static IEnumerable<string> EntityInterfaces(Compilation compilation, string metadataName)
+    {
+        var type = compilation.GetTypeByMetadataName(metadataName)!;
+        return type.AllInterfaces
+            .Where(i => i.ContainingNamespace.ToDisplayString() == "DreamBig.Entities")
+            .SelectMany(i => i.GetMembers().OfType<IPropertySymbol>())
+            .Select(property => type.FindImplementationForInterfaceMember(property)!.Name);
+    }
+}
