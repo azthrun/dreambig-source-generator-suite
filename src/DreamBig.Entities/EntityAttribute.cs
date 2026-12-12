@@ -19,7 +19,8 @@ namespace DreamBig.Entities;
 /// <para>
 /// DreamBig.Entities only declares these members; it never sets their values. Set them in your own code, for example
 /// in one hook that runs when Entities are saved and works through the interfaces. The Entity may be nested or
-/// generic. It cannot be a struct or record struct, and its project needs C# 8 or later.
+/// generic. It cannot be a struct or record struct, neither it nor a type containing it can have the <c>file</c>
+/// modifier, and its project needs C# 8 or later.
 /// </para>
 /// </remarks>
 /// <example>

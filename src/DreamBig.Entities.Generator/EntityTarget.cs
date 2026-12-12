@@ -52,12 +52,13 @@ internal sealed record EntityTarget(
         var problems = ImmutableArray.CreateBuilder<EntityProblem>();
         if (symbol.TypeKind == TypeKind.Struct)
         {
-            // Not an Entity at all, so whether it is partial does not matter.
+            // Not an Entity at all, so whether it is partial or file-local does not matter.
             problems.Add(new(Diagnostics.EntityMustBeAClass, syntax.Identifier.GetLocation(), entityName));
         }
         else
         {
             AddPartialProblems(problems, syntax, containing, entityName, cancellationToken);
+            AddFileLocalProblems(problems, symbol, syntax, containing, entityName, cancellationToken);
         }
 
         // The generated code needs C# 8 (nullable reference types); the Entity's own file has the project's version.
@@ -86,7 +87,7 @@ internal sealed record EntityTarget(
     {
         foreach (var type in containing)
         {
-            if (FirstNonPartialDeclaration(type, cancellationToken) is { } declaration)
+            if (Declarations(type, cancellationToken).FirstOrDefault(part => !part.Modifiers.Any(SyntaxKind.PartialKeyword)) is { } declaration)
             {
                 problems.Add(new(Diagnostics.ContainingTypeMustBePartial, declaration.Identifier.GetLocation(), type.ToDisplayString(), entityName));
             }
@@ -98,11 +99,35 @@ internal sealed record EntityTarget(
         }
     }
 
-    private static TypeDeclarationSyntax? FirstNonPartialDeclaration(INamedTypeSymbol type, CancellationToken cancellationToken) =>
+    /// <summary>
+    /// A file-local type exists only in its own file, so no generated part can extend it or a type nested in it. Its
+    /// metadata name is also not allowed in a hint name, so it must always be a problem: <c>AddSource</c> would throw,
+    /// and every Entity would lose its generated part.
+    /// </summary>
+    private static void AddFileLocalProblems(
+        ImmutableArray<EntityProblem>.Builder problems,
+        INamedTypeSymbol symbol,
+        TypeDeclarationSyntax syntax,
+        IEnumerable<INamedTypeSymbol> containing,
+        string entityName,
+        CancellationToken cancellationToken)
+    {
+        foreach (var type in containing.Where(type => type.IsFileLocal))
+        {
+            var declaration = Declarations(type, cancellationToken).First(part => part.Modifiers.Any(SyntaxKind.FileKeyword));
+            problems.Add(new(Diagnostics.ContainingTypeMustNotBeFileLocal, declaration.Identifier.GetLocation(), type.ToDisplayString(), entityName));
+        }
+
+        if (symbol.IsFileLocal)
+        {
+            problems.Add(new(Diagnostics.EntityMustNotBeFileLocal, syntax.Identifier.GetLocation(), entityName));
+        }
+    }
+
+    private static IEnumerable<TypeDeclarationSyntax> Declarations(INamedTypeSymbol type, CancellationToken cancellationToken) =>
         type.DeclaringSyntaxReferences
             .Select(reference => reference.GetSyntax(cancellationToken))
-            .OfType<TypeDeclarationSyntax>()
-            .FirstOrDefault(declaration => !declaration.Modifiers.Any(SyntaxKind.PartialKeyword));
+            .OfType<TypeDeclarationSyntax>();
 
     private static TypeDeclaration DeclarationOf(INamedTypeSymbol type)
     {

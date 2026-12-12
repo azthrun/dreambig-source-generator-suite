@@ -11,8 +11,8 @@ internal static class Diagnostics
 {
     private const string HelpLinkBase = "https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/";
 
-    // DBENT001 has two descriptors, one message for the Entity and one for a containing type; everything else they
-    // share comes from these consts so the two cannot drift apart. (Release tracking needs each descriptor created
+    // DBENT001 and DBENT004 each have two descriptors, one message for the Entity and one for a containing type; everything else
+    // the two share comes from these consts so they cannot drift apart. (Release tracking needs each descriptor created
     // with constant arguments in place, so a shared factory method would hide the rule from it.)
     private const string PartialId = "DBENT001";
     private const string PartialTitle = "An Entity and its containing types must be partial";
@@ -20,6 +20,13 @@ internal static class Diagnostics
     private const DiagnosticSeverity PartialSeverity = DiagnosticSeverity.Error;
     private const string PartialDescription = "DreamBig.Entities adds members to a type marked with [Entity] by generating another part of it, so the type and every type that contains it must be declared partial.";
     private const string PartialHelpLink = HelpLinkBase + PartialId + ".md";
+
+    private const string FileLocalId = "DBENT004";
+    private const string FileLocalTitle = "An Entity and its containing types must not be file-local";
+    private const string FileLocalCategory = "Usage";
+    private const DiagnosticSeverity FileLocalSeverity = DiagnosticSeverity.Error;
+    private const string FileLocalDescription = "DreamBig.Entities adds members to a type marked with [Entity] by generating another part of it in another file, so neither the type nor a type that contains it can have the file modifier.";
+    private const string FileLocalHelpLink = HelpLinkBase + FileLocalId + ".md";
 
     public static readonly DiagnosticDescriptor EntityMustBePartial = new(
         id: PartialId,
@@ -62,10 +69,38 @@ internal static class Diagnostics
         description: "The members DreamBig.Entities generates use nullable reference types, which need C# 8 or later, so it generates nothing for an Entity in a project on an older C# version.",
         helpLinkUri: HelpLinkBase + "DBENT003.md");
 
+    public static readonly DiagnosticDescriptor EntityMustNotBeFileLocal = new(
+        id: FileLocalId,
+        title: FileLocalTitle,
+        messageFormat: "The Entity '{0}' is file-local, so DreamBig.Entities cannot add its members; remove the file modifier, for example by declaring it internal",
+        category: FileLocalCategory,
+        defaultSeverity: FileLocalSeverity,
+        isEnabledByDefault: true,
+        description: FileLocalDescription,
+        helpLinkUri: FileLocalHelpLink);
+
+    /// <summary>DBENT004 for a containing type of a nested Entity, so the message names both types.</summary>
+    public static readonly DiagnosticDescriptor ContainingTypeMustNotBeFileLocal = new(
+        id: FileLocalId,
+        title: FileLocalTitle,
+        messageFormat: "Type '{0}' is file-local, so DreamBig.Entities cannot add the members of the Entity '{1}'; remove the file modifier, for example by declaring it internal",
+        category: FileLocalCategory,
+        defaultSeverity: FileLocalSeverity,
+        isEnabledByDefault: true,
+        description: FileLocalDescription,
+        helpLinkUri: FileLocalHelpLink);
+
     /// <summary>
     /// Every descriptor, for a problem stored as data in a pipeline model: it holds a descriptor's index here, not its
-    /// ID, since DBENT001 has one message for the Entity and one for a containing type.
+    /// ID, since DBENT001 and DBENT004 each have one message for the Entity and one for a containing type.
     /// </summary>
     public static ImmutableArray<DiagnosticDescriptor> All { get; } =
-        [EntityMustBePartial, ContainingTypeMustBePartial, EntityMustBeAClass, LanguageVersionTooLow];
+    [
+        EntityMustBePartial,
+        ContainingTypeMustBePartial,
+        EntityMustBeAClass,
+        LanguageVersionTooLow,
+        EntityMustNotBeFileLocal,
+        ContainingTypeMustNotBeFileLocal,
+    ];
 }

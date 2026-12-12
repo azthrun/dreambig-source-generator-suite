@@ -8,3 +8,4 @@ Rule ID | Category | Severity | Notes
 DBENT001 | Usage | Error | Diagnostics
 DBENT002 | Usage | Error | Diagnostics
 DBENT003 | Usage | Error | Diagnostics
+DBENT004 | Usage | Error | Diagnostics

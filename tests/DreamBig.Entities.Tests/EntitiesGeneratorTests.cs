@@ -242,6 +242,89 @@ public sealed class EntitiesGeneratorTests
     }
 
     [Fact]
+    public void Reports_DBENT004_on_the_name_of_a_file_local_Entity_and_still_generates_the_other_Entities()
+    {
+        const string Source = """
+            namespace Consumer;
+
+            [global::DreamBig.Entities.Entity]
+            file partial class Target;
+
+            /// <summary>An Entity that is not file-local.</summary>
+            [global::DreamBig.Entities.Entity]
+            public partial class Other;
+            """;
+
+        var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(Source));
+
+        AssertReported(Assert.Single(diagnostics), "DBENT004", Source, "Target", line: 3, "file partial class ".Length);
+        Assert.Equal("The Entity 'Consumer.Target' is file-local, so DreamBig.Entities cannot add its members; remove the file modifier, for example by declaring it internal", Assert.Single(diagnostics).GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Equal("Consumer.Other.ENT.g.cs", Path.GetFileName(Assert.Single(driver.GetRunResult().GeneratedTrees).FilePath));
+        Assert.Equal(5, EntityInterfaces(output, "Consumer.Other").Count());
+    }
+
+    [Fact]
+    public void Reports_DBENT004_on_the_name_of_a_file_local_type_containing_an_Entity()
+    {
+        const string Source = """
+            namespace Consumer;
+
+            file partial class Outer
+            {
+                public partial class Middle
+                {
+                    [global::DreamBig.Entities.Entity]
+                    public partial class Target;
+                }
+            }
+
+            /// <summary>An Entity that is not file-local.</summary>
+            [global::DreamBig.Entities.Entity]
+            public partial class Other;
+            """;
+
+        var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(Source));
+
+        AssertReported(Assert.Single(diagnostics), "DBENT004", Source, "Outer", line: 2, "file partial class ".Length);
+        Assert.Equal("Type 'Consumer.Outer' is file-local, so DreamBig.Entities cannot add the members of the Entity 'Consumer.Outer.Middle.Target'; remove the file modifier, for example by declaring it internal", Assert.Single(diagnostics).GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Equal("Consumer.Other.ENT.g.cs", Path.GetFileName(Assert.Single(driver.GetRunResult().GeneratedTrees).FilePath));
+    }
+
+    /// <summary>
+    /// Every problem the Consumer has to fix is reported at once, except that a struct is not an Entity at all. The
+    /// last three cases are also compiler errors, and still must not make the generator throw (CS8785).
+    /// </summary>
+    [Theory]
+    [InlineData("[global::DreamBig.Entities.Entity] file class Target { }", "DBENT001 Target", "DBENT004 Target")]
+    [InlineData("file class Outer { [global::DreamBig.Entities.Entity] public class Target { } }", "DBENT001 Outer", "DBENT001 Target", "DBENT004 Outer")]
+    [InlineData("[global::DreamBig.Entities.Entity] file partial struct Target { }", "DBENT002 Target")]
+    [InlineData("file partial class Outer { [global::DreamBig.Entities.Entity] public partial struct Target { } }", "DBENT002 Target")]
+    [InlineData("public partial class Outer { [global::DreamBig.Entities.Entity] file partial class Target { } }", "DBENT004 Target")]
+    [InlineData("[global::DreamBig.Entities.Entity] partial class Target { } file partial class Target { }", "DBENT004 Target")]
+    [InlineData("partial class Outer { [global::DreamBig.Entities.Entity] public partial class Target { } } file partial class Outer { }", "DBENT004 Outer")]
+    public void A_file_local_Entity_reports_DBENT004_together_with_the_other_problems_to_fix(string declaration, params string[] expected)
+    {
+        var (_, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(declaration));
+
+        Assert.Equal(expected, Reported(diagnostics, declaration));
+        Assert.Empty(driver.GetRunResult().GeneratedTrees);
+    }
+
+    [Fact]
+    public void A_file_local_Entity_in_a_project_below_CSharp_8_reports_DBENT003_and_DBENT004()
+    {
+        const string Source = "[global::DreamBig.Entities.Entity] file partial class Target { }";
+
+        var options = GeneratorHarness.ConsumerParseOptions.WithLanguageVersion(LanguageVersion.CSharp7_3);
+        var (_, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(options, Source));
+
+        Assert.Equal(["DBENT003 Target", "DBENT004 Target"], Reported(diagnostics, Source));
+        Assert.Empty(driver.GetRunResult().GeneratedTrees);
+    }
+
+    [Fact]
     public void A_default_Entity_compiles_and_runs_in_a_CSharp_8_project()
     {
         const string Source = """
@@ -295,6 +378,12 @@ public sealed class EntitiesGeneratorTests
         Assert.Equal($"https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/{id}.md", diagnostic.Descriptor.HelpLinkUri);
         Assert.True(File.Exists(Path.Combine(RepoRoot(), "src", "DreamBig.Entities", "diagnostics", $"{id}.md")), $"Help page for {id} is missing.");
     }
+
+    /// <summary>Each diagnostic as its ID and the source text it covers, in a stable order.</summary>
+    private static IEnumerable<string> Reported(IEnumerable<Diagnostic> diagnostics, string source) =>
+        diagnostics
+            .Select(diagnostic => $"{diagnostic.Id} {source.Substring(diagnostic.Location.SourceSpan.Start, diagnostic.Location.SourceSpan.Length)}")
+            .Order(StringComparer.Ordinal);
 
     private static string RepoRoot([System.Runtime.CompilerServices.CallerFilePath] string path = "") =>
         Path.GetFullPath(Path.Combine(Path.GetDirectoryName(path)!, "..", ".."));

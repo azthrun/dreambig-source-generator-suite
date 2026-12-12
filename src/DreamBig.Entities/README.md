@@ -14,7 +14,7 @@ The package holds the `[Entity]` attribute and the interfaces, plus the generato
 
 ## Usage
 
-Mark a `partial` class or `partial record class` with `[Entity]`. It may be nested (its containing types must be `partial` too) or generic. A struct or record struct cannot be an Entity.
+Mark a `partial` class or `partial record class` with `[Entity]`. It may be nested (its containing types must be `partial` too) or generic. A struct or record struct cannot be an Entity, and neither the Entity nor a type containing it can have the `file` modifier.
 
 ```csharp
 using DreamBig.Entities;
@@ -105,3 +105,4 @@ void Stamp(object entity, bool isNew, DateTimeOffset now, string? user)
 | [DBENT001](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT001.md) | Error | The Entity, or a type containing it, is not `partial`. |
 | [DBENT002](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT002.md) | Error | `[Entity]` is on a struct or record struct. |
 | [DBENT003](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT003.md) | Error | The project's C# version is below 8. |
+| [DBENT004](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT004.md) | Error | The Entity, or a type containing it, has the `file` modifier. |
