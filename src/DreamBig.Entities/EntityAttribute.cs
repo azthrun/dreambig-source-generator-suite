@@ -21,6 +21,11 @@ namespace DreamBig.Entities;
 /// change its type with <see cref="IdType"/>, <see cref="TimestampType"/> or <see cref="ActorType"/>.
 /// </para>
 /// <para>
+/// Rename a member with its Name template: <see cref="IdName"/>, <see cref="CreatedAtName"/>,
+/// <see cref="UpdatedAtName"/>, <see cref="CreatedByName"/> or <see cref="UpdatedByName"/>. The interfaces keep their own
+/// names and reach the renamed members, so code written against them does not change.
+/// </para>
+/// <para>
 /// To change a setting for every Entity in the assembly, set it once on
 /// <see cref="EntityDefaultsAttribute">[assembly: EntityDefaults]</see>. A setting you write on <c>[Entity]</c>
 /// overrides the Entity defaults, also when you write its built-in default; one you leave out comes from the Entity
@@ -97,4 +102,43 @@ public sealed class EntityAttribute : Attribute
     /// the Entity implements <see cref="IActorStamped{TActor}"/> as <c>IActorStamped&lt;Guid?&gt;</c>.
     /// </remarks>
     public Type ActorType { get; set; } = typeof(string);
+
+    /// <summary>
+    /// Gets or sets the Name template of <c>Id</c>: the name to generate it under, where <c>{Entity}</c> stands for
+    /// the Entity's name without type parameters. <c>"{Entity}Id"</c> gives <c>OrderId</c> on <c>Order</c>.
+    /// <c>"Id"</c> by default.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="IHasId{TId}.Id"/> keeps its name and reads and sets the renamed member. <c>{Entity}</c> is the only
+    /// placeholder; a template that does not give a valid C# identifier is an error (DBENT006).
+    /// </remarks>
+    public string IdName { get; set; } = "Id";
+
+    /// <summary>
+    /// Gets or sets the Name template of <c>CreatedAt</c>, with the same rules as <see cref="IdName"/>.
+    /// <c>"CreatedAt"</c> by default.
+    /// </summary>
+    /// <remarks><see cref="ITimestamped{TTimestamp}.CreatedAt"/> keeps its name and reads and sets the renamed member.</remarks>
+    public string CreatedAtName { get; set; } = "CreatedAt";
+
+    /// <summary>
+    /// Gets or sets the Name template of <c>UpdatedAt</c>, with the same rules as <see cref="IdName"/>.
+    /// <c>"UpdatedAt"</c> by default.
+    /// </summary>
+    /// <remarks><see cref="ITimestamped{TTimestamp}.UpdatedAt"/> keeps its name and reads and sets the renamed member.</remarks>
+    public string UpdatedAtName { get; set; } = "UpdatedAt";
+
+    /// <summary>
+    /// Gets or sets the Name template of <c>CreatedBy</c>, with the same rules as <see cref="IdName"/>.
+    /// <c>"CreatedBy"</c> by default.
+    /// </summary>
+    /// <remarks><see cref="IActorStamped{TActor}.CreatedBy"/> keeps its name and reads and sets the renamed member.</remarks>
+    public string CreatedByName { get; set; } = "CreatedBy";
+
+    /// <summary>
+    /// Gets or sets the Name template of <c>UpdatedBy</c>, with the same rules as <see cref="IdName"/>.
+    /// <c>"UpdatedBy"</c> by default.
+    /// </summary>
+    /// <remarks><see cref="IActorStamped{TActor}.UpdatedBy"/> keeps its name and reads and sets the renamed member.</remarks>
+    public string UpdatedByName { get; set; } = "UpdatedBy";
 }

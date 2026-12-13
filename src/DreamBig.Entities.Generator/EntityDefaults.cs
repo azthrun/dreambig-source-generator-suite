@@ -7,18 +7,25 @@ namespace DreamBig.Entities.Generator;
 /// cached and no Entity is generated again.
 /// </summary>
 /// <param name="Settings">The settings written on <c>[assembly: EntityDefaults]</c>.</param>
-/// <param name="TimestampTypeProblem">What is wrong with its <c>TimestampType</c>, or <see langword="null"/>.</param>
-internal sealed record EntityDefaults(DeclaredSettings Settings, EntityProblem? TimestampTypeProblem)
+/// <param name="Problems">The settings on it that have a value they cannot have.</param>
+internal sealed record EntityDefaults(DeclaredSettings Settings, EquatableArray<EntityDefaultsProblem> Problems)
 {
     /// <summary>The Entity defaults of an assembly that sets none.</summary>
-    public static EntityDefaults None { get; } = new(DeclaredSettings.None, null);
+    public static EntityDefaults None { get; } = new(DeclaredSettings.None, default);
 
     public static EntityDefaults From(GeneratorAttributeSyntaxContext context, CancellationToken cancellationToken)
     {
         var attribute = context.Attributes[0];
-        var problem = DeclaredSettings.FindUnsupportedTimestampType(attribute, cancellationToken) is var (location, typeName)
-            ? new EntityProblem(Diagnostics.UnsupportedDefaultTimestampType, location, typeName)
-            : null;
-        return new(DeclaredSettings.From(attribute), problem);
+        var problems = DeclaredSettings.FindInvalid(attribute, cancellationToken).Select(invalid => new EntityDefaultsProblem(
+            invalid.Setting,
+            invalid.Setting == DeclaredSettings.TimestampTypeSetting
+                ? new(Diagnostics.UnsupportedDefaultTimestampType, invalid.Location, invalid.Value)
+                : new(Diagnostics.InvalidDefaultNameTemplate, invalid.Location, invalid.Setting, invalid.Value)));
+        return new(DeclaredSettings.From(attribute), new([.. problems]));
     }
 }
+
+/// <summary>A setting on the Entity defaults with a value it cannot have; it affects only Entities that do not set it themselves.</summary>
+/// <param name="Setting">The setting's name.</param>
+/// <param name="Problem">What to report, once for the assembly.</param>
+internal sealed record EntityDefaultsProblem(string Setting, EntityProblem Problem);

@@ -73,4 +73,40 @@ public sealed class EntityDefaultsAttribute : Attribute
     /// </summary>
     /// <remarks>Both members are nullable, as on <c>[Entity]</c>.</remarks>
     public Type ActorType { get; set; } = typeof(string);
+
+    /// <summary>
+    /// Gets or sets the Name template of <c>Id</c>: the name to generate it under, where <c>{Entity}</c> stands for
+    /// the name of each Entity without type parameters. <c>"{Entity}Id"</c> gives <c>OrderId</c> on <c>Order</c> and
+    /// <c>InvoiceId</c> on <c>Invoice</c>. The built-in default is <c>"Id"</c>. An Entity overrides it with
+    /// <see cref="EntityAttribute.IdName"/>.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="IHasId{TId}.Id"/> keeps its name and reads and sets the renamed member. <c>{Entity}</c> is the only
+    /// placeholder; a template that does not give a valid C# identifier is an error (DBENT006).
+    /// </remarks>
+    public string IdName { get; set; } = "Id";
+
+    /// <summary>
+    /// Gets or sets the Name template of <c>CreatedAt</c>, with the same rules as <see cref="IdName"/>. The built-in
+    /// default is <c>"CreatedAt"</c>. An Entity overrides it with <see cref="EntityAttribute.CreatedAtName"/>.
+    /// </summary>
+    public string CreatedAtName { get; set; } = "CreatedAt";
+
+    /// <summary>
+    /// Gets or sets the Name template of <c>UpdatedAt</c>, with the same rules as <see cref="IdName"/>. The built-in
+    /// default is <c>"UpdatedAt"</c>. An Entity overrides it with <see cref="EntityAttribute.UpdatedAtName"/>.
+    /// </summary>
+    public string UpdatedAtName { get; set; } = "UpdatedAt";
+
+    /// <summary>
+    /// Gets or sets the Name template of <c>CreatedBy</c>, with the same rules as <see cref="IdName"/>. The built-in
+    /// default is <c>"CreatedBy"</c>. An Entity overrides it with <see cref="EntityAttribute.CreatedByName"/>.
+    /// </summary>
+    public string CreatedByName { get; set; } = "CreatedBy";
+
+    /// <summary>
+    /// Gets or sets the Name template of <c>UpdatedBy</c>, with the same rules as <see cref="IdName"/>. The built-in
+    /// default is <c>"UpdatedBy"</c>. An Entity overrides it with <see cref="EntityAttribute.UpdatedByName"/>.
+    /// </summary>
+    public string UpdatedByName { get; set; } = "UpdatedBy";
 }

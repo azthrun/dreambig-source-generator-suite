@@ -85,7 +85,8 @@ internal static class EntitySource
                         "Gets or sets the identifier of this Entity.",
                         "Your code or your database assigns it; DreamBig.Entities only declares it.",
                         id,
-                        "Id"),
+                        "Id",
+                        settings.IdName),
                 ]);
         }
 
@@ -100,12 +101,14 @@ internal static class EntitySource
                         "Gets or sets when this Entity was created.",
                         "Set it when the Entity is first saved; DreamBig.Entities only declares it.",
                         timestamp,
-                        "CreatedAt"),
+                        "CreatedAt",
+                        settings.CreatedAtName),
                     new(
                         "Gets or sets when this Entity was last updated, or <see langword=\"null\"/> if it never was.",
                         "Set it whenever the Entity is saved again; DreamBig.Entities only declares it.",
                         timestamp + "?",
-                        "UpdatedAt"),
+                        "UpdatedAt",
+                        settings.UpdatedAtName),
                 ]);
         }
 
@@ -120,26 +123,44 @@ internal static class EntitySource
                         "Gets or sets who created this Entity, or <see langword=\"null\"/> if that is not known.",
                         "Set it when the Entity is first saved; DreamBig.Entities only declares it.",
                         actor,
-                        "CreatedBy"),
+                        "CreatedBy",
+                        settings.CreatedByName),
                     new(
                         "Gets or sets who last updated this Entity, or <see langword=\"null\"/> if that is not known.",
                         "Set it whenever the Entity is saved again; DreamBig.Entities only declares it.",
                         actor,
-                        "UpdatedBy"),
+                        "UpdatedBy",
+                        settings.UpdatedByName),
                 ]);
         }
     }
 
     /// <summary>
     /// Writes one public auto-property with no initialiser. Its docs say what it holds, who sets it, and the interface
-    /// that exposes it for Stamping.
+    /// that exposes it for Stamping. A renamed member also gets a forwarder, so the interface still reaches it.
     /// </summary>
     private static void Member(StringBuilder source, int depth, MemberGroup group, MemberSpec member)
     {
         Line(source, depth, $"/// <summary>{member.Summary}</summary>");
-        Line(source, depth, $"/// <remarks>{member.SetBy} It is also reachable through <see cref=\"{group.Interface}{{{group.TypeParameter}}}.{member.Name}\"/>, so one hook that runs when Entities are saved can set it on every Entity that has this Member group with the same type.</remarks>");
+        Line(source, depth, $"/// <remarks>{member.SetBy} It is also reachable through <see cref=\"{group.Interface}{{{group.TypeParameter}}}.{member.InterfaceName}\"/>, so one hook that runs when Entities are saved can set it on every Entity that has this Member group with the same type.</remarks>");
         Line(source, depth, GeneratedCode);
         Line(source, depth, $"public {member.Type} {member.Name} {{ get; set; }}");
+        if (member.Name != member.InterfaceName)
+        {
+            source.Append('\n');
+            Forwarder(source, depth, group, member);
+        }
+    }
+
+    /// <summary>
+    /// Writes the explicit interface implementation for a member the interface cannot find by itself. <c>this.</c>
+    /// keeps a member named <c>value</c> or <c>field</c> apart from what those mean inside an accessor.
+    /// </summary>
+    private static void Forwarder(StringBuilder source, int depth, MemberGroup group, MemberSpec member)
+    {
+        Line(source, depth, $"/// <summary>Reads and sets <see cref=\"{member.Name}\"/>.</summary>");
+        Line(source, depth, GeneratedCode);
+        Line(source, depth, $"{member.Type} {group.Interface}<{group.TypeArgument}>.{member.InterfaceName} {{ get => this.{member.Name}; set => this.{member.Name} = value; }}");
     }
 
     private static void Line(StringBuilder source, int depth, string text) =>
@@ -156,6 +177,7 @@ internal static class EntitySource
     /// <param name="Summary">The XML doc summary: what the member holds.</param>
     /// <param name="SetBy">The start of the XML doc remarks: who sets the member.</param>
     /// <param name="Type">The member's type, <c>global::</c>-qualified.</param>
-    /// <param name="Name">The member's name.</param>
-    private sealed record MemberSpec(string Summary, string SetBy, string Type, string Name);
+    /// <param name="InterfaceName">The name of the interface's member that exposes it.</param>
+    /// <param name="Name">The member's name on the Entity, keywords escaped.</param>
+    private sealed record MemberSpec(string Summary, string SetBy, string Type, string InterfaceName, string Name);
 }

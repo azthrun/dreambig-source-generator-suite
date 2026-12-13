@@ -11,8 +11,9 @@ internal static class Diagnostics
 {
     private const string HelpLinkBase = "https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/";
 
-    // DBENT001, DBENT004 and DBENT005 each have two descriptors that differ only in their message: DBENT001 and DBENT004
-    // one for the Entity and one for a containing type, DBENT005 one for the Entity and one for the Entity defaults.
+    // DBENT001, DBENT004, DBENT005 and DBENT006 each have two descriptors that differ only in their message: DBENT001 and
+    // DBENT004 one for the Entity and one for a containing type, DBENT005 and DBENT006 one for the Entity and one for the
+    // Entity defaults.
     // Everything else the two share comes from these consts, so they cannot drift apart. (Release tracking needs each
     // descriptor created with constant arguments in place, so a shared factory method would hide the rule from it.)
     private const string PartialId = "DBENT001";
@@ -35,6 +36,13 @@ internal static class Diagnostics
     private const DiagnosticSeverity TimestampTypeSeverity = DiagnosticSeverity.Error;
     private const string TimestampTypeDescription = "The timestamps DreamBig.Entities generates are a System.DateTimeOffset (the default) or a System.DateTime, so it generates nothing for an Entity whose TimestampType, its own or the one from the Entity defaults, is any other type.";
     private const string TimestampTypeHelpLink = HelpLinkBase + TimestampTypeId + ".md";
+
+    private const string NameTemplateId = "DBENT006";
+    private const string NameTemplateTitle = "A Name template must give a valid C# identifier";
+    private const string NameTemplateCategory = "Usage";
+    private const DiagnosticSeverity NameTemplateSeverity = DiagnosticSeverity.Error;
+    private const string NameTemplateDescription = "DreamBig.Entities names a generated member after its Name template, in which {Entity} stands for the Entity's name and is the only placeholder, so it generates nothing for an Entity with a template, its own or one from the Entity defaults, that does not give a valid C# identifier.";
+    private const string NameTemplateHelpLink = HelpLinkBase + NameTemplateId + ".md";
 
     public static readonly DiagnosticDescriptor EntityMustBePartial = new(
         id: PartialId,
@@ -119,9 +127,30 @@ internal static class Diagnostics
         description: TimestampTypeDescription,
         helpLinkUri: TimestampTypeHelpLink);
 
+    public static readonly DiagnosticDescriptor InvalidNameTemplate = new(
+        id: NameTemplateId,
+        title: NameTemplateTitle,
+        messageFormat: "The Entity '{0}' has {1} '{2}', which does not give a valid C# identifier; use only letters, digits and underscores, with no digit first, and '{{Entity}}' for the Entity's name",
+        category: NameTemplateCategory,
+        defaultSeverity: NameTemplateSeverity,
+        isEnabledByDefault: true,
+        description: NameTemplateDescription,
+        helpLinkUri: NameTemplateHelpLink);
+
+    /// <summary>DBENT006 for the Entity defaults, which belong to no one Entity.</summary>
+    public static readonly DiagnosticDescriptor InvalidDefaultNameTemplate = new(
+        id: NameTemplateId,
+        title: NameTemplateTitle,
+        messageFormat: "The Entity defaults have {0} '{1}', which does not give a valid C# identifier; use only letters, digits and underscores, with no digit first, and '{{Entity}}' for the Entity's name",
+        category: NameTemplateCategory,
+        defaultSeverity: NameTemplateSeverity,
+        isEnabledByDefault: true,
+        description: NameTemplateDescription,
+        helpLinkUri: NameTemplateHelpLink);
+
     /// <summary>
     /// Every descriptor, for a problem stored as data in a pipeline model: it holds a descriptor's index here, not its
-    /// ID, since DBENT001, DBENT004 and DBENT005 each have two messages.
+    /// ID, since DBENT001, DBENT004, DBENT005 and DBENT006 each have two messages.
     /// </summary>
     public static ImmutableArray<DiagnosticDescriptor> All { get; } =
     [
@@ -133,5 +162,7 @@ internal static class Diagnostics
         ContainingTypeMustNotBeFileLocal,
         UnsupportedTimestampType,
         UnsupportedDefaultTimestampType,
+        InvalidNameTemplate,
+        InvalidDefaultNameTemplate,
     ];
 }

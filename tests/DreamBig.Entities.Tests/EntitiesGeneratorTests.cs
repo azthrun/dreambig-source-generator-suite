@@ -265,6 +265,105 @@ public sealed class EntitiesGeneratorTests
     }
 
     /// <summary>
+    /// <c>{Entity}</c> is the Entity's own name: no type parameters, no containing types and no <c>@</c>. A name that is
+    /// a C# keyword is escaped in the generated code, so it needs no care from the Consumer.
+    /// </summary>
+    [Theory]
+    [InlineData("IdName = \"{Entity}Id\"", "TargetId, CreatedAt, UpdatedAt, CreatedBy, UpdatedBy")]
+    [InlineData("CreatedAtName = \"Created{Entity}On\"", "Id, CreatedTargetOn, UpdatedAt, CreatedBy, UpdatedBy")]
+    [InlineData("UpdatedAtName = \"{Entity}_{Entity}\"", "Id, CreatedAt, Target_Target, CreatedBy, UpdatedBy")]
+    [InlineData("CreatedByName = \"Author\"", "Id, CreatedAt, UpdatedAt, Author, UpdatedBy")]
+    [InlineData("UpdatedByName = \"_éditeur2\"", "Id, CreatedAt, UpdatedAt, CreatedBy, _éditeur2")]
+    [InlineData("IdName = \"event\", CreatedAtName = \"value\", UpdatedAtName = \"field\", CreatedByName = \"record\", UpdatedByName = \"required\"", "event, value, field, record, required")]
+    [InlineData("IdName = \"UpdatedAt\", UpdatedAtName = \"Id\"", "UpdatedAt, CreatedAt, Id, CreatedBy, UpdatedBy")]
+    [InlineData("IdName = \"Id\"", "Id, CreatedAt, UpdatedAt, CreatedBy, UpdatedBy")]
+    public void A_Name_template_renames_only_its_own_member(string settings, string members)
+    {
+        var type = CompileEntity(settings);
+
+        Assert.Equal(3, type.Interfaces.Length);
+        Assert.Equal(members, string.Join(", ", PublicProperties(type)));
+    }
+
+    [Theory]
+    [InlineData("Order", "public partial class Order<TKey, TValue>;", "Order`2")]
+    [InlineData("class", "public partial class @class;", "class")]
+    [InlineData("Order", "public partial record Order(string Name);", "Order")]
+    public void The_Entity_placeholder_is_the_name_without_type_parameters_or_escaping(string name, string declaration, string metadataName)
+    {
+        var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile($$"""
+            #pragma warning disable CS1591 // The Consumer's own type has no docs here.
+            #pragma warning disable CS1712, CS1573
+            [DreamBig.Entities.Entity(IdName = "{Entity}Id")]
+            {{declaration}}
+            """));
+
+        Assert.Empty(diagnostics);
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Contains(name + "Id", PublicProperties(output.GetTypeByMetadataName(metadataName)!));
+    }
+
+    /// <summary>
+    /// The Entity has an unrelated <c>Id</c> of its own and an Id type with the same name as the renamed member; neither
+    /// may get in the way of the interface. The names of the actors are keywords inside an accessor.
+    /// </summary>
+    [Fact]
+    public void Renamed_members_can_be_stamped_through_their_interfaces_under_the_canonical_names()
+    {
+        const string Source = """
+            using System;
+            using DreamBig.Entities;
+
+            namespace Consumer
+            {
+                /// <summary>A strongly typed Id.</summary>
+                public struct OrderId
+                {
+                    /// <summary>The value.</summary>
+                    public int Value;
+                }
+
+                /// <summary>An Entity with every member renamed.</summary>
+                [Entity(IdType = typeof(OrderId), IdName = "{Entity}Id", CreatedAtName = "{Entity}Created", UpdatedAtName = "Modified", CreatedByName = "value", UpdatedByName = "field")]
+                public partial class Order
+                {
+                    /// <summary>A Consumer member that happens to have the canonical name.</summary>
+                    public string Id { get; set; } = "mine";
+                }
+
+                internal static class Probe
+                {
+                    public static string Run()
+                    {
+                        var entity = new Order();
+                        IHasId<OrderId> identity = entity;
+                        ITimestamped<DateTimeOffset> timestamps = entity;
+                        IActorStamped<string?> actors = entity;
+                        identity.Id = new OrderId { Value = 42 };
+                        timestamps.CreatedAt = new DateTimeOffset(2026, 1, 2, 0, 0, 0, TimeSpan.Zero);
+                        timestamps.UpdatedAt = new DateTimeOffset(2026, 6, 7, 0, 0, 0, TimeSpan.Zero);
+                        actors.CreatedBy = "alice";
+                        actors.UpdatedBy = "bob";
+
+                        return $"{entity.OrderId.Value}|{entity.OrderCreated:yyyy-MM-dd}|{entity.Modified:yyyy-MM-dd}|{entity.value}|{entity.field}|{entity.Id}"
+                            + $"\n{identity.Id.Value}|{timestamps.CreatedAt:yyyy-MM-dd}|{timestamps.UpdatedAt:yyyy-MM-dd}|{actors.CreatedBy}|{actors.UpdatedBy}";
+                    }
+                }
+            }
+            """;
+
+        foreach (var version in new[] { LanguageVersion.CSharp8, LanguageVersion.Latest })
+        {
+            var options = GeneratorHarness.ConsumerParseOptions.WithLanguageVersion(version);
+            var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(options, Source));
+
+            Assert.Empty(diagnostics);
+            Assert.Empty(GeneratorHarness.Problems(output));
+            Assert.Equal("42|2026-01-02|2026-06-07|alice|bob|mine\n42|2026-01-02|2026-06-07|alice|bob", GeneratorHarness.Invoke(output, "Consumer.Probe", "Run"));
+        }
+    }
+
+    /// <summary>
     /// Each setting comes from <c>[Entity]</c> if set there, else from the Entity defaults, else it is the built-in
     /// default, also when the value set on <c>[Entity]</c> is the built-in one.
     /// </summary>
@@ -284,6 +383,30 @@ public sealed class EntitiesGeneratorTests
         var type = CompileEntity(settings, $"[assembly: DreamBig.Entities.EntityDefaults({defaults})]");
 
         Assert.Equal(members, string.Join(", ", type.GetMembers().OfType<IPropertySymbol>().Select(property => $"{property.Name}: {ShortName(property.Type)}")));
+    }
+
+    /// <summary>A Name template on the Entity defaults is expanded for each Entity; each template is overridden on its own.</summary>
+    [Fact]
+    public void Name_templates_on_the_Entity_defaults_are_expanded_for_each_Entity()
+    {
+        const string Source = """
+            [assembly: DreamBig.Entities.EntityDefaults(IdName = "{Entity}Id", CreatedAtName = "Created", UpdatedAtName = "Updated", CreatedByName = "{Entity}Author", UpdatedByName = "Editor")]
+
+            /// <summary>An Entity that sets nothing itself.</summary>
+            [DreamBig.Entities.Entity]
+            public partial class Order;
+
+            /// <summary>An Entity that overrides two names, one of them with the built-in default.</summary>
+            [DreamBig.Entities.Entity(IdName = "Id", CreatedByName = "{Entity}Creator")]
+            public partial class Invoice;
+            """;
+
+        var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(Source));
+
+        Assert.Empty(diagnostics);
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Equal(["OrderId", "Created", "Updated", "OrderAuthor", "Editor"], PublicProperties(output.GetTypeByMetadataName("Order")!));
+        Assert.Equal(["Id", "Created", "Updated", "InvoiceCreator", "Editor"], PublicProperties(output.GetTypeByMetadataName("Invoice")!));
     }
 
     [Fact]
@@ -505,6 +628,99 @@ public sealed class EntitiesGeneratorTests
         Assert.Equal("Third.ENT.g.cs", Path.GetFileName(Assert.Single(driver.GetRunResult().GeneratedTrees).FilePath));
     }
 
+    [Theory]
+    [InlineData("\"\"", "")]
+    [InlineData("\" \"", " ")]
+    [InlineData("null!", "null")]
+    [InlineData("\"{entity}Id\"", "{entity}Id")]
+    [InlineData("\"{Name}Id\"", "{Name}Id")]
+    [InlineData("\"{}Id\"", "{}Id")]
+    [InlineData("\"{Entity\"", "{Entity")]
+    [InlineData("\"Entity}\"", "Entity}")]
+    [InlineData("\"{{Entity}}Id\"", "{{Entity}}Id")]
+    [InlineData("\"1{Entity}\"", "1{Entity}")]
+    [InlineData("\"{Entity} Id\"", "{Entity} Id")]
+    [InlineData("\"{Entity}-Id\"", "{Entity}-Id")]
+    [InlineData("\"@event\"", "@event")]
+    [InlineData("\"Id; }\"", "Id; }")]
+    public void Reports_DBENT006_on_a_Name_template_that_does_not_give_an_identifier(string value, string pattern)
+    {
+        var argument = "IdName = " + value;
+        var source = $$"""
+            namespace Consumer;
+
+            [global::DreamBig.Entities.Entity(UseActor = false, {{argument}})]
+            public partial class Target;
+            """;
+
+        var (_, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+
+        AssertReported(Assert.Single(diagnostics), "DBENT006", source, argument, line: 2, "[global::DreamBig.Entities.Entity(UseActor = false, ".Length);
+        Assert.Equal($"The Entity 'Consumer.Target' has IdName '{pattern}', which does not give a valid C# identifier; use only letters, digits and underscores, with no digit first, and '{{Entity}}' for the Entity's name", Assert.Single(diagnostics).GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Empty(driver.GetRunResult().GeneratedTrees);
+    }
+
+    /// <summary>As for <c>TimestampType</c>: the error is on the Entity defaults, once, and only Entities that use the wrong template are left out.</summary>
+    [Fact]
+    public void Reports_DBENT006_once_on_Entity_defaults_with_an_invalid_Name_template()
+    {
+        const string Source = """
+            [assembly: DreamBig.Entities.EntityDefaults(UseId = false, CreatedByName = "{User}")]
+
+            /// <summary>An Entity that uses the wrong default.</summary>
+            [DreamBig.Entities.Entity]
+            public partial class First;
+
+            /// <summary>An Entity that overrides another template only.</summary>
+            [DreamBig.Entities.Entity(UpdatedByName = "Editor")]
+            public partial class Second;
+
+            /// <summary>An Entity that overrides it.</summary>
+            [DreamBig.Entities.Entity(CreatedByName = "Author")]
+            public partial class Third;
+            """;
+
+        var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(Source));
+
+        AssertReported(Assert.Single(diagnostics), "DBENT006", Source, "CreatedByName = \"{User}\"", line: 0, "[assembly: DreamBig.Entities.EntityDefaults(UseId = false, ".Length);
+        Assert.Equal("The Entity defaults have CreatedByName '{User}', which does not give a valid C# identifier; use only letters, digits and underscores, with no digit first, and '{Entity}' for the Entity's name", Assert.Single(diagnostics).GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Equal("Third.ENT.g.cs", Path.GetFileName(Assert.Single(driver.GetRunResult().GeneratedTrees).FilePath));
+    }
+
+    [Fact]
+    public void Entity_defaults_report_every_invalid_setting_at_once()
+    {
+        const string Source = """
+            [assembly: DreamBig.Entities.EntityDefaults(TimestampType = typeof(int), IdName = "", UpdatedAtName = "a b")]
+
+            /// <summary>An Entity that overrides two of the three.</summary>
+            [DreamBig.Entities.Entity(TimestampType = typeof(System.DateTime), IdName = "Id")]
+            public partial class Target;
+            """;
+
+        var (_, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(Source));
+
+        Assert.Equal(["DBENT005 TimestampType = typeof(int)", "DBENT006 IdName = \"\"", "DBENT006 UpdatedAtName = \"a b\""], Reported(diagnostics, Source));
+        Assert.Empty(driver.GetRunResult().GeneratedTrees);
+    }
+
+    /// <summary>A template that does not compile counts as not set, so only the compiler reports it.</summary>
+    [Theory]
+    [InlineData("IdName = Missing", "CS0103")]
+    [InlineData("IdName = 5", "CS0029")]
+    public void A_Name_template_that_does_not_compile_is_reported_only_by_the_compiler(string setting, string id)
+    {
+        var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile($$"""
+            /// <summary>An Entity with a mistyped setting.</summary>
+            [DreamBig.Entities.Entity({{setting}})]
+            public partial class Target;
+            """));
+
+        Assert.Empty(diagnostics);
+        Assert.Equal(id, Assert.Single(GeneratorHarness.Problems(output)).Id);
+    }
+
     /// <summary>The attribute's usage prevents a second one; until it is removed the first one counts, so nothing else is reported.</summary>
     [Theory]
     [InlineData("[assembly: DreamBig.Entities.EntityDefaults(UseId = false)]\n[assembly: DreamBig.Entities.EntityDefaults(UseActor = false)]", "")]
@@ -593,6 +809,8 @@ public sealed class EntitiesGeneratorTests
     [InlineData("[global::DreamBig.Entities.Entity] file partial struct Target { }", "DBENT002 Target")]
     [InlineData("[global::DreamBig.Entities.Entity(TimestampType = typeof(int))] public partial struct Target { }", "DBENT002 Target")]
     [InlineData("[global::DreamBig.Entities.Entity(UseTimestamps = false, TimestampType = typeof(int))] file class Target { }", "DBENT001 Target", "DBENT004 Target", "DBENT005 TimestampType = typeof(int)")]
+    [InlineData("[global::DreamBig.Entities.Entity(UseId = false, IdName = \"\", UpdatedByName = \"{x}\", TimestampType = typeof(int))] public class Target { }", "DBENT001 Target", "DBENT005 TimestampType = typeof(int)", "DBENT006 IdName = \"\"", "DBENT006 UpdatedByName = \"{x}\"")]
+    [InlineData("[global::DreamBig.Entities.Entity(IdName = \"\")] public partial struct Target { }", "DBENT002 Target")]
     [InlineData("file partial class Outer { [global::DreamBig.Entities.Entity] public partial struct Target { } }", "DBENT002 Target")]
     [InlineData("public partial class Outer { [global::DreamBig.Entities.Entity] file partial class Target { } }", "DBENT004 Target")]
     [InlineData("[global::DreamBig.Entities.Entity] partial class Target { } file partial class Target { }", "DBENT004 Target")]
@@ -644,6 +862,8 @@ public sealed class EntitiesGeneratorTests
     [InlineData("[global::DreamBig.Entities.Entity] public class Target { }")]
     [InlineData("[global::DreamBig.Entities.Entity(UseActor = false, IdType = typeof(System.Collections.Generic.List<string?>), TimestampType = typeof(System.DateTime))] public partial class Target { }")]
     [InlineData("[global::DreamBig.Entities.Entity(TimestampType = typeof(int))] public partial class Target { }")]
+    [InlineData("[global::DreamBig.Entities.Entity(IdName = \"{Entity}Id\", UpdatedByName = \"Editor\")] public partial class Target { }")]
+    [InlineData("[global::DreamBig.Entities.Entity(IdName = \"{Entity\")] public partial class Target { }")]
     public void An_unrelated_edit_leaves_the_Entity_model_cached(string declaration)
     {
         var source = "namespace Consumer;\n\n" + declaration;
@@ -670,6 +890,8 @@ public sealed class EntitiesGeneratorTests
     [InlineData("[assembly: DreamBig.Entities.EntityDefaults(UseActor = false, IdType = typeof(System.Collections.Generic.List<string?>))]", 1)]
     [InlineData("[assembly: DreamBig.Entities.EntityDefaults(TimestampType = typeof(int))]", 0)]
     [InlineData("[assembly: DreamBig.Entities.EntityDefaults(TimestampType = typeof(int))]", 1)]
+    [InlineData("[assembly: DreamBig.Entities.EntityDefaults(IdName = \"{Entity}Id\", UpdatedByName = \"Editor\")]", 0)]
+    [InlineData("[assembly: DreamBig.Entities.EntityDefaults(IdName = \"{Entity\")]", 0)]
     [InlineData("internal sealed class NoDefaults;", 0)]
     public void An_unrelated_edit_leaves_the_Entity_defaults_cached(string defaults, int editedFile)
     {
@@ -766,6 +988,10 @@ public sealed class EntitiesGeneratorTests
     /// <summary>A type as a Consumer would write it with the usual usings, nullable annotations included.</summary>
     private static string ShortName(ITypeSymbol type) =>
         type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat.AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier));
+
+    /// <summary>The names of the type's public properties, which leaves out explicit interface implementations.</summary>
+    private static IEnumerable<string> PublicProperties(INamedTypeSymbol type) =>
+        type.GetMembers().OfType<IPropertySymbol>().Where(property => property.DeclaredAccessibility == Accessibility.Public).Select(property => property.Name);
 
     /// <summary>The Entity's properties declared by the generator's interfaces, as found on the compiled type.</summary>
     private static IEnumerable<string> EntityInterfaces(Compilation compilation, string metadataName)

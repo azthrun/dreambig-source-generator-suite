@@ -10,3 +10,4 @@ DBENT002 | Usage | Error | Diagnostics
 DBENT003 | Usage | Error | Diagnostics
 DBENT004 | Usage | Error | Diagnostics
 DBENT005 | Usage | Error | Diagnostics
+DBENT006 | Usage | Error | Diagnostics

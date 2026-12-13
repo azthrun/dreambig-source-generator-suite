@@ -12,6 +12,7 @@ namespace DreamBig.Entities.Generator;
 /// <param name="Namespace">Containing namespace as declared (keywords keep their <c>@</c>), or <see langword="null"/> for the global namespace.</param>
 /// <param name="ContainingTypes">Declarations of the containing types, outermost first, e.g. <c>class Outer&lt;TKey&gt;</c>.</param>
 /// <param name="Declaration">Declaration of the Entity itself, e.g. <c>class Order&lt;T&gt;</c> or <c>record Order</c>.</param>
+/// <param name="Name">The Entity's own name, without type parameters or keyword escaping, for the Name templates.</param>
 /// <param name="Settings">The settings written on <c>[Entity]</c> itself, without the Entity defaults.</param>
 /// <param name="HintName">Generated file name: the namespace-qualified metadata name, then <c>.ENT.g.cs</c>.</param>
 /// <param name="Problems">Why the generator cannot extend the Entity; when any, it reports them and generates nothing.</param>
@@ -19,6 +20,7 @@ internal sealed record EntityTarget(
     string? Namespace,
     EquatableArray<TypeDeclaration> ContainingTypes,
     TypeDeclaration Declaration,
+    string Name,
     DeclaredSettings Settings,
     string HintName,
     EquatableArray<EntityProblem> Problems)
@@ -61,10 +63,10 @@ internal sealed record EntityTarget(
         {
             AddPartialProblems(problems, syntax, containing, entityName, cancellationToken);
             AddFileLocalProblems(problems, symbol, syntax, containing, entityName, cancellationToken);
-            if (DeclaredSettings.FindUnsupportedTimestampType(context.Attributes[0], cancellationToken) is var (location, typeName))
-            {
-                problems.Add(new(Diagnostics.UnsupportedTimestampType, location, entityName, typeName));
-            }
+            problems.AddRange(DeclaredSettings.FindInvalid(context.Attributes[0], cancellationToken).Select(invalid =>
+                invalid.Setting == DeclaredSettings.TimestampTypeSetting
+                    ? new EntityProblem(Diagnostics.UnsupportedTimestampType, invalid.Location, entityName, invalid.Value)
+                    : new EntityProblem(Diagnostics.InvalidNameTemplate, invalid.Location, entityName, invalid.Setting, invalid.Value)));
         }
 
         // The generated code needs C# 8 (nullable reference types); the Entity's own file has the project's version.
@@ -80,6 +82,7 @@ internal sealed record EntityTarget(
             global ? null : symbol.ContainingNamespace.ToDisplayString(),
             new([.. containing.Select(DeclarationOf)]),
             DeclarationOf(symbol),
+            symbol.Name,
             DeclaredSettings.From(context.Attributes[0]),
             $"{namespacePrefix}{metadataName}.ENT.g.cs",
             new(problems.ToImmutable()));

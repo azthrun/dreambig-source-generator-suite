@@ -14,25 +14,35 @@ namespace DreamBig.Entities.Generator;
 /// <param name="IdType">The type of <c>Id</c>, as the generated code writes it.</param>
 /// <param name="TimestampType">The type of <c>CreatedAt</c>, as the generated code writes it.</param>
 /// <param name="ActorType">The type of <c>CreatedBy</c> and <c>UpdatedBy</c>, as the generated code writes it, already nullable.</param>
+/// <param name="NameTemplates">The Name templates that are set, at most one per setting.</param>
 internal sealed record DeclaredSettings(
     bool? UseId,
     bool? UseTimestamps,
     bool? UseActor,
     string? IdType,
     string? TimestampType,
-    string? ActorType)
+    string? ActorType,
+    EquatableArray<NameTemplate> NameTemplates)
 {
     /// <summary>Nothing set, as when the assembly has no Entity defaults.</summary>
-    public static DeclaredSettings None { get; } = new(null, null, null, null, null, null);
+    public static DeclaredSettings None { get; } = new(null, null, null, null, null, null, default);
 
     // The names of the attributes' arguments, which the generator cannot take from the attributes: it does not
     // reference the attributes library.
+    public const string TimestampTypeSetting = "TimestampType";
+    public const string IdNameSetting = "IdName";
+    public const string CreatedAtNameSetting = "CreatedAtName";
+    public const string UpdatedAtNameSetting = "UpdatedAtName";
+    public const string CreatedByNameSetting = "CreatedByName";
+    public const string UpdatedByNameSetting = "UpdatedByName";
     private const string UseIdSetting = "UseId";
     private const string UseTimestampsSetting = "UseTimestamps";
     private const string UseActorSetting = "UseActor";
     private const string IdTypeSetting = "IdType";
-    private const string TimestampTypeSetting = "TimestampType";
     private const string ActorTypeSetting = "ActorType";
+
+    /// <summary>The settings that hold a Name template, in the order their members are emitted.</summary>
+    private static readonly string[] NameSettings = [IdNameSetting, CreatedAtNameSetting, UpdatedAtNameSetting, CreatedByNameSetting, UpdatedByNameSetting];
 
     /// <summary>
     /// A type as generated code can refer to it from anywhere, with the nullable annotations inside it, e.g.
@@ -52,22 +62,43 @@ internal sealed record DeclaredSettings(
             ? idType.IsReferenceType ? Nullable(idType) : Display(idType)
             : null,
         Argument(attribute, TimestampTypeSetting) is ITypeSymbol timestampType ? Display(timestampType) : null,
-        Argument(attribute, ActorTypeSetting) is ITypeSymbol actorType ? Nullable(actorType) : null);
+        Argument(attribute, ActorTypeSetting) is ITypeSymbol actorType ? Nullable(actorType) : null,
+        new([.. NameSettings
+            .Select(setting => (Setting: setting, Pattern: Argument(attribute, setting) as string))
+            .Where(template => template.Pattern is not null)
+            .Select(template => new NameTemplate(template.Setting, template.Pattern!))]));
+
+    /// <summary>The Name template of one setting, or <see langword="null"/> when it is not set.</summary>
+    public string? NamePattern(string setting) => NameTemplates.FirstOrDefault(template => template.Setting == setting)?.Pattern;
+
+    /// <summary>Whether the attribute sets the given type or Name template itself, rather than leaving it to a default.</summary>
+    public bool Sets(string setting) => setting == TimestampTypeSetting ? TimestampType is not null : NamePattern(setting) is not null;
 
     /// <summary>
-    /// The <c>TimestampType</c> argument and the type it names, when that is not one timestamps can have, else
-    /// <see langword="null"/>. The flags do not matter: the setting is wrong even when Timestamps is off.
+    /// The arguments with a value the setting cannot have: a <c>TimestampType</c> that is not a supported type, and Name
+    /// templates that do not give an identifier. The flags do not matter: a setting is wrong even when its Member group
+    /// is off.
     /// </summary>
-    public static (Location Location, string TypeName)? FindUnsupportedTimestampType(AttributeData attribute, CancellationToken cancellationToken)
+    public static IEnumerable<InvalidSetting> FindInvalid(AttributeData attribute, CancellationToken cancellationToken)
     {
-        if (Find(attribute, TimestampTypeSetting) is not { } timestampType || IsTimestamp(timestampType.Value as ITypeSymbol))
+        if (Find(attribute, TimestampTypeSetting) is { } timestampType && !IsTimestamp(timestampType.Value as ITypeSymbol))
         {
-            return null;
+            yield return new(TimestampTypeSetting, (timestampType.Value as ITypeSymbol)?.ToDisplayString() ?? "null", LocationOf(attribute, TimestampTypeSetting, cancellationToken));
         }
 
+        foreach (var setting in NameSettings)
+        {
+            if (Find(attribute, setting) is { } template && !(template.Value is string pattern && NameTemplate.IsValid(pattern)))
+            {
+                yield return new(setting, template.Value as string ?? "null", LocationOf(attribute, setting, cancellationToken));
+            }
+        }
+    }
+
+    private static Location LocationOf(AttributeData attribute, string setting, CancellationToken cancellationToken)
+    {
         var syntax = (AttributeSyntax)attribute.ApplicationSyntaxReference!.GetSyntax(cancellationToken);
-        var argument = syntax.ArgumentList!.Arguments.First(argument => argument.NameEquals?.Name.Identifier.ValueText == TimestampTypeSetting);
-        return (argument.GetLocation(), (timestampType.Value as ITypeSymbol)?.ToDisplayString() ?? "null");
+        return syntax.ArgumentList!.Arguments.First(argument => argument.NameEquals?.Name.Identifier.ValueText == setting).GetLocation();
     }
 
     private static bool IsTimestamp(ITypeSymbol? type) =>
@@ -127,3 +158,9 @@ internal sealed record DeclaredSettings(
         _ => false,
     };
 }
+
+/// <summary>An attribute argument with a value its setting cannot have. Not for a pipeline model, since it holds a <see cref="Microsoft.CodeAnalysis.Location"/>.</summary>
+/// <param name="Setting">The argument's name.</param>
+/// <param name="Value">Its value, as a message shows it.</param>
+/// <param name="Location">The whole argument.</param>
+internal sealed record InvalidSetting(string Setting, string Value, Location Location);

@@ -51,9 +51,9 @@ public sealed class EntitiesGenerator : IIncrementalGenerator
 
         context.RegisterSourceOutput(defaults, static (production, entityDefaults) =>
         {
-            if (entityDefaults.TimestampTypeProblem is { } problem)
+            foreach (var invalid in entityDefaults.Problems)
             {
-                production.ReportDiagnostic(problem.ToDiagnostic());
+                production.ReportDiagnostic(invalid.Problem.ToDiagnostic());
             }
         });
         context.RegisterSourceOutput(entities.Combine(defaults), static (production, pair) => Emit(production, pair.Left, pair.Right));
@@ -71,14 +71,14 @@ public sealed class EntitiesGenerator : IIncrementalGenerator
             return;
         }
 
-        // The Entity relies on the Entity defaults for its TimestampType, and theirs is unsupported, which is already
-        // reported there. As with an unsupported type on [Entity], nothing is generated even if UseTimestamps is false.
-        if (defaults.TimestampTypeProblem is not null && entity.Settings.TimestampType is null)
+        // The Entity relies on the Entity defaults for a setting that is invalid there, which is already reported there.
+        // As with an invalid setting on [Entity], nothing is generated even if the setting's Member group is off.
+        if (defaults.Problems.Any(invalid => !entity.Settings.Sets(invalid.Setting)))
         {
             return;
         }
 
-        var settings = EntitySettings.Resolve(entity.Settings, defaults.Settings);
+        var settings = EntitySettings.Resolve(entity.Name, entity.Settings, defaults.Settings);
         context.AddSource(entity.HintName, SourceText.From(EntitySource.Render(entity, settings), Encoding.UTF8));
     }
 }

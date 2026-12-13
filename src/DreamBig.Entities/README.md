@@ -84,6 +84,11 @@ Every setting is an optional argument of `[Entity]`, where it applies to that En
 | `IdType` | `typeof(Guid)` | The type of `Id`: any type a public property of the Entity can have. |
 | `TimestampType` | `typeof(DateTimeOffset)` | The type of `CreatedAt`, and of `UpdatedAt` as its nullable form: `DateTimeOffset` or `DateTime`. |
 | `ActorType` | `typeof(string)` | The type of `CreatedBy` and `UpdatedBy`, always nullable: any type a public property of the Entity can have. |
+| `IdName` | `"Id"` | The [Name template](#name-templates) of `Id`. |
+| `CreatedAtName` | `"CreatedAt"` | The Name template of `CreatedAt`. |
+| `UpdatedAtName` | `"UpdatedAt"` | The Name template of `UpdatedAt`. |
+| `CreatedByName` | `"CreatedBy"` | The Name template of `CreatedBy`. |
+| `UpdatedByName` | `"UpdatedBy"` | The Name template of `UpdatedBy`. |
 
 ```csharp
 [Entity(IdType = typeof(long), TimestampType = typeof(DateTime), ActorType = typeof(Guid))]
@@ -106,6 +111,27 @@ The interfaces follow the types you choose:
 | `OrderTag` | `DateTimeOffset CreatedAt`, `DateTimeOffset? UpdatedAt` | `ITimestamped<DateTimeOffset>` |
 
 An `Id` of a reference type is nullable, because a new Entity has no `Id` yet: `IdType = typeof(string)` gives `string? Id` and `IHasId<string?>`.
+
+## Name templates
+
+Rename a generated member with its Name template, for example to match an existing schema. `{Entity}` stands for the Entity's name, without type parameters (`Order<T>` gives `Order`), and is the only placeholder:
+
+```csharp
+[Entity(IdName = "{Entity}Id", CreatedByName = "Author")]
+public partial class Article;
+```
+
+`Article` gets `ArticleId` instead of `Id` and `Author` instead of `CreatedBy`. The interfaces keep their own names and forward to the renamed members (XML docs and `[GeneratedCode]` left out here):
+
+```csharp
+public global::System.Guid ArticleId { get; set; }
+
+global::System.Guid global::DreamBig.Entities.IHasId<global::System.Guid>.Id { get => this.ArticleId; set => this.ArticleId = value; }
+```
+
+So code written against the interfaces works whatever the members are called: `((IHasId<Guid>)article).Id = id` sets `article.ArticleId`.
+
+A template that does not give a valid C# identifier, such as `"{Name}Id"` or `"{Entity}-Id"`, is an error ([DBENT006](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT006.md)). To use a C# keyword as a name, write it without `@`.
 
 ## Entity defaults
 
@@ -138,6 +164,8 @@ public partial class Payment;
 [Entity(IdType = typeof(Guid))]
 public partial class Session;
 ```
+
+A [Name template](#name-templates) set there is filled in for each Entity: `[assembly: EntityDefaults(IdName = "{Entity}Id")]` gives `CustomerId` on `Customer` and `PaymentId` on `Payment`.
 
 An assembly can have one `[assembly: EntityDefaults]`; the compiler reports a second one (CS0579). It does not reach Entities in other projects, so each project sets its own.
 
@@ -178,3 +206,4 @@ An Entity with other types implements the interfaces with those types, so match 
 | [DBENT003](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT003.md) | Error | The project's C# version is below 8. |
 | [DBENT004](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT004.md) | Error | The Entity, or a type containing it, has the `file` modifier. |
 | [DBENT005](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT005.md) | Error | `TimestampType`, on an Entity or on the Entity defaults, is not `DateTimeOffset` or `DateTime`. |
+| [DBENT006](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT006.md) | Error | A Name template, on an Entity or on the Entity defaults, does not give a valid C# identifier. |
