@@ -2,7 +2,8 @@ namespace DreamBig.Entities.Generator;
 
 /// <summary>
 /// The effective settings of one Entity: the type of each Member group's members as the generated code writes it, or
-/// <see langword="null"/> when the Entity does not get the group, the name of each member, and how all of them are declared.
+/// <see langword="null"/> when the Entity does not have the group, the name of each member, and how all of them are
+/// declared. They include the groups it inherits from a base Entity.
 /// </summary>
 /// <param name="IdType">The type of <c>Id</c>.</param>
 /// <param name="TimestampType">The type of <c>CreatedAt</c>; <c>UpdatedAt</c> is the nullable form of it.</param>
@@ -40,38 +41,42 @@ internal sealed record EntitySettings(
     bool Virtual,
     SetterAccess SetterAccess)
 {
-    /// <summary>Takes each setting from the Entity, else from the Entity defaults, else the built-in default.</summary>
-    /// <param name="target">The Entity, with the settings on its <c>[Entity]</c>.</param>
+    /// <summary>
+    /// Takes each setting from the Entity, else from the Entity defaults, else the built-in default. A Member group the
+    /// base Entity has stays as it is there, whatever the Entity sets.
+    /// </summary>
+    /// <param name="name">The Entity's name, for the Name templates.</param>
+    /// <param name="isSealed">Whether the Entity is sealed.</param>
+    /// <param name="entity">The settings on its <c>[Entity]</c>.</param>
     /// <param name="defaults">The settings on <c>[assembly: EntityDefaults]</c>.</param>
-    public static EntitySettings Resolve(EntityTarget target, DeclaredSettings defaults)
+    /// <param name="inherited">The effective settings of the nearest base Entity, or <see langword="null"/> when there is none.</param>
+    public static EntitySettings Resolve(string name, bool isSealed, DeclaredSettings entity, DeclaredSettings defaults, EntitySettings? inherited)
     {
-        var entity = target.Settings;
-
         // Soft delete shares the types of Timestamps and Actor, but needs only Actor to be on, and only for DeletedBy.
-        var timestampType = entity.TimestampType ?? defaults.TimestampType ?? "global::System.DateTimeOffset";
-        var actorType = (entity.UseActor ?? defaults.UseActor ?? true) ? entity.ActorType ?? defaults.ActorType ?? "string?" : null;
-        var useSoftDelete = entity.UseSoftDelete ?? defaults.UseSoftDelete ?? false;
+        var timestampType = inherited?.TimestampType ?? inherited?.DeletionTimestampType ?? entity.TimestampType ?? defaults.TimestampType ?? "global::System.DateTimeOffset";
+        var actorType = inherited?.ActorType ?? ((entity.UseActor ?? defaults.UseActor ?? true) ? entity.ActorType ?? defaults.ActorType ?? "string?" : null);
+        var useSoftDelete = inherited?.DeletionTimestampType is not null || (entity.UseSoftDelete ?? defaults.UseSoftDelete ?? false);
         var setterAccess = entity.SetterAccess ?? defaults.SetterAccess ?? SetterAccess.Public;
         return new(
-            (entity.UseId ?? defaults.UseId ?? true) ? entity.IdType ?? defaults.IdType ?? "global::System.Guid" : null,
-            (entity.UseTimestamps ?? defaults.UseTimestamps ?? true) ? timestampType : null,
+            inherited?.IdType ?? ((entity.UseId ?? defaults.UseId ?? true) ? entity.IdType ?? defaults.IdType ?? "global::System.Guid" : null),
+            inherited?.TimestampType is not null || (entity.UseTimestamps ?? defaults.UseTimestamps ?? true) ? timestampType : null,
             actorType,
             useSoftDelete ? timestampType : null,
             useSoftDelete ? actorType : null,
-            (entity.UseConcurrencyToken ?? defaults.UseConcurrencyToken ?? false) ? entity.ConcurrencyTokenType ?? defaults.ConcurrencyTokenType ?? "byte[]?" : null,
-            Name(DeclaredSettings.IdNameSetting, "Id"),
-            Name(DeclaredSettings.CreatedAtNameSetting, "CreatedAt"),
-            Name(DeclaredSettings.UpdatedAtNameSetting, "UpdatedAt"),
-            Name(DeclaredSettings.CreatedByNameSetting, "CreatedBy"),
-            Name(DeclaredSettings.UpdatedByNameSetting, "UpdatedBy"),
-            Name(DeclaredSettings.IsDeletedNameSetting, "IsDeleted"),
-            Name(DeclaredSettings.DeletedAtNameSetting, "DeletedAt"),
-            Name(DeclaredSettings.DeletedByNameSetting, "DeletedBy"),
-            Name(DeclaredSettings.ConcurrencyTokenNameSetting, "RowVersion"),
-            !target.IsSealed && (entity.Virtual ?? defaults.Virtual ?? false),
-            target.IsSealed && setterAccess == SetterAccess.Protected ? SetterAccess.Private : setterAccess);
+            inherited?.ConcurrencyTokenType ?? ((entity.UseConcurrencyToken ?? defaults.UseConcurrencyToken ?? false) ? entity.ConcurrencyTokenType ?? defaults.ConcurrencyTokenType ?? "byte[]?" : null),
+            Name(DeclaredSettings.IdNameSetting, "Id", inherited?.IdType is null ? null : inherited.IdName),
+            Name(DeclaredSettings.CreatedAtNameSetting, "CreatedAt", inherited?.TimestampType is null ? null : inherited.CreatedAtName),
+            Name(DeclaredSettings.UpdatedAtNameSetting, "UpdatedAt", inherited?.TimestampType is null ? null : inherited.UpdatedAtName),
+            Name(DeclaredSettings.CreatedByNameSetting, "CreatedBy", inherited?.ActorType is null ? null : inherited.CreatedByName),
+            Name(DeclaredSettings.UpdatedByNameSetting, "UpdatedBy", inherited?.ActorType is null ? null : inherited.UpdatedByName),
+            Name(DeclaredSettings.IsDeletedNameSetting, "IsDeleted", inherited?.DeletionTimestampType is null ? null : inherited.IsDeletedName),
+            Name(DeclaredSettings.DeletedAtNameSetting, "DeletedAt", inherited?.DeletionTimestampType is null ? null : inherited.DeletedAtName),
+            Name(DeclaredSettings.DeletedByNameSetting, "DeletedBy", inherited?.DeletionActorType is null ? null : inherited.DeletedByName),
+            Name(DeclaredSettings.ConcurrencyTokenNameSetting, "RowVersion", inherited?.ConcurrencyTokenType is null ? null : inherited.ConcurrencyTokenName),
+            !isSealed && (entity.Virtual ?? defaults.Virtual ?? false),
+            isSealed && setterAccess == SetterAccess.Protected ? SetterAccess.Private : setterAccess);
 
-        string Name(string setting, string builtIn) =>
-            NameTemplate.Expand(entity.NamePattern(setting) ?? defaults.NamePattern(setting) ?? builtIn, target.Name);
+        string Name(string setting, string builtIn, string? inheritedName) =>
+            inheritedName ?? NameTemplate.Expand(entity.NamePattern(setting) ?? defaults.NamePattern(setting) ?? builtIn, name);
     }
 }

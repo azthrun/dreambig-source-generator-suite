@@ -253,9 +253,9 @@ receipt.CreatedBy = "alice";                              // error CS0272: the s
 
 ## Members you already have
 
-When the Entity already has a member with the name of a generated one, its own or inherited from a base class that is not an Entity, yours is kept:
+When the Entity already has a member with the name of a generated one, its own or inherited from a base class, yours is kept:
 
-- **Same type:** the member is not generated, and the interface reads and sets yours. A warning lists every such member ([DBENT008](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT008.md)).
+- **Same type:** the member is not generated, and the interface reads and sets yours. A warning lists every such member ([DBENT008](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT008.md)), except those inherited from a base class that is [itself an Entity](#entity-hierarchies).
 - **Another type, or a member that cannot be set** (such as `{ get; init; }`): an error on your member ([DBENT009](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT009.md)), and the Entity does not implement that Member group's interface.
 
 ```csharp
@@ -305,6 +305,29 @@ A [Name template](#name-templates) set there is filled in for each Entity: `[ass
 
 An assembly can have one `[assembly: EntityDefaults]`; the compiler reports a second one (CS0579). It does not reach Entities in other projects, so each project sets its own.
 
+## Entity hierarchies
+
+An Entity can derive from another Entity, directly or through other classes, for example to map a hierarchy to one table or to a table per type. It gets only the Member groups its base Entity lacks, and inherits the rest:
+
+```csharp
+[Entity]
+public partial class Animal;
+
+// IsDeleted, DeletedAt and DeletedBy are generated; Id, CreatedAt, UpdatedAt, CreatedBy and UpdatedBy are inherited.
+[Entity(UseSoftDelete = true)]
+public partial class Dog : Animal;
+```
+
+The base Entity decides the types and names of its Member groups for the whole hierarchy. On the derived Entity:
+
+- **Another type or name** for an inherited Member group, such as `IdType = typeof(long)` on `Dog`, is an error ([DBENT010](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT010.md)). This includes `IdName = "{Entity}Id"`, which asks for `DogId` on `Dog`; set it on `Animal`, and both have `AnimalId`.
+- **Switching off** an inherited Member group, such as `UseActor = false` on `Dog`, has no effect and gives a warning ([DBENT011](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT011.md)).
+- **`Virtual` and `SetterAccess`** apply only to the members generated for the derived Entity itself.
+- **A Member group that the base Entity switches off** is generated on the derived Entity, unless the derived Entity switches it off too.
+- **Shared types** come from the base Entity: if `Animal` has `TimestampType = typeof(DateTime)`, `Dog` gets `DateTime? DeletedAt`.
+
+The base Entity can be in another project or package. It then has the [Entity defaults](#entity-defaults) of its own assembly, and those of your project apply only to the Member groups it lacks.
+
 ## Setting the values
 
 Set the values in one place, through the interfaces, whatever ORM you use. For example, before saving:
@@ -346,3 +369,5 @@ An Entity with other types implements the interfaces with those types, so match 
 | [DBENT007](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT007.md) | Error | `SetterAccess`, on an Entity or on the Entity defaults, is `Init`, but the project is below C# 9 or has no `IsExternalInit`. |
 | [DBENT008](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT008.md) | Warning | The Entity already has a member with the name and type of a generated one, which is then not generated. The type does not matter when the Entity implements the interface's member explicitly itself. |
 | [DBENT009](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT009.md) | Error | The Entity already has a member with the name of a generated one, but of another type, or one that cannot be read and set. It is no error when the Entity implements the interface's member explicitly itself. |
+| [DBENT010](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT010.md) | Error | An Entity sets a type or a Name template that differs from what its base Entity already has for that Member group. |
+| [DBENT011](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT011.md) | Warning | An Entity switches off a Member group that its base Entity has, which has no effect. |

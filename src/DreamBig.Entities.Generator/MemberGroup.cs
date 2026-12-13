@@ -7,6 +7,14 @@ namespace DreamBig.Entities.Generator;
 /// <param name="Members">The group's members, in the order they are emitted.</param>
 internal sealed record MemberGroup(string Interface, string TypeParameter, string TypeArgument, EquatableArray<MemberSpec> Members)
 {
+    // The interface of each group, which also identifies the group.
+    public const string Identity = "global::DreamBig.Entities.IHasId";
+    public const string Timestamps = "global::DreamBig.Entities.ITimestamped";
+    public const string Actor = "global::DreamBig.Entities.IActorStamped";
+    public const string SoftDelete = "global::DreamBig.Entities.ISoftDeletable";
+    public const string DeletionActor = "global::DreamBig.Entities.IDeletionActorStamped";
+    public const string ConcurrencyToken = "global::DreamBig.Entities.IHasConcurrencyToken";
+
     /// <summary>Whether the Entity implements the interface: not when a member it already has cannot stand in for the group's own.</summary>
     public bool ImplementsInterface { get; init; } = true;
 
@@ -22,7 +30,7 @@ internal sealed record MemberGroup(string Interface, string TypeParameter, strin
         if (settings.IdType is { } id)
         {
             yield return new(
-                "global::DreamBig.Entities.IHasId",
+                Identity,
                 "TId",
                 id,
                 new([
@@ -38,7 +46,7 @@ internal sealed record MemberGroup(string Interface, string TypeParameter, strin
         if (settings.TimestampType is { } timestamp)
         {
             yield return new(
-                "global::DreamBig.Entities.ITimestamped",
+                Timestamps,
                 "TTimestamp",
                 timestamp,
                 new([
@@ -60,7 +68,7 @@ internal sealed record MemberGroup(string Interface, string TypeParameter, strin
         if (settings.ActorType is { } actor)
         {
             yield return new(
-                "global::DreamBig.Entities.IActorStamped",
+                Actor,
                 "TActor",
                 actor,
                 new([
@@ -82,7 +90,7 @@ internal sealed record MemberGroup(string Interface, string TypeParameter, strin
         if (settings.DeletionTimestampType is { } deletionTimestamp)
         {
             yield return new(
-                "global::DreamBig.Entities.ISoftDeletable",
+                SoftDelete,
                 "TTimestamp",
                 deletionTimestamp,
                 new([
@@ -104,7 +112,7 @@ internal sealed record MemberGroup(string Interface, string TypeParameter, strin
         if (settings.DeletionActorType is { } deletionActor)
         {
             yield return new(
-                "global::DreamBig.Entities.IDeletionActorStamped",
+                DeletionActor,
                 "TActor",
                 deletionActor,
                 new([
@@ -120,7 +128,7 @@ internal sealed record MemberGroup(string Interface, string TypeParameter, strin
         if (settings.ConcurrencyTokenType is { } token)
         {
             yield return new(
-                "global::DreamBig.Entities.IHasConcurrencyToken",
+                ConcurrencyToken,
                 "TToken",
                 token,
                 new([

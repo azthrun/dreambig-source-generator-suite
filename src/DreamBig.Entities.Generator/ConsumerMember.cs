@@ -12,9 +12,28 @@ namespace DreamBig.Entities.Generator;
 /// <param name="Type">The type of a property or field, as the generated code writes it; <see langword="null"/> for any other member.</param>
 /// <param name="NullableType">The nullable form of a reference type, or <see langword="null"/>.</param>
 /// <param name="IsObsolete">Whether using the member, or an accessor of it, gives the Consumer's own warning or error that it is obsolete.</param>
-/// <param name="Location">The member's name in the Consumer's code, or <see langword="null"/> when it comes from a referenced assembly.</param>
-internal sealed record ConsumerMember(string Name, ConsumerMemberUse Use, string? Type, string? NullableType, bool IsObsolete, LocationInfo? Location)
+/// <param name="IsFromBaseEntity">Whether the member is inherited through a base class that is itself an Entity, where taking the place of a generated member is no surprise to warn about.</param>
+/// <param name="Location">The member's name in the Consumer's code, or <see langword="null"/> when it is generated or comes from a referenced assembly.</param>
+internal sealed record ConsumerMember(string Name, ConsumerMemberUse Use, string? Type, string? NullableType, bool IsObsolete, bool IsFromBaseEntity, LocationInfo? Location)
 {
+    /// <summary>
+    /// A member generated for a base Entity, as a derived Entity sees it. <see cref="FindAll"/> finds it only when the
+    /// base Entity is in a referenced assembly.
+    /// </summary>
+    public static ConsumerMember Generated(MemberSpec member, SetterAccess setterAccess) => new(
+        member.Name.TrimStart('@'),
+        setterAccess switch
+        {
+            SetterAccess.Public => ConsumerMemberUse.ImplementInterface,
+            SetterAccess.Protected => ConsumerMemberUse.ReadAndWrite,
+            _ => ConsumerMemberUse.None,
+        },
+        member.Type,
+        NullableType: null,
+        IsObsolete: false,
+        IsFromBaseEntity: true,
+        Location: null);
+
     /// <summary>Whether the type is that of the generated member; <c>string</c> and <c>string?</c> are one type to C#.</summary>
     public bool HasTypeOf(MemberSpec member) => Type == member.Type || NullableType == member.Type;
 
@@ -33,21 +52,18 @@ internal sealed record ConsumerMember(string Name, ConsumerMemberUse Use, string
 
     /// <summary>
     /// The members declared on the Entity and those it can access on its base classes, at most one per name: the one
-    /// that the name means inside the Entity. A base class that is itself an Entity ends the search: what a derived
-    /// Entity inherits from it is not a collision.
+    /// that the name means inside the Entity.
     /// </summary>
     public static EquatableArray<ConsumerMember> FindAll(INamedTypeSymbol entity, INamedTypeSymbol entityAttribute, Compilation compilation, CancellationToken cancellationToken)
     {
         var names = new HashSet<string>(StringComparer.Ordinal);
         var members = ImmutableArray.CreateBuilder<ConsumerMember>();
+        var isFromBaseEntity = false;
         for (INamedTypeSymbol? type = entity; type is not null; type = type.BaseType)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var isEntity = SymbolEqualityComparer.Default.Equals(type, entity);
-            if (!isEntity && type.GetAttributes().Any(attribute => SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, entityAttribute)))
-            {
-                break;
-            }
+            isFromBaseEntity |= !isEntity && BaseEntity.FindAttribute(type, entityAttribute) is not null;
 
             foreach (var member in type.GetMembers())
             {
@@ -84,6 +100,7 @@ internal sealed record ConsumerMember(string Name, ConsumerMemberUse Use, string
                 type is null ? null : TypeNames.Display(type),
                 type is { IsReferenceType: true } ? TypeNames.Nullable(type) : null,
                 IsMarkedObsolete(member),
+                isFromBaseEntity,
                 location is null ? null : LocationInfo.From(location));
         }
 

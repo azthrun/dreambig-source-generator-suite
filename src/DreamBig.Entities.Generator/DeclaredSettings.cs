@@ -51,14 +51,14 @@ internal sealed record DeclaredSettings(
     public const string DeletedAtNameSetting = "DeletedAtName";
     public const string DeletedByNameSetting = "DeletedByName";
     public const string ConcurrencyTokenNameSetting = "ConcurrencyTokenName";
-    private const string UseIdSetting = "UseId";
-    private const string UseTimestampsSetting = "UseTimestamps";
-    private const string UseActorSetting = "UseActor";
-    private const string UseSoftDeleteSetting = "UseSoftDelete";
-    private const string UseConcurrencyTokenSetting = "UseConcurrencyToken";
-    private const string IdTypeSetting = "IdType";
-    private const string ActorTypeSetting = "ActorType";
-    private const string ConcurrencyTokenTypeSetting = "ConcurrencyTokenType";
+    public const string UseIdSetting = "UseId";
+    public const string UseTimestampsSetting = "UseTimestamps";
+    public const string UseActorSetting = "UseActor";
+    public const string UseSoftDeleteSetting = "UseSoftDelete";
+    public const string UseConcurrencyTokenSetting = "UseConcurrencyToken";
+    public const string IdTypeSetting = "IdType";
+    public const string ActorTypeSetting = "ActorType";
+    public const string ConcurrencyTokenTypeSetting = "ConcurrencyTokenType";
     private const string VirtualSetting = "Virtual";
 
     private const string IsExternalInitType = "System.Runtime.CompilerServices.IsExternalInit";
@@ -137,6 +137,12 @@ internal sealed record DeclaredSettings(
         }
     }
 
+    /// <summary>Where each setting on the attribute is, for a problem found only once the settings of other Entities are known.</summary>
+    public static IEnumerable<SettingLocation> FindLocations(AttributeData attribute, CancellationToken cancellationToken) =>
+        attribute.NamedArguments
+            .Where(argument => Find(attribute, argument.Key) is not null)
+            .Select(argument => new SettingLocation(argument.Key, LocationInfo.From(LocationOf(attribute, argument.Key, cancellationToken))));
+
     /// <summary>What the project lacks for init accessors, as a message shows it; empty when it can have them.</summary>
     private static string MissingForInit(Compilation compilation, LanguageVersion languageVersion)
     {
@@ -201,6 +207,11 @@ internal sealed record DeclaredSettings(
         return null;
     }
 }
+
+/// <summary>The place in the Consumer's code of one argument of <c>[Entity]</c>.</summary>
+/// <param name="Setting">The argument's name.</param>
+/// <param name="Location">The whole argument.</param>
+internal sealed record SettingLocation(string Setting, LocationInfo Location);
 
 /// <summary>An attribute argument with a value its setting cannot have. Not for a pipeline model, since it holds a <see cref="Microsoft.CodeAnalysis.Location"/>.</summary>
 /// <param name="Setting">The argument's name.</param>

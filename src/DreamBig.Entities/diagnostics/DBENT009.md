@@ -8,7 +8,7 @@
 
 ## Cause
 
-An Entity declares a member with the name of one DreamBig.Entities would generate, or inherits one from a base class that is not an Entity, and that member cannot take its place. It does not have to when the Entity implements the interface's member explicitly itself. The error is on the name of your member, or on the Entity's name when the member comes from another assembly.
+An Entity declares a member with the name of one DreamBig.Entities would generate, or inherits one from a base class, and that member cannot take its place. It does not have to when the Entity implements the interface's member explicitly itself. The error is on the name of your member, or on the Entity's name when the member comes from another assembly or is one generated for a base Entity.
 
 The message says why:
 
@@ -27,7 +27,7 @@ Your member is kept, and a type cannot have two members with one name, so the in
 | `public static Guid Id { get; set; }` | It does not belong to one Entity. |
 | A method, event or nested type | It holds no value. |
 
-The names compared are the ones the Entity ends up with, after its Name templates and the Entity defaults. A `private` member of a base class does not count, because the Entity cannot see it. A member is also no error when the Entity implements the interface's member explicitly itself, such as `Guid IHasId<Guid>.Id { get; set; }`: the interface then does not need yours ([DBENT008](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT008.md)).
+The names compared are the ones the Entity ends up with, after its Name templates and the Entity defaults. The members of a Member group that a base Entity already has do not count, because they are not generated again. A `private` member of a base class does not count either, because the Entity cannot see it. A member is also no error when the Entity implements the interface's member explicitly itself, such as `Guid IHasId<Guid>.Id { get; set; }`: the interface then does not need yours ([DBENT008](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT008.md)).
 
 Until this is fixed, the Entity does not implement the interface of that Member group. The group's other members, and the other Member groups, are still generated.
 

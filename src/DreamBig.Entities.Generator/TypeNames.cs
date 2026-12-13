@@ -37,6 +37,17 @@ internal static class TypeNames
         return type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T ? name : name + "?";
     }
 
+    /// <summary>A type from <see cref="Display"/> or the other methods here, as a message shows it.</summary>
+    public static string ForMessage(string type) => type.Replace("global::", string.Empty);
+
+    /// <summary>
+    /// Whether two types written by this class are the same, whatever the nullable annotations inside them: an
+    /// attribute in a referenced assembly does not have those, so <c>List&lt;string?&gt;</c> is <c>List&lt;string&gt;</c> there.
+    /// </summary>
+    public static bool AreSame(string type, string other) =>
+        type.EndsWith("?", StringComparison.Ordinal) == other.EndsWith("?", StringComparison.Ordinal)
+        && type.Replace("?", string.Empty) == other.Replace("?", string.Empty);
+
     /// <summary>Whether the type is, or is built from, a type that does not exist, e.g. <c>List&lt;Missing[]&gt;</c>.</summary>
     public static bool HasMissingType(ITypeSymbol type) => type switch
     {

@@ -47,6 +47,11 @@ namespace DreamBig.Entities;
 /// interface of that Member group, unless it implements that interface member explicitly itself.
 /// </para>
 /// <para>
+/// An Entity can derive from another Entity, also one in another assembly. It then gets only the Member groups that its
+/// base Entity lacks, and the inherited ones keep the types and names they have there: setting another type or name is
+/// an error (DBENT010), and switching an inherited group off has no effect and gives a warning (DBENT011).
+/// </para>
+/// <para>
 /// To change a setting for every Entity in the assembly, set it once on
 /// <see cref="EntityDefaultsAttribute">[assembly: EntityDefaults]</see>. A setting you write on <c>[Entity]</c>
 /// overrides the Entity defaults, also when you write its built-in default; one you leave out comes from the Entity

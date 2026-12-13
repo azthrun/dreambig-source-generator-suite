@@ -59,15 +59,27 @@ internal static class GeneratorHarness
         return (output, diagnostics, driver);
     }
 
+    /// <summary>Builds the source, generated code included, as a library that a Consumer project can reference.</summary>
+    public static byte[] EmitLibrary(string source)
+    {
+        var (output, diagnostics, _) = Run(Compile(source).WithAssemblyName("Library"));
+        Assert.Empty(diagnostics);
+        Assert.Empty(Problems(output));
+
+        using var assembly = new MemoryStream();
+        Assert.True(output.Emit(assembly, cancellationToken: TestContext.Current.CancellationToken).Success);
+        return assembly.ToArray();
+    }
+
     /// <summary>Compiler warnings and errors of the compilation, generated code included.</summary>
     public static IEnumerable<Diagnostic> Problems(Compilation compilation) =>
         compilation.GetDiagnostics(TestContext.Current.CancellationToken).Where(d => d.Severity >= DiagnosticSeverity.Warning);
 
     /// <summary>
     /// Emits the compilation, loads it, and returns what the public static method <paramref name="method"/> of
-    /// <paramref name="type"/> returns.
+    /// <paramref name="type"/> returns. <paramref name="libraries"/> are the assemblies from <see cref="EmitLibrary"/> it references.
     /// </summary>
-    public static object? Invoke(Compilation compilation, string type, string method)
+    public static object? Invoke(Compilation compilation, string type, string method, params byte[][] libraries)
     {
         using var assembly = new MemoryStream();
         var emit = compilation.Emit(assembly, cancellationToken: TestContext.Current.CancellationToken);
@@ -77,6 +89,11 @@ internal static class GeneratorHarness
         var context = new AssemblyLoadContext("Consumer", isCollectible: true);
         try
         {
+            foreach (var library in libraries)
+            {
+                context.LoadFromStream(new MemoryStream(library));
+            }
+
             return context.LoadFromStream(assembly).GetType(type, throwOnError: true)!.GetMethod(method)!.Invoke(null, null);
         }
         finally

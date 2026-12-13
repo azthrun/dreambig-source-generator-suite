@@ -215,6 +215,26 @@ internal static class Diagnostics
         description: UnusableMemberDescription,
         helpLinkUri: UnusableMemberHelpLink);
 
+    public static readonly DiagnosticDescriptor ConflictsWithBaseEntity = new(
+        id: "DBENT010",
+        title: "A setting conflicts with a Member group of the base Entity",
+        messageFormat: "The Entity '{0}' sets {1}, which gives '{2}', but its base Entity '{3}' already has '{4}'; remove {1} from '{0}', or change it on '{3}' instead",
+        category: "Usage",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "An Entity that derives from another Entity inherits its Member groups, so it cannot give their members another type or name. The Entity keeps the members it inherits, and the Member groups its base Entity lacks are still generated.",
+        helpLinkUri: HelpLinkBase + "DBENT010.md");
+
+    public static readonly DiagnosticDescriptor OptOutHasNoEffect = new(
+        id: "DBENT011",
+        title: "A derived Entity cannot switch off a Member group of its base Entity",
+        messageFormat: "The Entity '{0}' sets {1} to false, which has no effect because its base Entity '{2}' has that Member group; remove {1} from '{0}', or set it to false on '{2}' instead",
+        category: "Usage",
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: "An Entity that derives from another Entity inherits all its Member groups, so switching one of them off on the derived Entity does nothing.",
+        helpLinkUri: HelpLinkBase + "DBENT011.md");
+
     /// <summary>
     /// Every descriptor, for a problem stored as data in a pipeline model: it holds a descriptor's index here, not its
     /// ID, since DBENT001, DBENT004 to DBENT007 and DBENT009 each have two messages.
@@ -236,5 +256,7 @@ internal static class Diagnostics
         MembersAlreadyDeclared,
         MemberHasAnotherType,
         MemberCannotBeSet,
+        ConflictsWithBaseEntity,
+        OptOutHasNoEffect,
     ];
 }

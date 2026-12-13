@@ -45,11 +45,19 @@ public sealed class EntitiesGeneratorSnapshotTests
     public Task An_Entity_with_Soft_delete_and_a_Concurrency_token() =>
         VerifyGenerated("namespace Consumer;\n\n[global::DreamBig.Entities.Entity(UseSoftDelete = true, UseConcurrencyToken = true)]\npublic partial class Order;\n");
 
-    private static SettingsTask VerifyGenerated(string source)
+    /// <summary>Snapshot 5: an Entity hierarchy, in which the derived Entity gets only the group its base lacks.</summary>
+    [Fact]
+    public Task A_derived_Entity_in_an_Entity_hierarchy() =>
+        VerifyGenerated(
+            "namespace Consumer;\n\n[global::DreamBig.Entities.Entity]\npublic partial class Animal;\n\n[global::DreamBig.Entities.Entity(UseSoftDelete = true)]\npublic partial class Dog : Animal;\n",
+            "Consumer.Dog.ENT.g.cs");
+
+    /// <summary>Verifies the one generated file, or the one with the given name when there are more.</summary>
+    private static SettingsTask VerifyGenerated(string source, string? fileName = null)
     {
         var (output, _, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
         Assert.DoesNotContain(GeneratorHarness.Problems(output), problem => problem.Id != "CS1591"); // The Consumer's type has no docs here.
-        var generated = Assert.Single(driver.GetRunResult().GeneratedTrees);
+        var generated = Assert.Single(driver.GetRunResult().GeneratedTrees, tree => fileName is null || Path.GetFileName(tree.FilePath) == fileName);
 
         return Verify(generated.GetText(TestContext.Current.CancellationToken).ToString(), extension: "cs")
             .ScrubLinesWithReplace(line => line.Replace($"\"{Version}\"", "\"<version>\"", StringComparison.Ordinal));

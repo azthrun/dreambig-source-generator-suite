@@ -13,7 +13,8 @@ namespace DreamBig.Entities;
 /// </para>
 /// <para>
 /// Write it at most once per assembly, in any file. It does not mark any type as an Entity, and it does not reach
-/// Entities in other assemblies, such as those of a project that references this one.
+/// Entities in other assemblies, such as those of a project that references this one. It also does not change the
+/// Member groups an Entity inherits from a base Entity.
 /// </para>
 /// </remarks>
 /// <example>

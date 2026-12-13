@@ -1863,16 +1863,308 @@ public sealed class EntitiesGeneratorTests
         Assert.Equal(["DBENT009 Id"], Reported(diagnostics, Source));
         Assert.Contains("'Animal'", Assert.Single(diagnostics).GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
 
-        // A derived Entity still generates the members it inherits again, which hides them. Derived Entities are issue 21;
-        // it replaces this with no problems at all.
-        Assert.Equal(
-            ["Id", "CreatedAt", "UpdatedAt", "CreatedBy", "UpdatedBy"],
-            GeneratorHarness.Problems(output).Select(problem =>
+        Assert.Empty(GeneratorHarness.Problems(output));
+    }
+
+    private const string SoftDeleteProbe = """
+
+        internal static class Probe
+        {
+            public static string Run()
             {
-                Assert.Equal("CS0108", problem.Id);
-                Assert.EndsWith("Dog.ENT.g.cs", problem.Location.SourceTree!.FilePath, StringComparison.Ordinal);
-                return problem.Location.SourceTree.GetText(TestContext.Current.CancellationToken).ToString(problem.Location.SourceSpan);
-            }));
+                var dog = new Dog();
+                DreamBig.Entities.IHasId<System.Guid> identity = dog;
+                DreamBig.Entities.IActorStamped<string?> actors = dog;
+                DreamBig.Entities.ISoftDeletable<System.DateTimeOffset> deletion = dog;
+                DreamBig.Entities.IDeletionActorStamped<string?> deletionActor = dog;
+                identity.Id = new System.Guid("6f1c1a52-6a4e-4d43-9c2b-6a1f8b7f0c11");
+                actors.CreatedBy = "alice";
+                deletion.IsDeleted = true;
+                deletion.DeletedAt = System.DateTimeOffset.UnixEpoch;
+                deletionActor.DeletedBy = "bob";
+                return $"{dog.Id}|{dog.CreatedBy}|{dog.IsDeleted}|{dog.DeletedAt:yyyy}|{dog.DeletedBy}";
+            }
+        }
+        """;
+
+    private const string SoftDeleteExpected = "6f1c1a52-6a4e-4d43-9c2b-6a1f8b7f0c11|alice|True|1970|bob";
+
+    /// <summary>The base Entity may be the direct base class or further up, and generic, nested or a record.</summary>
+    [Theory]
+    [InlineData("[Entity] public partial class Animal; [Entity(UseSoftDelete = true)] public partial class Dog : Animal;")]
+    [InlineData("[Entity] public partial record Animal; [Entity(UseSoftDelete = true)] public sealed partial record Dog : Animal;")]
+    [InlineData("[Entity] public abstract partial class Animal<T>; public class Pet : Animal<int>; [Entity(UseSoftDelete = true)] public partial class Dog : Pet;")]
+    [InlineData("public partial class Zoo { [Entity] public partial class Animal; } [Entity(UseSoftDelete = true)] public partial class Dog : Zoo.Animal;")]
+    public void A_derived_Entity_gets_only_the_Member_groups_its_base_lacks(string declarations)
+    {
+        var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile("#pragma warning disable CS1591\nusing DreamBig.Entities;\n" + declarations + SoftDeleteProbe));
+
+        Assert.Empty(diagnostics);
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Equal(["IsDeleted", "DeletedAt", "DeletedBy"], PublicPropertyNames(output.GetTypeByMetadataName("Dog")!));
+        Assert.Equal(SoftDeleteExpected, GeneratorHarness.Invoke(output, "Probe", "Run"));
+    }
+
+    /// <summary>The groups add up over the whole hierarchy, and the settings of the base Entity include the Entity defaults.</summary>
+    [Theory]
+    [InlineData("", "", "", "")]
+    [InlineData("", "UseActor = false", "", "string? CreatedBy, string? UpdatedBy")]
+    [InlineData("UseConcurrencyToken = true", "", "", "")]
+    [InlineData("UseConcurrencyToken = true", "UseConcurrencyToken = false", "", "byte[]? RowVersion")]
+    [InlineData("IdName = \"{Entity}Id\"", "UseTimestamps = false", "", "DateTimeOffset CreatedAt, DateTimeOffset? UpdatedAt")]
+
+    // Soft delete shares the types of the base Entity's Timestamps and Actor, and the other way round.
+    [InlineData("", "TimestampType = typeof(DateTime), ActorType = typeof(Guid)", "UseSoftDelete = true", "bool IsDeleted, DateTime? DeletedAt, Guid? DeletedBy")]
+    [InlineData("", "TimestampType = typeof(DateTime), UseTimestamps = false, UseActor = false, UseSoftDelete = true", "", "DateTime CreatedAt, DateTime? UpdatedAt, string? CreatedBy, string? UpdatedBy, string? DeletedBy")]
+
+    // A setting of a group the base Entity lacks is the derived Entity's own.
+    [InlineData("", "UseId = false, IdType = typeof(int)", "IdType = typeof(long), IdName = \"{Entity}Id\"", "long DogId")]
+    public void The_settings_of_the_base_Entity_decide_what_a_derived_Entity_gets(string defaults, string animal, string dog, string members)
+    {
+        var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile($$"""
+            #pragma warning disable CS1591
+            using System;
+            using DreamBig.Entities;
+            [assembly: EntityDefaults({{defaults}})]
+            [Entity({{animal}})] public partial class Animal;
+            [Entity({{dog}})] public partial class Dog : Animal;
+            [Entity] public partial class Puppy : Dog;
+            """));
+
+        Assert.Empty(diagnostics);
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Equal(members, string.Join(", ", PublicProperties(output.GetTypeByMetadataName("Dog")!).Select(property => $"{ShortName(property.Type)} {property.Name}")));
+        Assert.Empty(PublicPropertyNames(output.GetTypeByMetadataName("Puppy")!));
+    }
+
+    /// <summary>The base Entity has the Entity defaults of its own assembly, not those of the derived Entity's.</summary>
+    [Theory]
+    [InlineData("", "", "IsDeleted, DeletedAt, DeletedBy")]
+    [InlineData("[assembly: EntityDefaults(UseConcurrencyToken = true)]", "[assembly: EntityDefaults(IdType = typeof(long), IdName = \"Key\", TimestampType = typeof(System.DateTime), UseActor = false)]", "IsDeleted, DeletedAt, DeletedBy")]
+    [InlineData("", "[assembly: EntityDefaults(UseConcurrencyToken = true)]", "IsDeleted, DeletedAt, DeletedBy, RowVersion")]
+    public void The_base_Entity_can_be_in_a_referenced_assembly(string libraryDefaults, string defaults, string members)
+    {
+        var library = GeneratorHarness.EmitLibrary($"#pragma warning disable CS1591\nusing DreamBig.Entities;\n{libraryDefaults}\n[Entity] public partial class Animal;");
+        var compilation = GeneratorHarness.Compile($"#pragma warning disable CS1591\nusing DreamBig.Entities;\n{defaults}\n[Entity(UseSoftDelete = true)] public partial class Dog : Animal;" + SoftDeleteProbe)
+            .AddReferences(MetadataReference.CreateFromImage(library));
+
+        var (output, diagnostics, _) = GeneratorHarness.Run(compilation);
+
+        Assert.Empty(diagnostics);
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Equal(members, string.Join(", ", PublicPropertyNames(output.GetTypeByMetadataName("Dog")!)));
+        Assert.Equal(SoftDeleteExpected, GeneratorHarness.Invoke(output, "Probe", "Run", library));
+    }
+
+    /// <summary>A member of the base Entity, its own or generated, takes the place of one the derived Entity would get, without a warning.</summary>
+    [Theory]
+    [InlineData("", "public bool IsDeleted { get; protected set; }", "UseSoftDelete = true", "DeletedAt, DeletedBy")]
+    [InlineData("CreatedByName = \"Person\"", "", "UseSoftDelete = true, DeletedByName = \"Person\"", "IsDeleted, DeletedAt")]
+    [InlineData("CreatedByName = \"Person\", SetterAccess = SetterAccess.Protected", "", "UseSoftDelete = true, DeletedByName = \"Person\"", "IsDeleted, DeletedAt")]
+    [InlineData("IdName = \"Person\"", "", "UseSoftDelete = true, DeletedByName = \"Person\"", "DBENT009 Dog")]
+    [InlineData("CreatedByName = \"Person\", SetterAccess = SetterAccess.Private", "", "UseSoftDelete = true, DeletedByName = \"Person\"", "DBENT009 Dog")]
+    public void A_member_of_the_base_Entity_stands_in_for_a_member_of_a_group_it_lacks(string animal, string animalMember, string dog, string expected)
+    {
+        var source = $$"""
+            #pragma warning disable CS1591
+            using DreamBig.Entities;
+            [Entity({{animal}})] public partial class Animal { {{animalMember}} }
+            [Entity({{dog}})] public partial class Dog : Animal { }
+            """;
+
+        foreach (var split in new[] { false, true })
+        {
+            var parts = source.Split("[Entity(" + dog);
+            var derived = "#pragma warning disable CS1591\nusing DreamBig.Entities;\n[Entity(" + dog + parts[1];
+            var compilation = split
+                ? GeneratorHarness.Compile(derived).AddReferences(MetadataReference.CreateFromImage(GeneratorHarness.EmitLibrary(parts[0])))
+                : GeneratorHarness.Compile(source);
+
+            var (output, diagnostics, _) = GeneratorHarness.Run(compilation);
+
+            Assert.Empty(GeneratorHarness.Problems(output));
+            if (expected.StartsWith("DBENT", StringComparison.Ordinal))
+            {
+                Assert.Equal([expected], Reported(diagnostics, split ? derived : source));
+            }
+            else
+            {
+                Assert.Empty(diagnostics);
+                Assert.Equal(expected, string.Join(", ", PublicPropertyNames(output.GetTypeByMetadataName("Dog")!)));
+                Assert.Contains(output.GetTypeByMetadataName("Dog")!.AllInterfaces, i => i.Name == "IDeletionActorStamped");
+            }
+        }
+    }
+
+    /// <summary>
+    /// The base Entity's group stays as it is, and the groups it lacks are generated anyway, with its types, so that
+    /// code using them gets no errors of its own.
+    /// </summary>
+    [Theory]
+    [InlineData("", "", "IdType = typeof(long)", "long", "System.Guid")]
+    [InlineData("", "IdType = typeof(int?)", "IdType = typeof(int)", "int", "int?")]
+    [InlineData("IdType = typeof(long)", "", "IdType = typeof(System.Guid)", "System.Guid", "long")]
+    [InlineData("", "", "TimestampType = typeof(System.DateTime)", "System.DateTime", "System.DateTimeOffset")]
+    [InlineData("", "UseTimestamps = false, UseSoftDelete = true", "TimestampType = typeof(System.DateTime)", "System.DateTime", "System.DateTimeOffset")]
+    [InlineData("", "", "ActorType = typeof(System.Guid)", "System.Guid?", "string?")]
+    [InlineData("", "UseConcurrencyToken = true", "ConcurrencyTokenType = typeof(uint)", "uint", "byte[]?")]
+    [InlineData("", "", "IdName = \"Key\"", "Key", "Id")]
+    [InlineData("IdName = \"{Entity}Id\"", "", "IdName = \"{Entity}Id\"", "DogId", "AnimalId")]
+    [InlineData("", "", "CreatedAtName = \"Created\"", "Created", "CreatedAt")]
+    [InlineData("", "", "UpdatedAtName = \"Updated\"", "Updated", "UpdatedAt")]
+    [InlineData("", "", "CreatedByName = \"Author\"", "Author", "CreatedBy")]
+    [InlineData("", "", "UpdatedByName = \"event\"", "event", "UpdatedBy")]
+    [InlineData("", "UseSoftDelete = true", "IsDeletedName = \"Gone\"", "Gone", "IsDeleted")]
+    [InlineData("", "UseSoftDelete = true", "DeletedAtName = \"Gone\"", "Gone", "DeletedAt")]
+    [InlineData("", "UseSoftDelete = true", "DeletedByName = \"Gone\"", "Gone", "DeletedBy")]
+    [InlineData("", "UseConcurrencyToken = true", "ConcurrencyTokenName = \"Version\"", "Version", "RowVersion")]
+    public void Reports_DBENT010_on_a_setting_that_conflicts_with_a_group_of_the_base_Entity(string defaults, string animal, string dog, string given, string inherited)
+    {
+        var source = $"using DreamBig.Entities;\n[assembly: EntityDefaults({defaults})]\n#pragma warning disable CS1591\n[Entity({animal})] public partial class Animal;\npublic class Pet : Animal;\n[Entity({dog}, UseSoftDelete = true)] public partial class Dog : Pet;";
+
+        var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+
+        var diagnostic = Assert.Single(diagnostics);
+        Assert.Equal(source.LastIndexOf(dog, StringComparison.Ordinal), diagnostic.Location.SourceSpan.Start);
+        Assert.Equal(dog.Length, diagnostic.Location.SourceSpan.Length);
+        Assert.Equal("DBENT010", diagnostic.Id);
+        Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
+        var setting = dog.Split(' ')[0];
+        Assert.Equal(
+            $"The Entity 'Dog' sets {setting}, which gives '{given}', but its base Entity 'Animal' already has '{inherited}'; remove {setting} from 'Dog', or change it on 'Animal' instead",
+            diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Contains(output.GetTypeByMetadataName("Dog")!.AllInterfaces, i => i.Name == "ISoftDeletable");
+    }
+
+    [Theory]
+    [InlineData("", "UseId")]
+    [InlineData("", "UseTimestamps")]
+    [InlineData("", "UseActor")]
+    [InlineData("UseSoftDelete = true", "UseSoftDelete")]
+    [InlineData("UseConcurrencyToken = true", "UseConcurrencyToken")]
+    public void Reports_DBENT011_on_an_opt_out_of_a_group_of_the_base_Entity(string animal, string flag)
+    {
+        var source = $"using DreamBig.Entities;\n#pragma warning disable CS1591\n[Entity({animal})] public partial class Animal;\n[Entity({flag} = false)] public partial class Dog : Animal;";
+
+        var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+
+        var diagnostic = Assert.Single(diagnostics);
+        AssertReported(diagnostic, "DBENT011", source, $"{flag} = false", line: 3, column: 8, DiagnosticSeverity.Warning);
+        Assert.Equal(
+            $"The Entity 'Dog' sets {flag} to false, which has no effect because its base Entity 'Animal' has that Member group; remove {flag} from 'Dog', or set it to false on 'Animal' instead",
+            diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Empty(PublicPropertyNames(output.GetTypeByMetadataName("Dog")!));
+    }
+
+    /// <summary>The message names the base Entity that has the group, which need not be the nearest one.</summary>
+    [Fact]
+    public void Every_setting_that_conflicts_with_the_hierarchy_is_reported_at_once()
+    {
+        const string Source = """
+            using DreamBig.Entities;
+            #pragma warning disable CS1591
+            [Entity(UseActor = false)] public partial class Animal;
+            [Entity(ActorType = typeof(System.Guid))] public partial class Dog : Animal;
+            [Entity(UseId = false, IdType = typeof(long), ActorType = typeof(int))] public partial class Puppy : Dog;
+            """;
+
+        var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(Source));
+
+        Assert.Equal(["DBENT010 ActorType = typeof(int)", "DBENT010 IdType = typeof(long)", "DBENT011 UseId = false"], Reported(diagnostics, Source));
+        Assert.Contains("base Entity 'Dog'", diagnostics.Single(diagnostic => diagnostic.Location.SourceSpan.Start == Source.IndexOf("ActorType = typeof(int)", StringComparison.Ordinal)).GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        Assert.All(diagnostics.Where(diagnostic => !diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture).Contains("ActorType", StringComparison.Ordinal)), diagnostic => Assert.Contains("base Entity 'Animal'", diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal));
+        Assert.Empty(GeneratorHarness.Problems(output));
+    }
+
+    /// <summary>Repeating what the base Entity has is fine, and so are settings of the derived Entity's own members.</summary>
+    [Theory]
+    [InlineData("", "UseId = true, IdType = typeof(System.Guid), IdName = \"Id\", TimestampType = typeof(System.DateTimeOffset), ActorType = typeof(string)")]
+    [InlineData("IdType = typeof(System.Collections.Generic.List<string?>)", "IdType = typeof(System.Collections.Generic.List<string?>)")]
+    [InlineData("IdName = \"{Entity}Id\"", "IdName = \"AnimalId\"")]
+    [InlineData("", "UseSoftDelete = false, IsDeletedName = \"Gone\", UseConcurrencyToken = false, ConcurrencyTokenType = typeof(long)")]
+    [InlineData("SetterAccess = SetterAccess.Private", "SetterAccess = SetterAccess.Init, Virtual = true")]
+    public void Settings_that_agree_with_the_base_Entity_are_not_reported(string animal, string dog)
+    {
+        var usings = "#pragma warning disable CS1591\nusing DreamBig.Entities;\n";
+        var baseEntity = $"[Entity({animal})] public partial class Animal;\n";
+        var derived = $"[Entity({dog})] public partial class Dog : Animal;";
+
+        foreach (var compilation in new[]
+        {
+            GeneratorHarness.Compile(usings + baseEntity + derived),
+            GeneratorHarness.Compile(usings + derived).AddReferences(MetadataReference.CreateFromImage(GeneratorHarness.EmitLibrary(usings + baseEntity))),
+        })
+        {
+            var (output, diagnostics, _) = GeneratorHarness.Run(compilation);
+
+            Assert.Empty(diagnostics);
+            Assert.Empty(GeneratorHarness.Problems(output));
+        }
+    }
+
+    [Theory]
+    [InlineData("", "", "IdName = \"Key\"", "DBENT010 IdName = \"Key\"")]
+    [InlineData("[assembly: EntityDefaults(IdType = typeof(long))]", "", "UseId = false, IdType = typeof(System.Guid)", "DBENT010 IdType = typeof(System.Guid)", "DBENT011 UseId = false")]
+    public void Settings_that_conflict_with_a_base_Entity_in_a_referenced_assembly_are_reported(string libraryDefaults, string animal, string dog, params string[] expected)
+    {
+        var library = GeneratorHarness.EmitLibrary($"#pragma warning disable CS1591\nusing DreamBig.Entities;\n{libraryDefaults}\n[Entity({animal})] public partial class Animal;");
+        var source = $"#pragma warning disable CS1591\n[DreamBig.Entities.Entity({dog})] public partial class Dog : Animal;";
+
+        var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(source).AddReferences(MetadataReference.CreateFromImage(library)));
+
+        Assert.Equal(expected, Reported(diagnostics, source));
+        Assert.Empty(GeneratorHarness.Problems(output));
+    }
+
+    /// <summary>A setting of the base Entity that is itself an error gives nothing to conflict with.</summary>
+    [Theory]
+    [InlineData("", "TimestampType = typeof(int)", "TimestampType = typeof(System.DateTime)", "DBENT005 TimestampType = typeof(int)")]
+    [InlineData("IdName = \"{x}\"", "", "IdName = \"Key\"", "DBENT006 IdName = \"{x}\"")]
+    public void Only_the_invalid_setting_of_a_base_Entity_is_reported(string defaults, string animal, string dog, string expected)
+    {
+        var source = $"using DreamBig.Entities;\n[assembly: EntityDefaults({defaults})]\n[Entity({animal})] public partial class Animal;\n[Entity({dog})] public partial class Dog : Animal;";
+
+        var (_, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+
+        Assert.Equal([expected], Reported(diagnostics, source));
+    }
+
+    [Fact]
+    public void An_edit_to_the_base_Entity_in_another_file_regenerates_the_derived_Entity()
+    {
+        const string Dog = "#pragma warning disable CS1591\n[DreamBig.Entities.Entity] public partial class Dog : Animal;";
+        const string Animal = "#pragma warning disable CS1591\n[DreamBig.Entities.Entity] public partial class Animal;";
+        var compilation = GeneratorHarness.Compile(Animal, Dog);
+        var driver = GeneratorHarness.Driver().RunGenerators(compilation, TestContext.Current.CancellationToken);
+
+        var edited = GeneratorHarness.Compile(Animal.Replace(".Entity]", ".Entity(UseActor = false)]", StringComparison.Ordinal));
+        driver.RunGeneratorsAndUpdateCompilation(compilation.ReplaceSyntaxTree(compilation.SyntaxTrees[0], edited.SyntaxTrees[0]), out var output, out var diagnostics, TestContext.Current.CancellationToken);
+
+        Assert.Empty(diagnostics);
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Equal(["CreatedBy", "UpdatedBy"], PublicPropertyNames(output.GetTypeByMetadataName("Dog")!));
+    }
+
+    /// <summary>Both Entities of a hierarchy stay cached, also when the derived one has something to report.</summary>
+    [Theory]
+    [InlineData("UseSoftDelete = true")]
+    [InlineData("UseId = false, IdType = typeof(long)")]
+    public void An_unrelated_edit_leaves_an_Entity_hierarchy_cached(string dog)
+    {
+        var source = $"[DreamBig.Entities.Entity(IdName = \"Key\")] public partial class Animal {{ public bool IsDeleted {{ get; set; }} }}\n[DreamBig.Entities.Entity({dog})] public partial class Dog : Animal;";
+        var compilation = GeneratorHarness.Compile(source);
+        var driver = GeneratorHarness.Driver().RunGenerators(compilation, TestContext.Current.CancellationToken);
+
+        var tree = compilation.SyntaxTrees.Single();
+        var edited = CSharpSyntaxTree.ParseText(source + "\n\ninternal sealed class Unrelated;\n", GeneratorHarness.ConsumerParseOptions, tree.FilePath, cancellationToken: TestContext.Current.CancellationToken);
+        driver = driver.RunGenerators(compilation.ReplaceSyntaxTree(tree, edited), TestContext.Current.CancellationToken);
+
+        var steps = driver.GetRunResult().Results.Single().TrackedSteps;
+        var outputs = steps[EntitiesGenerator.EntitiesStep].Concat(steps[EntitiesGenerator.EntityPartsStep]).SelectMany(step => step.Outputs).ToList();
+        Assert.Equal(4, outputs.Count);
+        Assert.All(outputs, output => Assert.Contains(output.Reason, new[] { IncrementalStepRunReason.Cached, IncrementalStepRunReason.Unchanged }));
     }
 
     /// <summary>

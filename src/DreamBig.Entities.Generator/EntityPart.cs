@@ -36,11 +36,13 @@ internal sealed record EntityPart(
             return Create(settings: null, groups: default, target.Problems);
         }
 
-        var settings = EntitySettings.Resolve(target, defaults.Settings);
+        var inherited = InheritedGroups.From(target.Bases, defaults);
+        var settings = EntitySettings.Resolve(target.Name, target.IsSealed, target.Settings, defaults.Settings, inherited.Settings);
         var groups = ImmutableArray.CreateBuilder<MemberGroup>();
         var kept = new List<string>();
         var problems = ImmutableArray.CreateBuilder<EntityProblem>();
-        foreach (var group in MemberGroup.From(settings))
+        problems.AddRange(inherited.FindProblems(target));
+        foreach (var group in MemberGroup.From(settings).Where(group => !inherited.Contains(group)))
         {
             // A member the Entity already has is kept. One that cannot take the place of the group's own costs the group
             // its interface, but not its other members, so the Consumer's code that uses those does not get errors too.
@@ -49,7 +51,7 @@ internal sealed record EntityPart(
             foreach (var member in group.Members)
             {
                 var name = member.Name.TrimStart('@');
-                var existing = target.ConsumerMembers.FirstOrDefault(candidate => candidate.Name == name);
+                var existing = target.ConsumerMembers.FirstOrDefault(candidate => candidate.Name == name) ?? inherited.FindMember(name);
                 if (target.ImplementedMembers.Contains($"{group.ImplementedInterface}.{member.InterfaceName}"))
                 {
                     // The interface needs nothing from a member of this name, so any that the Entity has will do.
@@ -59,7 +61,7 @@ internal sealed record EntityPart(
                     }
                     else
                     {
-                        kept.Add(name);
+                        Keep(existing);
                     }
                 }
                 else if (existing is null)
@@ -69,7 +71,7 @@ internal sealed record EntityPart(
                 }
                 else if (existing.CanStandInFor(member))
                 {
-                    kept.Add(name);
+                    Keep(existing);
                     members.Add(existing.StandInFor(member));
                 }
                 else
@@ -92,6 +94,14 @@ internal sealed record EntityPart(
 
         return Create(settings, new(groups.ToImmutable()), new(problems.ToImmutable()));
 
+        void Keep(ConsumerMember existing)
+        {
+            if (!existing.IsFromBaseEntity)
+            {
+                kept.Add(existing.Name);
+            }
+        }
+
         EntityPart Create(EntitySettings? settings, EquatableArray<MemberGroup> groups, EquatableArray<EntityProblem> problems) =>
             new(target.Namespace, target.ContainingTypes, target.Declaration, target.HintName, settings is not null, settings?.Virtual ?? false, settings?.SetterAccess ?? SetterAccess.Public, groups, problems);
     }
@@ -100,9 +110,7 @@ internal sealed record EntityPart(
     {
         var location = existing.Location ?? target.Location;
         return existing.Type is { } type && !existing.HasTypeOf(member)
-            ? new(Diagnostics.MemberHasAnotherType, location, target.DisplayName, existing.Name, ForMessage(type), ForMessage(member.Type))
+            ? new(Diagnostics.MemberHasAnotherType, location, target.DisplayName, existing.Name, TypeNames.ForMessage(type), TypeNames.ForMessage(member.Type))
             : new(Diagnostics.MemberCannotBeSet, location, target.DisplayName, existing.Name);
     }
-
-    private static string ForMessage(string type) => type.Replace("global::", string.Empty);
 }

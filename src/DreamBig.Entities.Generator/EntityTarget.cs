@@ -18,7 +18,9 @@ namespace DreamBig.Entities.Generator;
 /// <param name="ConsumerMembers">The members the Entity already has, which the generated ones must not collide with.</param>
 /// <param name="ImplementedMembers">The interface members the Entity implements explicitly, as the generated code writes them, e.g. <c>global::DreamBig.Entities.IHasId&lt;long&gt;.Id</c>.</param>
 /// <param name="IsSealed">Whether the Entity is sealed, on any of its parts, so no type can derive from it.</param>
+/// <param name="Bases">The Entities it derives from, the root of the hierarchy first.</param>
 /// <param name="Settings">The settings written on <c>[Entity]</c> itself, without the Entity defaults.</param>
+/// <param name="SettingLocations">Where each of those settings is; empty unless the Entity has a base Entity, whose groups they can conflict with.</param>
 /// <param name="HintName">Generated file name: the namespace-qualified metadata name, then <c>.ENT.g.cs</c>.</param>
 /// <param name="Problems">Why the generator cannot extend the Entity; when any, it reports them and generates nothing.</param>
 internal sealed record EntityTarget(
@@ -31,7 +33,9 @@ internal sealed record EntityTarget(
     EquatableArray<ConsumerMember> ConsumerMembers,
     EquatableArray<string> ImplementedMembers,
     bool IsSealed,
+    EquatableArray<BaseEntity> Bases,
     DeclaredSettings Settings,
+    EquatableArray<SettingLocation> SettingLocations,
     string HintName,
     EquatableArray<EntityProblem> Problems)
 {
@@ -86,6 +90,8 @@ internal sealed record EntityTarget(
 
         var namespacePrefix = global ? string.Empty : symbol.ContainingNamespace.ToDisplayString(HintNamespaceFormat) + ".";
 
+        var bases = BaseEntity.FindAll(symbol, context.Attributes[0].AttributeClass!, context.SemanticModel.Compilation, cancellationToken);
+
         return new EntityTarget(
             global ? null : symbol.ContainingNamespace.ToDisplayString(),
             new([.. containing.Select(DeclarationOf)]),
@@ -96,7 +102,9 @@ internal sealed record EntityTarget(
             ConsumerMember.FindAll(symbol, context.Attributes[0].AttributeClass!, context.SemanticModel.Compilation, cancellationToken),
             new([.. FindImplementedMembers(symbol)]),
             symbol.IsSealed,
+            bases,
             DeclaredSettings.From(context.Attributes[0]),
+            bases.IsEmpty ? default : new([.. DeclaredSettings.FindLocations(context.Attributes[0], cancellationToken)]),
             $"{namespacePrefix}{metadataName}.ENT.g.cs",
             new(problems.ToImmutable()));
     }

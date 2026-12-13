@@ -29,6 +29,8 @@ public partial class Order
 - If your member is `[Obsolete]`, using it through the interface gives no warning.
 - If the Entity has its own explicit implementation of the interface's member, such as `Guid IHasId<Guid>.Id { get; set; }`, the interface uses that one. Your member `Id` is then kept whatever its type, and is listed here too.
 
+A member that the Entity inherits from a base class that is itself an Entity takes the generated member's place in the same way, but without this warning.
+
 Otherwise, a member of another type, or one that cannot be set, is an error instead ([DBENT009](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT009.md)).
 
 ## How to fix
