@@ -72,7 +72,7 @@ namespace Shop
 
 Two more Member groups are off by default: [Soft delete](#soft-delete) and the [Concurrency token](#concurrency-token).
 
-The members have public `get` and `set` accessors and no initial values: a new `Order` has an empty `Id`, a default `CreatedAt`, and `null` for the rest. Generating keys and reading the clock stay with your code or your database.
+The members have public `get` and `set` accessors, unless you choose [another setter](#setter-access), and no initial values: a new `Order` has an empty `Id`, a default `CreatedAt`, and `null` for the rest. Generating keys and reading the clock stay with your code or your database.
 
 ## Settings
 
@@ -89,6 +89,8 @@ Every setting is an optional argument of `[Entity]`, where it applies to that En
 | `TimestampType` | `typeof(DateTimeOffset)` | The type of `CreatedAt`, and of `UpdatedAt` and `DeletedAt` as its nullable form: `DateTimeOffset` or `DateTime`. |
 | `ActorType` | `typeof(string)` | The type of `CreatedBy`, `UpdatedBy` and `DeletedBy`, always nullable: any type a public property of the Entity can have. |
 | `ConcurrencyTokenType` | `typeof(byte[])` | The type of `RowVersion`: any type a public property of the Entity can have. |
+| `Virtual` | `false` | `true` makes every generated member [`virtual`](#virtual-members). |
+| `SetterAccess` | `SetterAccess.Public` | Who can [set the members directly](#setter-access): `Public`, `Protected`, `Private` or `Init`. |
 | `IdName` | `"Id"` | The [Name template](#name-templates) of `Id`. |
 | `CreatedAtName` | `"CreatedAt"` | The Name template of `CreatedAt`. |
 | `UpdatedAtName` | `"UpdatedAt"` | The Name template of `UpdatedAt`. |
@@ -209,6 +211,46 @@ So code written against the interfaces works whatever the members are called: `(
 
 A template that does not give a valid C# identifier, such as `"{Name}Id"` or `"{Entity}-Id"`, is an error ([DBENT006](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT006.md)). To use a C# keyword as a name, write it without `@`.
 
+## Virtual members
+
+`Virtual = true` makes every generated member `virtual`, so that a subclass can override them. ORMs with lazy-loading proxies, such as NHibernate, need this:
+
+```csharp
+[Entity(Virtual = true)]
+public partial class Shipment
+{
+    public virtual string? Carrier { get; set; }
+}
+```
+
+It has no effect on a `sealed` Entity, which cannot have subclasses.
+
+With [another setter](#setter-access), `Protected` is the one to combine with `Virtual`: a subclass can then override the setter too, and setting a member through its interface calls the override. A `Private` setter cannot be overridden, and with `Init` the interface sets the member without calling an override.
+
+## Setter access
+
+`SetterAccess` decides who can set the generated members directly, for example so that your own code does not overwrite when an Entity was created. It applies to all generated members of the Entity, and reading them stays public:
+
+| `SetterAccess` | Generated member | Who can set it directly |
+| --- | --- | --- |
+| `Public` | `{ get; set; }` | Any code. |
+| `Protected` | `{ get; protected set; }` | The Entity and its subclasses. On a `sealed` Entity the setter is `private`. |
+| `Private` | `{ get; private set; }` | The Entity. |
+| `Init` | `{ get; init; }` | Any code, but only while it creates the Entity. |
+
+The interfaces can set the members with every choice, so the code that [sets the values](#setting-the-values) does not change:
+
+```csharp
+[Entity(SetterAccess = SetterAccess.Private)]
+public partial class Receipt;
+
+var receipt = new Receipt();
+receipt.CreatedBy = "alice";                              // error CS0272: the setter is not accessible
+((IActorStamped<string?>)receipt).CreatedBy = "alice";    // sets receipt.CreatedBy
+```
+
+`Init` needs C# 9 or later and the type `System.Runtime.CompilerServices.IsExternalInit`, which .NET 5 and later have. On an older framework, declare the type in your project; without it, or on C# 8, `Init` is an error ([DBENT007](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT007.md)).
+
 ## Entity defaults
 
 Set a setting once for the whole assembly with `[assembly: EntityDefaults]`, in any file, instead of repeating it on every Entity:
@@ -283,3 +325,4 @@ An Entity with other types implements the interfaces with those types, so match 
 | [DBENT004](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT004.md) | Error | The Entity, or a type containing it, has the `file` modifier. |
 | [DBENT005](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT005.md) | Error | `TimestampType`, on an Entity or on the Entity defaults, is not `DateTimeOffset` or `DateTime`. |
 | [DBENT006](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT006.md) | Error | A Name template, on an Entity or on the Entity defaults, does not give a valid C# identifier. |
+| [DBENT007](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT007.md) | Error | `SetterAccess`, on an Entity or on the Entity defaults, is `Init`, but the project is below C# 9 or has no `IsExternalInit`. |

@@ -17,14 +17,38 @@ public sealed class EntitiesGeneratorSnapshotTests
     public Task A_default_Entity() =>
         VerifyGenerated("namespace Consumer;\n\n[global::DreamBig.Entities.Entity]\npublic partial class Order;\n");
 
+    /// <summary>Snapshot 2: a fully customised Entity, with other names and types, virtual members and a non-public setter.</summary>
+    [Fact]
+    public Task A_fully_customised_Entity() =>
+        VerifyGenerated("""
+            using System;
+            using DreamBig.Entities;
+
+            namespace Consumer;
+
+            [Entity(
+                IdType = typeof(long),
+                TimestampType = typeof(DateTime),
+                ActorType = typeof(Guid),
+                Virtual = true,
+                SetterAccess = SetterAccess.Protected,
+                IdName = "{Entity}Id",
+                CreatedAtName = "Created",
+                UpdatedAtName = "Modified",
+                CreatedByName = "Author",
+                UpdatedByName = "Editor")]
+            public partial class Order;
+            """);
+
     /// <summary>Snapshot 3: an Entity with Soft delete and a Concurrency token.</summary>
     [Fact]
     public Task An_Entity_with_Soft_delete_and_a_Concurrency_token() =>
         VerifyGenerated("namespace Consumer;\n\n[global::DreamBig.Entities.Entity(UseSoftDelete = true, UseConcurrencyToken = true)]\npublic partial class Order;\n");
 
-    private static Task VerifyGenerated(string source)
+    private static SettingsTask VerifyGenerated(string source)
     {
-        var (_, _, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+        var (output, _, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+        Assert.DoesNotContain(GeneratorHarness.Problems(output), problem => problem.Id != "CS1591"); // The Consumer's type has no docs here.
         var generated = Assert.Single(driver.GetRunResult().GeneratedTrees);
 
         return Verify(generated.GetText(TestContext.Current.CancellationToken).ToString(), extension: "cs")

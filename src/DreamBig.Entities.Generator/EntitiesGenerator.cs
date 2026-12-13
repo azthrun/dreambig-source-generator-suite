@@ -78,7 +78,7 @@ public sealed class EntitiesGenerator : IIncrementalGenerator
             return;
         }
 
-        var settings = EntitySettings.Resolve(entity.Name, entity.Settings, defaults.Settings);
+        var settings = EntitySettings.Resolve(entity, defaults.Settings);
         context.AddSource(entity.HintName, SourceText.From(EntitySource.Render(entity, settings), Encoding.UTF8));
     }
 }

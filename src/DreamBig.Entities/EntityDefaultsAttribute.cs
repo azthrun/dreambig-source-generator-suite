@@ -102,6 +102,24 @@ public sealed class EntityDefaultsAttribute : Attribute
     public Type ConcurrencyTokenType { get; set; } = typeof(byte[]);
 
     /// <summary>
+    /// Gets or sets whether every generated member is <see langword="virtual"/>, so that a subclass can override them,
+    /// as the lazy-loading proxies of NHibernate do. The built-in default is <see langword="false"/>. An Entity
+    /// overrides it with <see cref="EntityAttribute.Virtual"/>.
+    /// </summary>
+    /// <remarks>It has no effect on a <see langword="sealed"/> Entity, which no subclass can derive from.</remarks>
+    public bool Virtual { get; set; }
+
+    /// <summary>
+    /// Gets or sets who can set the generated members directly. The built-in default is
+    /// <see cref="SetterAccess.Public"/>. An Entity overrides it with <see cref="EntityAttribute.SetterAccess"/>.
+    /// </summary>
+    /// <remarks>
+    /// The interfaces can set the members whatever you choose. <see cref="SetterAccess.Init"/> needs C# 9 and the type
+    /// <c>System.Runtime.CompilerServices.IsExternalInit</c>; without them it is an error (DBENT007).
+    /// </remarks>
+    public SetterAccess SetterAccess { get; set; } = SetterAccess.Public;
+
+    /// <summary>
     /// Gets or sets the Name template of <c>Id</c>: the name to generate it under, where <c>{Entity}</c> stands for
     /// the name of each Entity without type parameters. <c>"{Entity}Id"</c> gives <c>OrderId</c> on <c>Order</c> and
     /// <c>InvoiceId</c> on <c>Invoice</c>. The built-in default is <c>"Id"</c>. An Entity overrides it with

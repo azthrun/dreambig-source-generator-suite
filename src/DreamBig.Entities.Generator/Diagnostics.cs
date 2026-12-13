@@ -11,9 +11,8 @@ internal static class Diagnostics
 {
     private const string HelpLinkBase = "https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/";
 
-    // DBENT001, DBENT004, DBENT005 and DBENT006 each have two descriptors that differ only in their message: DBENT001 and
-    // DBENT004 one for the Entity and one for a containing type, DBENT005 and DBENT006 one for the Entity and one for the
-    // Entity defaults.
+    // DBENT001 and DBENT004 to DBENT007 each have two descriptors that differ only in their message: DBENT001 and DBENT004
+    // one for the Entity and one for a containing type, the others one for the Entity and one for the Entity defaults.
     // Everything else the two share comes from these consts, so they cannot drift apart. (Release tracking needs each
     // descriptor created with constant arguments in place, so a shared factory method would hide the rule from it.)
     private const string PartialId = "DBENT001";
@@ -43,6 +42,13 @@ internal static class Diagnostics
     private const DiagnosticSeverity NameTemplateSeverity = DiagnosticSeverity.Error;
     private const string NameTemplateDescription = "DreamBig.Entities names a generated member after its Name template, in which {Entity} stands for the Entity's name and is the only placeholder, so it generates nothing for an Entity with a template, its own or one from the Entity defaults, that does not give a valid C# identifier.";
     private const string NameTemplateHelpLink = HelpLinkBase + NameTemplateId + ".md";
+
+    private const string InitId = "DBENT007";
+    private const string InitTitle = "SetterAccess Init needs C# 9 and IsExternalInit";
+    private const string InitCategory = "Usage";
+    private const DiagnosticSeverity InitSeverity = DiagnosticSeverity.Error;
+    private const string InitDescription = "With SetterAccess Init, DreamBig.Entities generates members with init accessors, which need C# 9 or later and the type System.Runtime.CompilerServices.IsExternalInit, so without them it generates nothing for an Entity whose SetterAccess, its own or the one from the Entity defaults, is Init.";
+    private const string InitHelpLink = HelpLinkBase + InitId + ".md";
 
     public static readonly DiagnosticDescriptor EntityMustBePartial = new(
         id: PartialId,
@@ -148,9 +154,30 @@ internal static class Diagnostics
         description: NameTemplateDescription,
         helpLinkUri: NameTemplateHelpLink);
 
+    public static readonly DiagnosticDescriptor UnavailableInit = new(
+        id: InitId,
+        title: InitTitle,
+        messageFormat: "The Entity '{0}' has SetterAccess 'Init', which needs {1}; add what is missing or choose another SetterAccess",
+        category: InitCategory,
+        defaultSeverity: InitSeverity,
+        isEnabledByDefault: true,
+        description: InitDescription,
+        helpLinkUri: InitHelpLink);
+
+    /// <summary>DBENT007 for the Entity defaults, which belong to no one Entity.</summary>
+    public static readonly DiagnosticDescriptor UnavailableDefaultInit = new(
+        id: InitId,
+        title: InitTitle,
+        messageFormat: "The Entity defaults have SetterAccess 'Init', which needs {0}; add what is missing or choose another SetterAccess",
+        category: InitCategory,
+        defaultSeverity: InitSeverity,
+        isEnabledByDefault: true,
+        description: InitDescription,
+        helpLinkUri: InitHelpLink);
+
     /// <summary>
     /// Every descriptor, for a problem stored as data in a pipeline model: it holds a descriptor's index here, not its
-    /// ID, since DBENT001, DBENT004, DBENT005 and DBENT006 each have two messages.
+    /// ID, since DBENT001 and DBENT004 to DBENT007 each have two messages.
     /// </summary>
     public static ImmutableArray<DiagnosticDescriptor> All { get; } =
     [
@@ -164,5 +191,7 @@ internal static class Diagnostics
         UnsupportedDefaultTimestampType,
         InvalidNameTemplate,
         InvalidDefaultNameTemplate,
+        UnavailableInit,
+        UnavailableDefaultInit,
     ];
 }

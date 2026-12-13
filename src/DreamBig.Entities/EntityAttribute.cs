@@ -37,6 +37,10 @@ namespace DreamBig.Entities;
 /// their own names and reach the renamed members, so code written against them does not change.
 /// </para>
 /// <para>
+/// Make all members <see langword="virtual"/> with <see cref="Virtual"/>, and choose who can set them directly with
+/// <see cref="SetterAccess"/>. The interfaces can always set them.
+/// </para>
+/// <para>
 /// To change a setting for every Entity in the assembly, set it once on
 /// <see cref="EntityDefaultsAttribute">[assembly: EntityDefaults]</see>. A setting you write on <c>[Entity]</c>
 /// overrides the Entity defaults, also when you write its built-in default; one you leave out comes from the Entity
@@ -156,6 +160,24 @@ public sealed class EntityAttribute : Attribute
     /// <see langword="false"/>.
     /// </remarks>
     public Type ConcurrencyTokenType { get; set; } = typeof(byte[]);
+
+    /// <summary>
+    /// Gets or sets whether every generated member is <see langword="virtual"/>, so that a subclass can override them,
+    /// as the lazy-loading proxies of NHibernate do. <see langword="false"/> by default.
+    /// </summary>
+    /// <remarks>It has no effect on a <see langword="sealed"/> Entity, which no subclass can derive from.</remarks>
+    public bool Virtual { get; set; }
+
+    /// <summary>
+    /// Gets or sets who can set the generated members directly: <see cref="SetterAccess.Public"/> (the default),
+    /// <see cref="SetterAccess.Protected"/>, <see cref="SetterAccess.Private"/> or <see cref="SetterAccess.Init"/>.
+    /// </summary>
+    /// <remarks>
+    /// The interfaces, such as <see cref="ITimestamped{TTimestamp}"/>, can set the members whatever you choose, so code
+    /// that stamps Entities through them does not change. <see cref="SetterAccess.Init"/> needs C# 9 and the type
+    /// <c>System.Runtime.CompilerServices.IsExternalInit</c>; without them it is an error (DBENT007).
+    /// </remarks>
+    public SetterAccess SetterAccess { get; set; } = SetterAccess.Public;
 
     /// <summary>
     /// Gets or sets the Name template of <c>Id</c>: the name to generate it under, where <c>{Entity}</c> stands for

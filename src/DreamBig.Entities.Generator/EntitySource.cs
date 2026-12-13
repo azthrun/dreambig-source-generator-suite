@@ -54,7 +54,7 @@ internal static class EntitySource
                 }
 
                 first = false;
-                Member(source, depth + 1, group, member);
+                Member(source, depth + 1, settings, group, member);
             }
         }
 
@@ -190,31 +190,55 @@ internal static class EntitySource
     }
 
     /// <summary>
-    /// Writes one public auto-property with no initialiser. Its docs say what it holds, who sets it, and the interface
-    /// that exposes it for Stamping. A renamed member also gets a forwarder, so the interface still reaches it.
+    /// Writes one public property with no initial value. Its docs say what it holds, who sets it, and the interface
+    /// that exposes it for Stamping. A member that its interface cannot find or set by itself, because it is renamed or
+    /// its setter is not a public <c>set</c>, also gets a forwarder, so Stamping always works.
     /// </summary>
-    private static void Member(StringBuilder source, int depth, MemberGroup group, MemberSpec member)
+    private static void Member(StringBuilder source, int depth, EntitySettings settings, MemberGroup group, MemberSpec member)
     {
+        var isInit = settings.SetterAccess == SetterAccess.Init;
+        var field = "_generated" + member.InterfaceName;
+        if (isInit)
+        {
+            Line(source, depth, $"/// <summary>Holds <see cref=\"{member.Name}\"/>, so that its interface can set it after the Entity is created.</summary>");
+            Line(source, depth, GeneratedCode);
+            Line(source, depth, $"private {member.Type} {field};");
+            source.Append('\n');
+        }
+
+        var accessors = settings.SetterAccess switch
+        {
+            SetterAccess.Public => "get; set;",
+            SetterAccess.Protected => "get; protected set;",
+            SetterAccess.Private => "get; private set;",
+            SetterAccess.Init => $"get => this.{field}; init => this.{field} = value;",
+            _ => throw new InvalidOperationException($"No accessors for {settings.SetterAccess}."),
+        };
         Line(source, depth, $"/// <summary>{member.Summary}</summary>");
         Line(source, depth, $"/// <remarks>{member.SetBy} It is also reachable through <see cref=\"{group.Interface}{{{group.TypeParameter}}}.{member.InterfaceName}\"/>, so one hook that runs when Entities are saved can set it on every Entity that has this Member group with the same type.</remarks>");
         Line(source, depth, GeneratedCode);
-        Line(source, depth, $"public {member.Type} {member.Name} {{ get; set; }}");
-        if (member.Name != member.InterfaceName)
+        Line(source, depth, $"public {(settings.Virtual ? "virtual " : string.Empty)}{member.Type} {member.Name} {{ {accessors} }}");
+        if (member.Name != member.InterfaceName || settings.SetterAccess != SetterAccess.Public)
         {
             source.Append('\n');
-            Forwarder(source, depth, group, member);
+            Forwarder(source, depth, group, member, isInit ? field : member.Name);
         }
     }
 
     /// <summary>
-    /// Writes the explicit interface implementation for a member the interface cannot find by itself. <c>this.</c>
-    /// keeps a member named <c>value</c> or <c>field</c> apart from what those mean inside an accessor.
+    /// Writes the explicit interface implementation for a member the interface cannot find or set by itself.
+    /// <c>this.</c> keeps a member named <c>value</c> or <c>field</c> apart from what those mean inside an accessor.
     /// </summary>
-    private static void Forwarder(StringBuilder source, int depth, MemberGroup group, MemberSpec member)
+    /// <param name="source">The generated source.</param>
+    /// <param name="depth">The indentation of the member.</param>
+    /// <param name="group">The Member group, whose interface is implemented.</param>
+    /// <param name="member">The member to read.</param>
+    /// <param name="setTarget">What the setter assigns: the member, or its backing field when the member is init-only.</param>
+    private static void Forwarder(StringBuilder source, int depth, MemberGroup group, MemberSpec member, string setTarget)
     {
         Line(source, depth, $"/// <summary>Reads and sets <see cref=\"{member.Name}\"/>.</summary>");
         Line(source, depth, GeneratedCode);
-        Line(source, depth, $"{member.Type} {group.Interface}<{group.TypeArgument}>.{member.InterfaceName} {{ get => this.{member.Name}; set => this.{member.Name} = value; }}");
+        Line(source, depth, $"{member.Type} {group.Interface}<{group.TypeArgument}>.{member.InterfaceName} {{ get => this.{member.Name}; set => this.{setTarget} = value; }}");
     }
 
     private static void Line(StringBuilder source, int depth, string text) =>
