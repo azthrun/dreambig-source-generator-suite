@@ -181,6 +181,25 @@ public sealed class EntitiesGeneratorTests
     }
 
     /// <summary>
+    /// Soft delete is opt-in and does not need Timestamps, whose type it shares; only <c>DeletedBy</c> depends on
+    /// another Member group, Actor.
+    /// </summary>
+    [Theory]
+    [InlineData("UseSoftDelete = false", "IHasId<Guid>, ITimestamped<DateTimeOffset>, IActorStamped<string?>", "Guid Id, DateTimeOffset CreatedAt, DateTimeOffset? UpdatedAt, string? CreatedBy, string? UpdatedBy")]
+    [InlineData("UseSoftDelete = true", "IHasId<Guid>, ITimestamped<DateTimeOffset>, IActorStamped<string?>, ISoftDeletable<DateTimeOffset>, IDeletionActorStamped<string?>", "Guid Id, DateTimeOffset CreatedAt, DateTimeOffset? UpdatedAt, string? CreatedBy, string? UpdatedBy, bool IsDeleted, DateTimeOffset? DeletedAt, string? DeletedBy")]
+    [InlineData("UseSoftDelete = true, UseId = false, UseActor = false", "ITimestamped<DateTimeOffset>, ISoftDeletable<DateTimeOffset>", "DateTimeOffset CreatedAt, DateTimeOffset? UpdatedAt, bool IsDeleted, DateTimeOffset? DeletedAt")]
+    [InlineData("UseSoftDelete = true, UseId = false, UseTimestamps = false, UseActor = false", "ISoftDeletable<DateTimeOffset>", "bool IsDeleted, DateTimeOffset? DeletedAt")]
+    [InlineData("UseSoftDelete = true, UseId = false, UseTimestamps = false, UseActor = false, TimestampType = typeof(DateTime), ActorType = typeof(Guid)", "ISoftDeletable<DateTime>", "bool IsDeleted, DateTime? DeletedAt")]
+    [InlineData("UseSoftDelete = true, UseId = false, UseTimestamps = false, TimestampType = typeof(DateTime), ActorType = typeof(Guid)", "IActorStamped<Guid?>, ISoftDeletable<DateTime>, IDeletionActorStamped<Guid?>", "Guid? CreatedBy, Guid? UpdatedBy, bool IsDeleted, DateTime? DeletedAt, Guid? DeletedBy")]
+    public void UseSoftDelete_adds_the_Soft_delete_members_and_interfaces(string settings, string interfaces, string members)
+    {
+        var type = CompileEntity(settings);
+
+        Assert.Equal(interfaces, string.Join(", ", type.Interfaces.Select(ShortName)));
+        Assert.Equal(members, string.Join(", ", type.GetMembers().OfType<IPropertySymbol>().Select(property => $"{ShortName(property.Type)} {property.Name}")));
+    }
+
+    /// <summary>
     /// A reference type is nullable on a member that has no initial value, so the Consumer's compiler reports nothing;
     /// an actor is always nullable, since it may be unknown. A type that is already nullable stays as it is.
     /// </summary>
@@ -364,6 +383,60 @@ public sealed class EntitiesGeneratorTests
     }
 
     /// <summary>
+    /// Stamps both Soft delete interfaces and reads the values back through them and through the members, under the
+    /// canonical names and renamed. Timestamps is off, which must not matter.
+    /// </summary>
+    [Theory]
+    [InlineData("", "IsDeleted", "DeletedAt", "DeletedBy")]
+    [InlineData(", IsDeletedName = \"Is{Entity}Gone\"", "IsOrderGone", "DeletedAt", "DeletedBy")]
+    [InlineData(", DeletedAtName = \"{Entity}Deleted\"", "IsDeleted", "OrderDeleted", "DeletedBy")]
+    [InlineData(", DeletedByName = \"Remover\"", "IsDeleted", "DeletedAt", "Remover")]
+    [InlineData(", IsDeletedName = \"value\", DeletedAtName = \"field\", DeletedByName = \"event\"", "@value", "@field", "@event")]
+    public void Soft_delete_can_be_stamped_through_its_interfaces_whatever_its_members_are_called(string names, string isDeleted, string deletedAt, string deletedBy)
+    {
+        var source = $$"""
+            using System;
+            using DreamBig.Entities;
+
+            namespace Consumer
+            {
+                /// <summary>An Entity with Soft delete and without Timestamps.</summary>
+                [Entity(UseSoftDelete = true, UseTimestamps = false, TimestampType = typeof(DateTime), ActorType = typeof(int){{names}})]
+                public partial class Order { }
+
+                internal static class Probe
+                {
+                    public static string Run()
+                    {
+                        var entity = new Order();
+                        var fresh = $"{entity.{{isDeleted}}}|{entity.{{deletedAt}} is null}|{entity.{{deletedBy}} is null}";
+
+                        ISoftDeletable<DateTime> deletion = entity;
+                        IDeletionActorStamped<int?> actor = entity;
+                        deletion.IsDeleted = true;
+                        deletion.DeletedAt = new DateTime(2026, 6, 7);
+                        actor.DeletedBy = 42;
+
+                        return fresh
+                            + $"\n{deletion.IsDeleted}|{deletion.DeletedAt:yyyy-MM-dd}|{actor.DeletedBy}"
+                            + $"\n{entity.{{isDeleted}}}|{entity.{{deletedAt}}:yyyy-MM-dd}|{entity.{{deletedBy}}}";
+                    }
+                }
+            }
+            """;
+
+        foreach (var version in new[] { LanguageVersion.CSharp8, LanguageVersion.Latest })
+        {
+            var options = GeneratorHarness.ConsumerParseOptions.WithLanguageVersion(version);
+            var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(options, source));
+
+            Assert.Empty(diagnostics);
+            Assert.Empty(GeneratorHarness.Problems(output));
+            Assert.Equal("False|True|True\nTrue|2026-06-07|42\nTrue|2026-06-07|42", GeneratorHarness.Invoke(output, "Consumer.Probe", "Run"));
+        }
+    }
+
+    /// <summary>
     /// Each setting comes from <c>[Entity]</c> if set there, else from the Entity defaults, else it is the built-in
     /// default, also when the value set on <c>[Entity]</c> is the built-in one.
     /// </summary>
@@ -377,12 +450,18 @@ public sealed class EntitiesGeneratorTests
     [InlineData("UseId = true, UseTimestamps = true, UseActor = true", "UseId = false, UseTimestamps = false, UseActor = false", "")]
     [InlineData("IdType = typeof(long), TimestampType = typeof(DateTime), ActorType = typeof(int)", "IdType = typeof(Guid), TimestampType = typeof(DateTimeOffset), ActorType = typeof(string)", "Id: Guid, CreatedAt: DateTimeOffset, UpdatedAt: DateTimeOffset?, CreatedBy: string?, UpdatedBy: string?")]
     [InlineData("UseId = false, IdType = typeof(long)", "UseId = true", "Id: long, CreatedAt: DateTimeOffset, UpdatedAt: DateTimeOffset?, CreatedBy: string?, UpdatedBy: string?")]
+    [InlineData("UseId = false, UseTimestamps = false, UseSoftDelete = true, TimestampType = typeof(DateTime), ActorType = typeof(Guid)", "", "CreatedBy: Guid?, UpdatedBy: Guid?, IsDeleted: bool, DeletedAt: DateTime?, DeletedBy: Guid?")]
+    [InlineData("UseId = false, UseTimestamps = false, UseSoftDelete = true", "UseActor = false", "IsDeleted: bool, DeletedAt: DateTimeOffset?")]
+    [InlineData("UseId = false, UseTimestamps = false, UseActor = false, UseSoftDelete = true", "UseSoftDelete = false", "")]
+    [InlineData("UseId = false, UseTimestamps = false, UseActor = false, UseSoftDelete = false", "UseSoftDelete = true", "IsDeleted: bool, DeletedAt: DateTimeOffset?")]
+    [InlineData("UseId = false, UseTimestamps = false, UseSoftDelete = true, IsDeletedName = \"Gone\", DeletedAtName = \"{Entity}Gone\", DeletedByName = \"Remover\"", "UseActor = true, IsDeletedName = \"IsDeleted\"", "CreatedBy: string?, UpdatedBy: string?, IsDeleted: bool, TargetGone: DateTimeOffset?, Remover: string?")]
     [InlineData("", "", "Id: Guid, CreatedAt: DateTimeOffset, UpdatedAt: DateTimeOffset?, CreatedBy: string?, UpdatedBy: string?")]
     public void Entity_defaults_apply_to_the_settings_an_Entity_does_not_set(string defaults, string settings, string members)
     {
         var type = CompileEntity(settings, $"[assembly: DreamBig.Entities.EntityDefaults({defaults})]");
 
-        Assert.Equal(members, string.Join(", ", type.GetMembers().OfType<IPropertySymbol>().Select(property => $"{property.Name}: {ShortName(property.Type)}")));
+        var properties = type.GetMembers().OfType<IPropertySymbol>().Where(property => property.DeclaredAccessibility == Accessibility.Public);
+        Assert.Equal(members, string.Join(", ", properties.Select(property => $"{property.Name}: {ShortName(property.Type)}")));
     }
 
     /// <summary>A Name template on the Entity defaults is expanded for each Entity; each template is overridden on its own.</summary>
@@ -810,6 +889,7 @@ public sealed class EntitiesGeneratorTests
     [InlineData("[global::DreamBig.Entities.Entity(TimestampType = typeof(int))] public partial struct Target { }", "DBENT002 Target")]
     [InlineData("[global::DreamBig.Entities.Entity(UseTimestamps = false, TimestampType = typeof(int))] file class Target { }", "DBENT001 Target", "DBENT004 Target", "DBENT005 TimestampType = typeof(int)")]
     [InlineData("[global::DreamBig.Entities.Entity(UseId = false, IdName = \"\", UpdatedByName = \"{x}\", TimestampType = typeof(int))] public class Target { }", "DBENT001 Target", "DBENT005 TimestampType = typeof(int)", "DBENT006 IdName = \"\"", "DBENT006 UpdatedByName = \"{x}\"")]
+    [InlineData("[global::DreamBig.Entities.Entity(IsDeletedName = \"\", DeletedAtName = \"a b\", DeletedByName = \"{x}\")] public partial class Target { }", "DBENT006 DeletedAtName = \"a b\"", "DBENT006 DeletedByName = \"{x}\"", "DBENT006 IsDeletedName = \"\"")]
     [InlineData("[global::DreamBig.Entities.Entity(IdName = \"\")] public partial struct Target { }", "DBENT002 Target")]
     [InlineData("file partial class Outer { [global::DreamBig.Entities.Entity] public partial struct Target { } }", "DBENT002 Target")]
     [InlineData("public partial class Outer { [global::DreamBig.Entities.Entity] file partial class Target { } }", "DBENT004 Target")]
@@ -863,6 +943,7 @@ public sealed class EntitiesGeneratorTests
     [InlineData("[global::DreamBig.Entities.Entity(UseActor = false, IdType = typeof(System.Collections.Generic.List<string?>), TimestampType = typeof(System.DateTime))] public partial class Target { }")]
     [InlineData("[global::DreamBig.Entities.Entity(TimestampType = typeof(int))] public partial class Target { }")]
     [InlineData("[global::DreamBig.Entities.Entity(IdName = \"{Entity}Id\", UpdatedByName = \"Editor\")] public partial class Target { }")]
+    [InlineData("[global::DreamBig.Entities.Entity(UseSoftDelete = true, DeletedAtName = \"{Entity}Deleted\")] public partial class Target { }")]
     [InlineData("[global::DreamBig.Entities.Entity(IdName = \"{Entity\")] public partial class Target { }")]
     public void An_unrelated_edit_leaves_the_Entity_model_cached(string declaration)
     {
@@ -891,6 +972,7 @@ public sealed class EntitiesGeneratorTests
     [InlineData("[assembly: DreamBig.Entities.EntityDefaults(TimestampType = typeof(int))]", 0)]
     [InlineData("[assembly: DreamBig.Entities.EntityDefaults(TimestampType = typeof(int))]", 1)]
     [InlineData("[assembly: DreamBig.Entities.EntityDefaults(IdName = \"{Entity}Id\", UpdatedByName = \"Editor\")]", 0)]
+    [InlineData("[assembly: DreamBig.Entities.EntityDefaults(UseSoftDelete = true, DeletedAtName = \"{Entity}Deleted\")]", 0)]
     [InlineData("[assembly: DreamBig.Entities.EntityDefaults(IdName = \"{Entity\")]", 0)]
     [InlineData("internal sealed class NoDefaults;", 0)]
     public void An_unrelated_edit_leaves_the_Entity_defaults_cached(string defaults, int editedFile)

@@ -70,7 +70,7 @@ internal static class EntitySource
 
     /// <summary>
     /// The Member groups the settings leave on, in the order they are emitted: each one's interface goes on the base
-    /// list and its members into the body.
+    /// list and its members into the body. Soft delete is two entries, since <c>DeletedBy</c> has an interface of its own.
     /// </summary>
     private static IEnumerable<MemberGroup> Groups(EntitySettings settings)
     {
@@ -131,6 +131,44 @@ internal static class EntitySource
                         actor,
                         "UpdatedBy",
                         settings.UpdatedByName),
+                ]);
+        }
+
+        if (settings.DeletionTimestampType is { } deletionTimestamp)
+        {
+            yield return new(
+                "global::DreamBig.Entities.ISoftDeletable",
+                "TTimestamp",
+                deletionTimestamp,
+                [
+                    new(
+                        "Gets or sets whether this Entity is deleted.",
+                        "Set it instead of removing the Entity; DreamBig.Entities only declares it.",
+                        "bool",
+                        "IsDeleted",
+                        settings.IsDeletedName),
+                    new(
+                        "Gets or sets when this Entity was deleted, or <see langword=\"null\"/> if it is not deleted.",
+                        "Set it when the Entity is marked as deleted; DreamBig.Entities only declares it.",
+                        deletionTimestamp + "?",
+                        "DeletedAt",
+                        settings.DeletedAtName),
+                ]);
+        }
+
+        if (settings.DeletionActorType is { } deletionActor)
+        {
+            yield return new(
+                "global::DreamBig.Entities.IDeletionActorStamped",
+                "TActor",
+                deletionActor,
+                [
+                    new(
+                        "Gets or sets who deleted this Entity, or <see langword=\"null\"/> if it is not deleted or that is not known.",
+                        "Set it when the Entity is marked as deleted; DreamBig.Entities only declares it.",
+                        deletionActor,
+                        "DeletedBy",
+                        settings.DeletedByName),
                 ]);
         }
     }

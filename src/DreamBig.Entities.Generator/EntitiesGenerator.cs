@@ -7,7 +7,7 @@ namespace DreamBig.Entities.Generator;
 
 /// <summary>
 /// The DreamBig.Entities source generator: gives each <see langword="partial"/> class or record class marked with
-/// <c>[Entity]</c> the Identity, Timestamps and Actor members its settings and the Entity
+/// <c>[Entity]</c> the Identity, Timestamps, Actor and Soft delete members its settings and the Entity
 /// defaults ask for and implements their interfaces.
 /// </summary>
 [Generator(LanguageNames.CSharp)]

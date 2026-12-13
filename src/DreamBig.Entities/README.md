@@ -70,6 +70,8 @@ namespace Shop
 | Timestamps | `DateTimeOffset CreatedAt`, `DateTimeOffset? UpdatedAt` | `ITimestamped<DateTimeOffset>` |
 | Actor | `string? CreatedBy`, `string? UpdatedBy` | `IActorStamped<string?>` |
 
+Soft delete is a fourth Member group, off by default: see [Soft delete](#soft-delete).
+
 The members have public `get` and `set` accessors and no initial values: a new `Order` has an empty `Id`, a default `CreatedAt`, and `null` for the rest. Generating keys and reading the clock stay with your code or your database.
 
 ## Settings
@@ -81,14 +83,18 @@ Every setting is an optional argument of `[Entity]`, where it applies to that En
 | `UseId` | `true` | `false` leaves out `Id` and `IHasId<TId>`. |
 | `UseTimestamps` | `true` | `false` leaves out `CreatedAt`, `UpdatedAt` and `ITimestamped<TTimestamp>`. |
 | `UseActor` | `true` | `false` leaves out `CreatedBy`, `UpdatedBy` and `IActorStamped<TActor>`. |
+| `UseSoftDelete` | `false` | `true` adds [Soft delete](#soft-delete): `IsDeleted`, `DeletedAt` and `ISoftDeletable<TTimestamp>`, and with Actor also `DeletedBy` and `IDeletionActorStamped<TActor>`. |
 | `IdType` | `typeof(Guid)` | The type of `Id`: any type a public property of the Entity can have. |
-| `TimestampType` | `typeof(DateTimeOffset)` | The type of `CreatedAt`, and of `UpdatedAt` as its nullable form: `DateTimeOffset` or `DateTime`. |
-| `ActorType` | `typeof(string)` | The type of `CreatedBy` and `UpdatedBy`, always nullable: any type a public property of the Entity can have. |
+| `TimestampType` | `typeof(DateTimeOffset)` | The type of `CreatedAt`, and of `UpdatedAt` and `DeletedAt` as its nullable form: `DateTimeOffset` or `DateTime`. |
+| `ActorType` | `typeof(string)` | The type of `CreatedBy`, `UpdatedBy` and `DeletedBy`, always nullable: any type a public property of the Entity can have. |
 | `IdName` | `"Id"` | The [Name template](#name-templates) of `Id`. |
 | `CreatedAtName` | `"CreatedAt"` | The Name template of `CreatedAt`. |
 | `UpdatedAtName` | `"UpdatedAt"` | The Name template of `UpdatedAt`. |
 | `CreatedByName` | `"CreatedBy"` | The Name template of `CreatedBy`. |
 | `UpdatedByName` | `"UpdatedBy"` | The Name template of `UpdatedBy`. |
+| `IsDeletedName` | `"IsDeleted"` | The Name template of `IsDeleted`. |
+| `DeletedAtName` | `"DeletedAt"` | The Name template of `DeletedAt`. |
+| `DeletedByName` | `"DeletedBy"` | The Name template of `DeletedBy`. |
 
 ```csharp
 [Entity(IdType = typeof(long), TimestampType = typeof(DateTime), ActorType = typeof(Guid))]
@@ -111,6 +117,42 @@ The interfaces follow the types you choose:
 | `OrderTag` | `DateTimeOffset CreatedAt`, `DateTimeOffset? UpdatedAt` | `ITimestamped<DateTimeOffset>` |
 
 An `Id` of a reference type is nullable, because a new Entity has no `Id` yet: `IdType = typeof(string)` gives `string? Id` and `IHasId<string?>`.
+
+## Soft delete
+
+To mark rows as deleted instead of removing them, switch on `UseSoftDelete`:
+
+```csharp
+[Entity(UseSoftDelete = true)]
+public partial class Document;
+```
+
+On top of its other members, `Document` gets:
+
+| Members | Interface | When |
+| --- | --- | --- |
+| `bool IsDeleted`, `DateTimeOffset? DeletedAt` | `ISoftDeletable<DateTimeOffset>` | Always with Soft delete, also when `UseTimestamps` is `false`. |
+| `string? DeletedBy` | `IDeletionActorStamped<string?>` | Only when the Entity has Actor. |
+
+`DeletedAt` is the nullable form of `TimestampType`, and `DeletedBy` has the type from `ActorType`.
+
+As with the other members, DreamBig.Entities only declares these. Your code marks the Entity instead of deleting it, through the interfaces, and leaves deleted ones out of your queries:
+
+```csharp
+void MarkDeleted(object entity, DateTimeOffset now, string? user)
+{
+    if (entity is ISoftDeletable<DateTimeOffset> deletion)
+    {
+        deletion.IsDeleted = true;
+        deletion.DeletedAt = now;
+    }
+
+    if (entity is IDeletionActorStamped<string?> actor)
+    {
+        actor.DeletedBy = user;
+    }
+}
+```
 
 ## Name templates
 

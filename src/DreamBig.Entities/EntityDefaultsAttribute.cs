@@ -53,6 +53,14 @@ public sealed class EntityDefaultsAttribute : Attribute
     public bool UseActor { get; set; } = true;
 
     /// <summary>
+    /// Gets or sets whether Entities get the Soft delete Member group: <c>IsDeleted</c>, <c>DeletedAt</c> and
+    /// <see cref="ISoftDeletable{TTimestamp}"/>, and, on an Entity that has the Actor Member group, <c>DeletedBy</c> and
+    /// <see cref="IDeletionActorStamped{TActor}"/>. The built-in default is <see langword="false"/>. An Entity overrides
+    /// it with <see cref="EntityAttribute.UseSoftDelete"/>.
+    /// </summary>
+    public bool UseSoftDelete { get; set; }
+
+    /// <summary>
     /// Gets or sets the type of <c>Id</c>, such as <c>typeof(long)</c>: any type a public property of the Entities can
     /// have. The built-in default is <see cref="Guid"/>. An Entity overrides it with <see cref="EntityAttribute.IdType"/>.
     /// </summary>
@@ -60,18 +68,18 @@ public sealed class EntityDefaultsAttribute : Attribute
     public Type IdType { get; set; } = typeof(Guid);
 
     /// <summary>
-    /// Gets or sets the type of <c>CreatedAt</c>, with <c>UpdatedAt</c> as its nullable form:
+    /// Gets or sets the type of <c>CreatedAt</c>, with <c>UpdatedAt</c> and <c>DeletedAt</c> as its nullable form:
     /// <see cref="DateTimeOffset"/> (the built-in default) or <see cref="DateTime"/>. Any other type is an error
     /// (DBENT005). An Entity overrides it with <see cref="EntityAttribute.TimestampType"/>.
     /// </summary>
     public Type TimestampType { get; set; } = typeof(DateTimeOffset);
 
     /// <summary>
-    /// Gets or sets the type of <c>CreatedBy</c> and <c>UpdatedBy</c>, such as your users' key type: any type a public
-    /// property of the Entities can have. The built-in default is <see cref="string"/>. An Entity overrides it with
+    /// Gets or sets the type of <c>CreatedBy</c>, <c>UpdatedBy</c> and <c>DeletedBy</c>, such as your users' key type:
+    /// any type a public property of the Entities can have. The built-in default is <see cref="string"/>. An Entity overrides it with
     /// <see cref="EntityAttribute.ActorType"/>.
     /// </summary>
-    /// <remarks>Both members are nullable, as on <c>[Entity]</c>.</remarks>
+    /// <remarks>These members are nullable, as on <c>[Entity]</c>.</remarks>
     public Type ActorType { get; set; } = typeof(string);
 
     /// <summary>
@@ -109,4 +117,22 @@ public sealed class EntityDefaultsAttribute : Attribute
     /// default is <c>"UpdatedBy"</c>. An Entity overrides it with <see cref="EntityAttribute.UpdatedByName"/>.
     /// </summary>
     public string UpdatedByName { get; set; } = "UpdatedBy";
+
+    /// <summary>
+    /// Gets or sets the Name template of <c>IsDeleted</c>, with the same rules as <see cref="IdName"/>. The built-in
+    /// default is <c>"IsDeleted"</c>. An Entity overrides it with <see cref="EntityAttribute.IsDeletedName"/>.
+    /// </summary>
+    public string IsDeletedName { get; set; } = "IsDeleted";
+
+    /// <summary>
+    /// Gets or sets the Name template of <c>DeletedAt</c>, with the same rules as <see cref="IdName"/>. The built-in
+    /// default is <c>"DeletedAt"</c>. An Entity overrides it with <see cref="EntityAttribute.DeletedAtName"/>.
+    /// </summary>
+    public string DeletedAtName { get; set; } = "DeletedAt";
+
+    /// <summary>
+    /// Gets or sets the Name template of <c>DeletedBy</c>, with the same rules as <see cref="IdName"/>. The built-in
+    /// default is <c>"DeletedBy"</c>. An Entity overrides it with <see cref="EntityAttribute.DeletedByName"/>.
+    /// </summary>
+    public string DeletedByName { get; set; } = "DeletedBy";
 }

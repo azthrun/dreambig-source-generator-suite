@@ -11,21 +11,23 @@ namespace DreamBig.Entities.Generator;
 /// <param name="UseId">Whether the Entity gets the Identity Member group.</param>
 /// <param name="UseTimestamps">Whether the Entity gets the Timestamps Member group.</param>
 /// <param name="UseActor">Whether the Entity gets the Actor Member group.</param>
+/// <param name="UseSoftDelete">Whether the Entity gets the Soft delete Member group.</param>
 /// <param name="IdType">The type of <c>Id</c>, as the generated code writes it.</param>
-/// <param name="TimestampType">The type of <c>CreatedAt</c>, as the generated code writes it.</param>
-/// <param name="ActorType">The type of <c>CreatedBy</c> and <c>UpdatedBy</c>, as the generated code writes it, already nullable.</param>
+/// <param name="TimestampType">The type of <c>CreatedAt</c>, and of <c>UpdatedAt</c> and <c>DeletedAt</c> without its nullable mark, as the generated code writes it.</param>
+/// <param name="ActorType">The type of <c>CreatedBy</c>, <c>UpdatedBy</c> and <c>DeletedBy</c>, as the generated code writes it, already nullable.</param>
 /// <param name="NameTemplates">The Name templates that are set, at most one per setting.</param>
 internal sealed record DeclaredSettings(
     bool? UseId,
     bool? UseTimestamps,
     bool? UseActor,
+    bool? UseSoftDelete,
     string? IdType,
     string? TimestampType,
     string? ActorType,
     EquatableArray<NameTemplate> NameTemplates)
 {
     /// <summary>Nothing set, as when the assembly has no Entity defaults.</summary>
-    public static DeclaredSettings None { get; } = new(null, null, null, null, null, null, default);
+    public static DeclaredSettings None { get; } = new(null, null, null, null, null, null, null, default);
 
     // The names of the attributes' arguments, which the generator cannot take from the attributes: it does not
     // reference the attributes library.
@@ -35,14 +37,28 @@ internal sealed record DeclaredSettings(
     public const string UpdatedAtNameSetting = "UpdatedAtName";
     public const string CreatedByNameSetting = "CreatedByName";
     public const string UpdatedByNameSetting = "UpdatedByName";
+    public const string IsDeletedNameSetting = "IsDeletedName";
+    public const string DeletedAtNameSetting = "DeletedAtName";
+    public const string DeletedByNameSetting = "DeletedByName";
     private const string UseIdSetting = "UseId";
     private const string UseTimestampsSetting = "UseTimestamps";
     private const string UseActorSetting = "UseActor";
+    private const string UseSoftDeleteSetting = "UseSoftDelete";
     private const string IdTypeSetting = "IdType";
     private const string ActorTypeSetting = "ActorType";
 
     /// <summary>The settings that hold a Name template, in the order their members are emitted.</summary>
-    private static readonly string[] NameSettings = [IdNameSetting, CreatedAtNameSetting, UpdatedAtNameSetting, CreatedByNameSetting, UpdatedByNameSetting];
+    private static readonly string[] NameSettings =
+    [
+        IdNameSetting,
+        CreatedAtNameSetting,
+        UpdatedAtNameSetting,
+        CreatedByNameSetting,
+        UpdatedByNameSetting,
+        IsDeletedNameSetting,
+        DeletedAtNameSetting,
+        DeletedByNameSetting,
+    ];
 
     /// <summary>
     /// A type as generated code can refer to it from anywhere, with the nullable annotations inside it, e.g.
@@ -55,6 +71,7 @@ internal sealed record DeclaredSettings(
         Argument(attribute, UseIdSetting) as bool?,
         Argument(attribute, UseTimestampsSetting) as bool?,
         Argument(attribute, UseActorSetting) as bool?,
+        Argument(attribute, UseSoftDeleteSetting) as bool?,
 
         // A new Entity has no Id yet and the generated members have no initialiser, so an Id of a reference type has
         // to be nullable. A value type has its own default and stays as the Consumer wrote it.

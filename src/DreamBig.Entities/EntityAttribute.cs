@@ -17,13 +17,19 @@ namespace DreamBig.Entities;
 /// <see cref="IActorStamped{TActor}"/>.</description></item>
 /// </list>
 /// <para>
+/// With <see cref="UseSoftDelete"/> it also gets Soft delete: <c>IsDeleted</c> (<see cref="bool"/>) and
+/// <c>DeletedAt</c> (<see cref="DateTimeOffset"/>?), through <see cref="ISoftDeletable{TTimestamp}"/>, and, if it has the
+/// Actor group, <c>DeletedBy</c> (<see cref="string"/>?), through <see cref="IDeletionActorStamped{TActor}"/>.
+/// </para>
+/// <para>
 /// Switch a Member group off with <see cref="UseId"/>, <see cref="UseTimestamps"/> or <see cref="UseActor"/>, and
 /// change its type with <see cref="IdType"/>, <see cref="TimestampType"/> or <see cref="ActorType"/>.
 /// </para>
 /// <para>
 /// Rename a member with its Name template: <see cref="IdName"/>, <see cref="CreatedAtName"/>,
-/// <see cref="UpdatedAtName"/>, <see cref="CreatedByName"/> or <see cref="UpdatedByName"/>. The interfaces keep their own
-/// names and reach the renamed members, so code written against them does not change.
+/// <see cref="UpdatedAtName"/>, <see cref="CreatedByName"/>, <see cref="UpdatedByName"/>, <see cref="IsDeletedName"/>,
+/// <see cref="DeletedAtName"/> or <see cref="DeletedByName"/>. The interfaces keep their own names and reach the renamed
+/// members, so code written against them does not change.
 /// </para>
 /// <para>
 /// To change a setting for every Entity in the assembly, set it once on
@@ -76,6 +82,20 @@ public sealed class EntityAttribute : Attribute
     public bool UseActor { get; set; } = true;
 
     /// <summary>
+    /// Gets or sets whether the Entity gets the Soft delete Member group: <c>IsDeleted</c>, <c>DeletedAt</c> and
+    /// <see cref="ISoftDeletable{TTimestamp}"/>, for an Entity that is marked as deleted instead of being removed.
+    /// <see langword="false"/> by default.
+    /// </summary>
+    /// <remarks>
+    /// <c>DeletedAt</c> is the nullable form of <see cref="TimestampType"/>, also when <see cref="UseTimestamps"/> is
+    /// <see langword="false"/>. An Entity that has the Actor Member group (<see cref="UseActor"/>) also gets
+    /// <c>DeletedBy</c>, of the <see cref="ActorType"/>, and <see cref="IDeletionActorStamped{TActor}"/>.
+    /// DreamBig.Entities only declares these members: marking an Entity as deleted and leaving deleted ones out of
+    /// queries stay with your code.
+    /// </remarks>
+    public bool UseSoftDelete { get; set; }
+
+    /// <summary>
     /// Gets or sets the type of <c>Id</c>, such as <c>typeof(long)</c>: any type a public property of the
     /// Entity can have, <see cref="Guid"/> by default.
     /// </summary>
@@ -87,19 +107,23 @@ public sealed class EntityAttribute : Attribute
     public Type IdType { get; set; } = typeof(Guid);
 
     /// <summary>
-    /// Gets or sets the type of <c>CreatedAt</c>, with <c>UpdatedAt</c> as its nullable form:
+    /// Gets or sets the type of <c>CreatedAt</c>, with <c>UpdatedAt</c> and <c>DeletedAt</c> as its nullable form:
     /// <see cref="DateTimeOffset"/> (the default) or <see cref="DateTime"/>. Any other type is an error (DBENT005).
     /// </summary>
-    /// <remarks>The Entity implements <see cref="ITimestamped{TTimestamp}"/> with the same type.</remarks>
+    /// <remarks>
+    /// The Entity implements <see cref="ITimestamped{TTimestamp}"/> and <see cref="ISoftDeletable{TTimestamp}"/>, each
+    /// when it has that Member group, with the same type.
+    /// </remarks>
     public Type TimestampType { get; set; } = typeof(DateTimeOffset);
 
     /// <summary>
-    /// Gets or sets the type of <c>CreatedBy</c> and <c>UpdatedBy</c>, such as your users' key type: any type a
-    /// public property of the Entity can have, <see cref="string"/> by default.
+    /// Gets or sets the type of <c>CreatedBy</c>, <c>UpdatedBy</c> and <c>DeletedBy</c>, such as your users' key type:
+    /// any type a public property of the Entity can have, <see cref="string"/> by default.
     /// </summary>
     /// <remarks>
-    /// Both members are nullable, since an actor may be unknown: <c>typeof(Guid)</c> gives <c>Guid?</c> members, and
-    /// the Entity implements <see cref="IActorStamped{TActor}"/> as <c>IActorStamped&lt;Guid?&gt;</c>.
+    /// These members are nullable, since an actor may be unknown: <c>typeof(Guid)</c> gives <c>Guid?</c> members, and
+    /// the Entity implements <see cref="IActorStamped{TActor}"/> as <c>IActorStamped&lt;Guid?&gt;</c>, and
+    /// <see cref="IDeletionActorStamped{TActor}"/> likewise when it has <c>DeletedBy</c>.
     /// </remarks>
     public Type ActorType { get; set; } = typeof(string);
 
@@ -141,4 +165,25 @@ public sealed class EntityAttribute : Attribute
     /// </summary>
     /// <remarks><see cref="IActorStamped{TActor}.UpdatedBy"/> keeps its name and reads and sets the renamed member.</remarks>
     public string UpdatedByName { get; set; } = "UpdatedBy";
+
+    /// <summary>
+    /// Gets or sets the Name template of <c>IsDeleted</c>, with the same rules as <see cref="IdName"/>.
+    /// <c>"IsDeleted"</c> by default.
+    /// </summary>
+    /// <remarks><see cref="ISoftDeletable{TTimestamp}.IsDeleted"/> keeps its name and reads and sets the renamed member.</remarks>
+    public string IsDeletedName { get; set; } = "IsDeleted";
+
+    /// <summary>
+    /// Gets or sets the Name template of <c>DeletedAt</c>, with the same rules as <see cref="IdName"/>.
+    /// <c>"DeletedAt"</c> by default.
+    /// </summary>
+    /// <remarks><see cref="ISoftDeletable{TTimestamp}.DeletedAt"/> keeps its name and reads and sets the renamed member.</remarks>
+    public string DeletedAtName { get; set; } = "DeletedAt";
+
+    /// <summary>
+    /// Gets or sets the Name template of <c>DeletedBy</c>, with the same rules as <see cref="IdName"/>.
+    /// <c>"DeletedBy"</c> by default.
+    /// </summary>
+    /// <remarks><see cref="IDeletionActorStamped{TActor}.DeletedBy"/> keeps its name and reads and sets the renamed member.</remarks>
+    public string DeletedByName { get; set; } = "DeletedBy";
 }

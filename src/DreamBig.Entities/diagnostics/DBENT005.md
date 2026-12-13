@@ -17,7 +17,7 @@ The message names where the setting is:
 
 ## Rule description
 
-`TimestampType` is the type of `CreatedAt`, and `UpdatedAt` is its nullable form. DreamBig.Entities supports `System.DateTimeOffset` (the default) and `System.DateTime`. Any other type is an error, including `DateOnly`, `long`, a type of your own named `DateTime`, and the nullable `DateTime?`. The setting is checked even when `UseTimestamps` is `false`.
+`TimestampType` is the type of `CreatedAt`, and `UpdatedAt` and `DeletedAt` are its nullable form. DreamBig.Entities supports `System.DateTimeOffset` (the default) and `System.DateTime`. Any other type is an error, including `DateOnly`, `long`, a type of your own named `DateTime`, and the nullable `DateTime?`. The setting is checked even when `UseTimestamps` and `UseSoftDelete` are `false`.
 
 Until this is fixed, nothing is generated for:
 
@@ -28,7 +28,7 @@ Other Entities are not affected.
 
 ## How to fix
 
-Use one of the two supported types, or remove `TimestampType`: an Entity then gets the type from the Entity defaults, or `DateTimeOffset` if they set none. Do not make the type nullable yourself: `UpdatedAt` already is.
+Use one of the two supported types, or remove `TimestampType`: an Entity then gets the type from the Entity defaults, or `DateTimeOffset` if they set none. Do not make the type nullable yourself: `UpdatedAt` and `DeletedAt` already are.
 
 ```csharp
 [Entity(TimestampType = typeof(DateTime))]
@@ -38,4 +38,4 @@ public partial class Order
 }
 ```
 
-If you need another type, such as Unix time in a `long`, switch the group off with `UseTimestamps = false` and declare those members yourself.
+If you need another type, such as Unix time in a `long`, switch Timestamps off with `UseTimestamps = false`, leave Soft delete off, and declare those members yourself.
