@@ -63,10 +63,8 @@ internal sealed record EntityTarget(
         {
             AddPartialProblems(problems, syntax, containing, entityName, cancellationToken);
             AddFileLocalProblems(problems, symbol, syntax, containing, entityName, cancellationToken);
-            problems.AddRange(DeclaredSettings.FindInvalid(context.Attributes[0], cancellationToken).Select(invalid =>
-                invalid.Setting == DeclaredSettings.TimestampTypeSetting
-                    ? new EntityProblem(Diagnostics.UnsupportedTimestampType, invalid.Location, entityName, invalid.Value)
-                    : new EntityProblem(Diagnostics.InvalidNameTemplate, invalid.Location, entityName, invalid.Setting, invalid.Value)));
+            problems.AddRange(DeclaredSettings.FindInvalid(context.Attributes[0], cancellationToken)
+                .Select(invalid => invalid.ToProblem(entityName)));
         }
 
         // The generated code needs C# 8 (nullable reference types); the Entity's own file has the project's version.

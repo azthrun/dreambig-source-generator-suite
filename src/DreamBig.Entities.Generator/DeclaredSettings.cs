@@ -71,6 +71,9 @@ internal sealed record DeclaredSettings(
     /// <summary>The Name template of one setting, or <see langword="null"/> when it is not set.</summary>
     public string? NamePattern(string setting) => NameTemplates.FirstOrDefault(template => template.Setting == setting)?.Pattern;
 
+    /// <summary>Whether the setting holds a Name template.</summary>
+    public static bool IsNameSetting(string setting) => NameSettings.Contains(setting);
+
     /// <summary>Whether the attribute sets the given type or Name template itself, rather than leaving it to a default.</summary>
     public bool Sets(string setting) => setting == TimestampTypeSetting ? TimestampType is not null : NamePattern(setting) is not null;
 
@@ -163,4 +166,18 @@ internal sealed record DeclaredSettings(
 /// <param name="Setting">The argument's name.</param>
 /// <param name="Value">Its value, as a message shows it.</param>
 /// <param name="Location">The whole argument.</param>
-internal sealed record InvalidSetting(string Setting, string Value, Location Location);
+internal sealed record InvalidSetting(string Setting, string Value, Location Location)
+{
+    /// <summary>What to report for the setting.</summary>
+    /// <param name="entityName">The Entity it is set on, or <see langword="null"/> for the Entity defaults.</param>
+    public EntityProblem ToProblem(string? entityName) => Setting switch
+    {
+        DeclaredSettings.TimestampTypeSetting => entityName is null
+            ? new(Diagnostics.UnsupportedDefaultTimestampType, Location, Value)
+            : new(Diagnostics.UnsupportedTimestampType, Location, entityName, Value),
+        _ when DeclaredSettings.IsNameSetting(Setting) => entityName is null
+            ? new(Diagnostics.InvalidDefaultNameTemplate, Location, Setting, Value)
+            : new(Diagnostics.InvalidNameTemplate, Location, entityName, Setting, Value),
+        _ => throw new InvalidOperationException($"No diagnostic covers the setting {Setting}."),
+    };
+}

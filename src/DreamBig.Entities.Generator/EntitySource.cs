@@ -173,7 +173,7 @@ internal static class EntitySource
     /// <param name="Members">The group's members, in the order they are emitted.</param>
     private sealed record MemberGroup(string Interface, string TypeParameter, string TypeArgument, MemberSpec[] Members);
 
-    /// <summary>One generated member: its docs, its type, and its name.</summary>
+    /// <summary>One generated member: its docs, its type, and its names on the interface and on the Entity.</summary>
     /// <param name="Summary">The XML doc summary: what the member holds.</param>
     /// <param name="SetBy">The start of the XML doc remarks: who sets the member.</param>
     /// <param name="Type">The member's type, <c>global::</c>-qualified.</param>

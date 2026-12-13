@@ -10,6 +10,7 @@ Implement #16: let a Consumer rename the Identity, Timestamps and Actor members 
 - A renamed member gets an explicit interface implementation that forwards to it. An Entity without renamed members generates the same code as before (snapshot untouched).
 - DBENT006, with a help page: a template that does not give a valid identifier, reported on the whole argument, for an Entity or for the Entity defaults.
 - Tests through the existing harness, written test-first; README section and XML docs.
+- F1 (review fixes): which diagnostic an invalid setting gets is now decided only in `InvalidSetting.ToProblem`, which throws for a setting it does not know instead of reporting DBENT006; corrected the `MemberSpec` summary.
 
 ## Decisions
 
