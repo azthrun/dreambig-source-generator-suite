@@ -9,6 +9,7 @@ Implement #20: when the Consumer already has a member that the generator would e
 - DBENT007 (warning, on the Entity, lists every skipped member) and DBENT008 (error, on the Consumer's member), each with a help page.
 - A new pipeline step, `EntityParts`, puts an Entity, the Entity defaults and the members the Entity already has together into what is generated and reported.
 - Tests through the existing harness; README section.
+- F1 (review fixes): an obsolete Consumer member no longer gives warnings or errors in the generated code; the Entity's own explicit interface implementations are not generated again; `EntityAttribute` docs, DBENT007, DBENT008 and the README say what happens to a member the Entity already has. The Member group catalogue moved to `MemberGroup.From`, `EntitySource` only renders, and `EntityPart.Resolve` decides each member in a branch of its own.
 
 ## Decisions
 
@@ -18,8 +19,12 @@ Implement #20: when the Consumer already has a member that the generator would e
 - On an error only the interface is left out. The group's other members are still generated, so the Consumer's code that uses them gets no errors of its own.
 - A Consumer member whose type does not exist is left to the compiler's error, as for a missing type in a setting.
 - DBENT007 cannot be turned off with `#pragma`: the pipeline keeps locations as data, so the diagnostic has no syntax tree. Its page says to use `NoWarn`.
+- The forwarder to an obsolete member is itself `[Obsolete]`. A `#pragma` would not cover `[Obsolete(error: true)]` (CS0619), while code in an obsolete member may use any other. Nothing new is reported, since callers bind to the interface's member.
+- An interface member the Entity implements explicitly needs nothing from the generator, so a Consumer member of that name is only kept and listed in DBENT007, whatever its type. A generated member is still declared, but its docs do not say the interface reaches it.
+- `IActorStamped<string>` and `IActorStamped<string?>` are one interface to C#, so an explicit implementation of either counts.
 
 ## Open follow-ups
 
+- An Entity that lists `IActorStamped<string>` (no `?`) on its own base list gets CS8645 there, because the generated part lists `IActorStamped<string?>`.
 - The search for inherited members stops at a base class that is an Entity; what a derived Entity gets there belongs to #21.
-- Concurrency token (#18) was not on `feat/entities` yet. Its member is covered by the same code once its Member group is in `EntitySource.Groups`, where its members need the `new([...])` wrapper the other groups have; a collision test for it is still to be added.
+- Concurrency token (#18) was not on `feat/entities` yet. Its member is covered by the same code once its Member group is in `MemberGroup.From`, where its members need the `new([...])` wrapper the other groups have; a collision test for it is still to be added.

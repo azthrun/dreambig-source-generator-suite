@@ -9,6 +9,114 @@ internal sealed record MemberGroup(string Interface, string TypeParameter, strin
 {
     /// <summary>Whether the Entity implements the interface: not when a member it already has cannot stand in for the group's own.</summary>
     public bool ImplementsInterface { get; init; } = true;
+
+    /// <summary>The interface with its type argument, e.g. <c>global::DreamBig.Entities.IHasId&lt;long&gt;</c>.</summary>
+    public string ImplementedInterface => $"{Interface}<{TypeArgument}>";
+
+    /// <summary>
+    /// The Member groups the settings leave on, in the order they are emitted: each one's interface goes on the base
+    /// list and its members into the body. Soft delete is two entries, since <c>DeletedBy</c> has an interface of its own.
+    /// </summary>
+    public static IEnumerable<MemberGroup> From(EntitySettings settings)
+    {
+        if (settings.IdType is { } id)
+        {
+            yield return new(
+                "global::DreamBig.Entities.IHasId",
+                "TId",
+                id,
+                new([
+                    new(
+                        "Gets or sets the identifier of this Entity.",
+                        "Your code or your database assigns it; DreamBig.Entities only declares it.",
+                        id,
+                        "Id",
+                        settings.IdName),
+                ]));
+        }
+
+        if (settings.TimestampType is { } timestamp)
+        {
+            yield return new(
+                "global::DreamBig.Entities.ITimestamped",
+                "TTimestamp",
+                timestamp,
+                new([
+                    new(
+                        "Gets or sets when this Entity was created.",
+                        "Set it when the Entity is first saved; DreamBig.Entities only declares it.",
+                        timestamp,
+                        "CreatedAt",
+                        settings.CreatedAtName),
+                    new(
+                        "Gets or sets when this Entity was last updated, or <see langword=\"null\"/> if it never was.",
+                        "Set it whenever the Entity is saved again; DreamBig.Entities only declares it.",
+                        timestamp + "?",
+                        "UpdatedAt",
+                        settings.UpdatedAtName),
+                ]));
+        }
+
+        if (settings.ActorType is { } actor)
+        {
+            yield return new(
+                "global::DreamBig.Entities.IActorStamped",
+                "TActor",
+                actor,
+                new([
+                    new(
+                        "Gets or sets who created this Entity, or <see langword=\"null\"/> if that is not known.",
+                        "Set it when the Entity is first saved; DreamBig.Entities only declares it.",
+                        actor,
+                        "CreatedBy",
+                        settings.CreatedByName),
+                    new(
+                        "Gets or sets who last updated this Entity, or <see langword=\"null\"/> if that is not known.",
+                        "Set it whenever the Entity is saved again; DreamBig.Entities only declares it.",
+                        actor,
+                        "UpdatedBy",
+                        settings.UpdatedByName),
+                ]));
+        }
+
+        if (settings.DeletionTimestampType is { } deletionTimestamp)
+        {
+            yield return new(
+                "global::DreamBig.Entities.ISoftDeletable",
+                "TTimestamp",
+                deletionTimestamp,
+                new([
+                    new(
+                        "Gets or sets whether this Entity is deleted.",
+                        "Set it instead of removing the Entity; DreamBig.Entities only declares it.",
+                        "bool",
+                        "IsDeleted",
+                        settings.IsDeletedName),
+                    new(
+                        "Gets or sets when this Entity was deleted, or <see langword=\"null\"/> if it is not deleted.",
+                        "Set it when the Entity is marked as deleted; DreamBig.Entities only declares it.",
+                        deletionTimestamp + "?",
+                        "DeletedAt",
+                        settings.DeletedAtName),
+                ]));
+        }
+
+        if (settings.DeletionActorType is { } deletionActor)
+        {
+            yield return new(
+                "global::DreamBig.Entities.IDeletionActorStamped",
+                "TActor",
+                deletionActor,
+                new([
+                    new(
+                        "Gets or sets who deleted this Entity, or <see langword=\"null\"/> if it is not deleted or that is not known.",
+                        "Set it when the Entity is marked as deleted; DreamBig.Entities only declares it.",
+                        deletionActor,
+                        "DeletedBy",
+                        settings.DeletedByName),
+                ]));
+        }
+    }
 }
 
 /// <summary>One member of a Member group: its docs, its type, and its names on the interface and on the Entity.</summary>
@@ -27,4 +135,10 @@ internal sealed record MemberSpec(string Summary, string SetBy, string Type, str
 
     /// <summary>Whether the member's type differs from <see cref="Type"/> in its nullable annotation, which the forwarder then has to ignore.</summary>
     public bool IgnoresNullability { get; init; }
+
+    /// <summary>Whether the member is obsolete, which the forwarder then has to be too, so that using it gives no warning or error.</summary>
+    public bool IsObsolete { get; init; }
+
+    /// <summary>Whether the Entity itself has an explicit implementation of the interface's member, which need not reach this one.</summary>
+    public bool IsImplementedByEntity { get; init; }
 }

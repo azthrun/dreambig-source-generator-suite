@@ -74,9 +74,9 @@ public sealed class EntitiesGenerator : IIncrementalGenerator
             context.ReportDiagnostic(problem.ToDiagnostic());
         }
 
-        if (part.Groups is { } groups)
+        if (part.IsGenerated)
         {
-            context.AddSource(part.HintName, SourceText.From(EntitySource.Render(part, groups), Encoding.UTF8));
+            context.AddSource(part.HintName, SourceText.From(EntitySource.Render(part), Encoding.UTF8));
         }
     }
 }

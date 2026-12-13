@@ -11,9 +11,26 @@ namespace DreamBig.Entities.Generator;
 /// <param name="Use">What the generated code can do with the member.</param>
 /// <param name="Type">The type of a property or field, as the generated code writes it; <see langword="null"/> for any other member.</param>
 /// <param name="NullableType">The nullable form of a reference type, or <see langword="null"/>.</param>
+/// <param name="IsObsolete">Whether using the member, or an accessor of it, gives the Consumer's own warning or error that it is obsolete.</param>
 /// <param name="Location">The member's name in the Consumer's code, or <see langword="null"/> when it comes from a referenced assembly.</param>
-internal sealed record ConsumerMember(string Name, ConsumerMemberUse Use, string? Type, string? NullableType, LocationInfo? Location)
+internal sealed record ConsumerMember(string Name, ConsumerMemberUse Use, string? Type, string? NullableType, bool IsObsolete, LocationInfo? Location)
 {
+    /// <summary>Whether the type is that of the generated member; <c>string</c> and <c>string?</c> are one type to C#.</summary>
+    public bool HasTypeOf(MemberSpec member) => Type == member.Type || NullableType == member.Type;
+
+    /// <summary>Whether the member can take the place of a generated one, so that the interface reaches it.</summary>
+    public bool CanStandInFor(MemberSpec member) =>
+        Use is ConsumerMemberUse.ReadAndWrite or ConsumerMemberUse.ImplementInterface && HasTypeOf(member);
+
+    /// <summary>The generated member with this one in its place.</summary>
+    public MemberSpec StandInFor(MemberSpec member) => member with
+    {
+        IsGenerated = false,
+        NeedsForwarder = member.NeedsForwarder || Use != ConsumerMemberUse.ImplementInterface || Type != member.Type,
+        IgnoresNullability = Type != member.Type,
+        IsObsolete = IsObsolete,
+    };
+
     /// <summary>
     /// The members declared on the Entity and those it can access on its base classes, at most one per name: the one
     /// that the name means inside the Entity. A base class that is itself an Entity ends the search: what a derived
@@ -66,6 +83,7 @@ internal sealed record ConsumerMember(string Name, ConsumerMemberUse Use, string
                 use,
                 type is null ? null : TypeNames.Display(type),
                 type is { IsReferenceType: true } ? TypeNames.Nullable(type) : null,
+                IsMarkedObsolete(member),
                 location is null ? null : LocationInfo.From(location));
         }
 
@@ -84,6 +102,31 @@ internal sealed record ConsumerMember(string Name, ConsumerMemberUse Use, string
                 : ConsumerMemberUse.ReadAndWrite;
         }
     }
+
+    /// <summary>Whether the member, an accessor of it, or one it overrides is obsolete: the compiler looks at the overridden one.</summary>
+    private static bool IsMarkedObsolete(ISymbol member)
+    {
+        if (HasObsoleteAttribute(member))
+        {
+            return true;
+        }
+
+        for (var property = member as IPropertySymbol; property is not null; property = property.OverriddenProperty)
+        {
+            if (HasObsoleteAttribute(property) || HasObsoleteAttribute(property.GetMethod) || HasObsoleteAttribute(property.SetMethod))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool HasObsoleteAttribute(ISymbol? symbol) =>
+        symbol is not null && symbol.GetAttributes().Any(attribute => IsObsoleteAttribute(attribute.AttributeClass));
+
+    private static bool IsObsoleteAttribute(INamedTypeSymbol? type) =>
+        type is { Name: "ObsoleteAttribute", ContainingType: null, ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } };
 
     private static IMethodSymbol? Accessor(IPropertySymbol property, Func<IPropertySymbol, IMethodSymbol?> accessor)
     {

@@ -11,14 +11,16 @@ namespace DreamBig.Entities.Generator;
 /// <param name="ContainingTypes">The containing types.</param>
 /// <param name="Declaration">The Entity's own declaration.</param>
 /// <param name="HintName">The generated file name.</param>
-/// <param name="Groups">The Member groups the Entity gets, or <see langword="null"/> when the generator gives up on the Entity.</param>
+/// <param name="IsGenerated">Whether the part is generated: not when the generator gives up on the Entity.</param>
+/// <param name="Groups">The Member groups the Entity gets.</param>
 /// <param name="Problems">What to report on the Entity.</param>
 internal sealed record EntityPart(
     string? Namespace,
     EquatableArray<TypeDeclaration> ContainingTypes,
     TypeDeclaration Declaration,
     string HintName,
-    EquatableArray<MemberGroup>? Groups,
+    bool IsGenerated,
+    EquatableArray<MemberGroup> Groups,
     EquatableArray<EntityProblem> Problems)
 {
     public static EntityPart Resolve(EntityTarget target, EntityDefaults defaults)
@@ -27,68 +29,73 @@ internal sealed record EntityPart(
         // As with an invalid setting on [Entity], nothing is generated even if the setting's Member group is off.
         if (!target.Problems.IsEmpty || defaults.Problems.Any(invalid => !target.Settings.Sets(invalid.Setting)))
         {
-            return Create(groups: null, target.Problems);
+            return Create(isGenerated: false, groups: default, target.Problems);
         }
 
-        var settings = EntitySettings.Resolve(target.Name, target.Settings, defaults.Settings);
+        var groups = ImmutableArray.CreateBuilder<MemberGroup>();
+        var kept = new List<string>();
         var problems = ImmutableArray.CreateBuilder<EntityProblem>();
-        var skipped = new List<string>();
-        var groups = EntitySource.Groups(settings).Select(group => Fit(target, group, skipped, problems)).ToImmutableArray();
-        if (skipped.Count > 0)
+        foreach (var group in MemberGroup.From(EntitySettings.Resolve(target.Name, target.Settings, defaults.Settings)))
         {
-            problems.Insert(0, new(Diagnostics.MembersAlreadyDeclared, target.Location, target.DisplayName, string.Join(", ", skipped.Select(name => $"'{name}'"))));
-        }
-
-        return Create(new(groups), new(problems.ToImmutable()));
-
-        EntityPart Create(EquatableArray<MemberGroup>? groups, EquatableArray<EntityProblem> problems) =>
-            new(target.Namespace, target.ContainingTypes, target.Declaration, target.HintName, groups, problems);
-    }
-
-    /// <summary>
-    /// Fits a Member group to the members the Entity already has: one of the right type takes the place of the group's
-    /// own, and one that cannot is a problem and costs the group its interface. The group's other members are generated
-    /// either way, so the Consumer's code that uses them does not get errors too.
-    /// </summary>
-    private static MemberGroup Fit(EntityTarget target, MemberGroup group, List<string> skipped, ImmutableArray<EntityProblem>.Builder problems)
-    {
-        var implementsInterface = true;
-        var members = ImmutableArray.CreateBuilder<MemberSpec>();
-        foreach (var member in group.Members)
-        {
-            var name = member.Name.TrimStart('@');
-            if (target.ConsumerMembers.FirstOrDefault(candidate => candidate.Name == name) is not { } existing)
+            // A member the Entity already has is kept. One that cannot take the place of the group's own costs the group
+            // its interface, but not its other members, so the Consumer's code that uses those does not get errors too.
+            var members = ImmutableArray.CreateBuilder<MemberSpec>();
+            var implementsInterface = true;
+            foreach (var member in group.Members)
             {
-                members.Add(member);
-                continue;
-            }
-
-            var sameType = existing.Type == member.Type || existing.NullableType == member.Type;
-            if (existing.Use == ConsumerMemberUse.Unknown || !sameType || existing.Use == ConsumerMemberUse.None)
-            {
-                implementsInterface = false;
-                if (existing.Use != ConsumerMemberUse.Unknown)
+                var name = member.Name.TrimStart('@');
+                var existing = target.ConsumerMembers.FirstOrDefault(candidate => candidate.Name == name);
+                if (target.ImplementedMembers.Contains($"{group.ImplementedInterface}.{member.InterfaceName}"))
                 {
-                    var location = existing.Location ?? target.Location;
-                    problems.Add(existing.Type is { } type && !sameType
-                        ? new(Diagnostics.MemberHasAnotherType, location, target.DisplayName, name, ForMessage(type), ForMessage(member.Type))
-                        : new(Diagnostics.MemberCannotBeSet, location, target.DisplayName, name));
+                    // The interface needs nothing from a member of this name, so any that the Entity has will do.
+                    if (existing is null)
+                    {
+                        members.Add(member with { NeedsForwarder = false, IsImplementedByEntity = true });
+                    }
+                    else
+                    {
+                        kept.Add(name);
+                    }
+                }
+                else if (existing is null)
+                {
+                    members.Add(member);
+                }
+                else if (existing.CanStandInFor(member))
+                {
+                    kept.Add(name);
+                    members.Add(existing.StandInFor(member));
+                }
+                else
+                {
+                    implementsInterface = false;
+                    if (existing.Use != ConsumerMemberUse.Unknown)
+                    {
+                        problems.Add(CannotStandIn(target, existing, member));
+                    }
                 }
             }
-            else
-            {
-                skipped.Add(name);
-            }
 
-            members.Add(member with
-            {
-                IsGenerated = false,
-                NeedsForwarder = member.NeedsForwarder || existing.Use != ConsumerMemberUse.ImplementInterface || existing.Type != member.Type,
-                IgnoresNullability = existing.Type != member.Type,
-            });
+            groups.Add(group with { Members = new(members.ToImmutable()), ImplementsInterface = implementsInterface });
         }
 
-        return group with { Members = new(members.ToImmutable()), ImplementsInterface = implementsInterface };
+        if (kept.Count > 0)
+        {
+            problems.Insert(0, new(Diagnostics.MembersAlreadyDeclared, target.Location, target.DisplayName, string.Join(", ", kept.Select(name => $"'{name}'"))));
+        }
+
+        return Create(isGenerated: true, new(groups.ToImmutable()), new(problems.ToImmutable()));
+
+        EntityPart Create(bool isGenerated, EquatableArray<MemberGroup> groups, EquatableArray<EntityProblem> problems) =>
+            new(target.Namespace, target.ContainingTypes, target.Declaration, target.HintName, isGenerated, groups, problems);
+    }
+
+    private static EntityProblem CannotStandIn(EntityTarget target, ConsumerMember existing, MemberSpec member)
+    {
+        var location = existing.Location ?? target.Location;
+        return existing.Type is { } type && !existing.HasTypeOf(member)
+            ? new(Diagnostics.MemberHasAnotherType, location, target.DisplayName, existing.Name, ForMessage(type), ForMessage(member.Type))
+            : new(Diagnostics.MemberCannotBeSet, location, target.DisplayName, existing.Name);
     }
 
     private static string ForMessage(string type) => type.Replace("global::", string.Empty);

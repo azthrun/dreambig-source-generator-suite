@@ -26,8 +26,10 @@ public partial class Order
 - The names compared are the ones the Entity ends up with, after its Name templates and the Entity defaults.
 - Your member can be a property or a field, and it does not have to be public: a `private set` limits your own code, while the interface can still set the value.
 - A reference type counts as the same type with and without `?`. If you declare `public string CreatedBy { get; set; }`, the interface still has `string?`, so setting it to `null` through the interface also sets your member to `null`.
+- If your member is `[Obsolete]`, using it through the interface gives no warning.
+- If the Entity has its own explicit implementation of the interface's member, such as `Guid IHasId<Guid>.Id { get; set; }`, the interface uses that one. Your member `Id` is then kept whatever its type, and is listed here too.
 
-A member of another type, or one that cannot be set, is an error instead ([DBENT008](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT008.md)).
+Otherwise, a member of another type, or one that cannot be set, is an error instead ([DBENT008](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT008.md)).
 
 ## How to fix
 

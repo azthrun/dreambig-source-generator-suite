@@ -27,7 +27,7 @@ Your member is kept, and a type cannot have two members with one name, so the in
 | `public static Guid Id { get; set; }` | It does not belong to one Entity. |
 | A method, event or nested type | It holds no value. |
 
-The names compared are the ones the Entity ends up with, after its Name templates and the Entity defaults. A `private` member of a base class does not count, because the Entity cannot see it.
+The names compared are the ones the Entity ends up with, after its Name templates and the Entity defaults. A `private` member of a base class does not count, because the Entity cannot see it. A member is also no error when the Entity implements the interface's member explicitly itself, such as `Guid IHasId<Guid>.Id { get; set; }`: the interface then does not need yours ([DBENT007](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT007.md)).
 
 Until this is fixed, the Entity does not implement the interface of that Member group. The group's other members, and the other Member groups, are still generated.
 
@@ -38,6 +38,7 @@ Do one of these:
 - Make the types match: change the type of your member, or the generated one with `IdType`, `TimestampType` or `ActorType`.
 - Give your member `get` and `set` accessors. The `set` accessor can be `private`, or `protected` in a base class.
 - Keep both, by giving the generated member another name with its Name template.
+- Implement the interface's member yourself, explicitly.
 - Switch the Member group off, such as `[Entity(UseId = false)]`.
 
 ```csharp

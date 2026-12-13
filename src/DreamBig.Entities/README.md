@@ -191,7 +191,7 @@ public partial class Shipment
 }
 ```
 
-`((IHasId<Guid>)shipment).Id = id` sets `shipment.Id`, although its `set` accessor is private. To keep both members, rename the generated one with its [Name template](#name-templates).
+`((IHasId<Guid>)shipment).Id = id` sets `shipment.Id`, although its `set` accessor is private. If you implement an interface member explicitly yourself, such as `Guid IHasId<Guid>.Id { get; set; }`, the interface uses that, and a member of yours named `Id` can have any type. To keep both members, rename the generated one with its [Name template](#name-templates).
 
 ## Entity defaults
 

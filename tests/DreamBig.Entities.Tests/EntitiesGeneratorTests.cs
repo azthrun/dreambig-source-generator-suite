@@ -964,6 +964,118 @@ public sealed class EntitiesGeneratorTests
         Assert.Equal("alice|alice|bob", GeneratorHarness.Invoke(output, "Probe", "Run"));
     }
 
+    /// <summary>
+    /// The generated code that reaches an obsolete member gives no warning or error of its own (CS0612, CS0618, CS0619),
+    /// wherever the attribute is.
+    /// </summary>
+    [Theory]
+    [InlineData("", "[System.Obsolete] public string CreatedBy { get; set; } = \"\";")]
+    [InlineData("", "[System.Obsolete(\"Use Author.\")] public string? CreatedBy { get; private set; }")]
+    [InlineData("", "[System.Obsolete(\"Use Author.\", true)] public string CreatedBy { get; set; } = \"\";")]
+    [InlineData("", "[System.Obsolete(\"Use Author.\", true)] private string? CreatedBy;")]
+    [InlineData("", "public string CreatedBy { [System.Obsolete(\"Use Author.\", true)] get; set; } = \"\";")]
+    [InlineData("", "public string CreatedBy { get; [System.Obsolete] set; } = \"\";")]
+    [InlineData("[System.Obsolete(\"Use Author.\", true)] protected string? CreatedBy { get; set; }", "")]
+    [InlineData("[System.Obsolete] protected virtual string? CreatedBy { get; set; }", "protected override string? CreatedBy { get; set; }")]
+    public void An_obsolete_Consumer_member_stands_in_without_a_warning_in_the_generated_code(string inherited, string declared)
+    {
+        var source = $$"""
+            #pragma warning disable CS0672, CS1591
+            public class Root { {{inherited}} }
+            [DreamBig.Entities.Entity] public partial class Target : Root { {{declared}} }
+            public static class Probe
+            {
+                public static string? Run()
+                {
+                    DreamBig.Entities.IActorStamped<string?> actors = new Target();
+                    actors.CreatedBy = "alice";
+                    return actors.CreatedBy;
+                }
+            }
+            """;
+
+        foreach (var version in new[] { LanguageVersion.CSharp8, LanguageVersion.Latest })
+        {
+            var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(GeneratorHarness.ConsumerParseOptions.WithLanguageVersion(version), source));
+
+            Assert.Equal(["DBENT007 Target"], Reported(diagnostics, source));
+            Assert.Empty(GeneratorHarness.Problems(output));
+            Assert.Equal("alice", GeneratorHarness.Invoke(output, "Probe", "Run"));
+        }
+    }
+
+    /// <summary>
+    /// The Entity's own explicit interface implementation is not generated again, whether or not it names the interface
+    /// on its base list. The interface then does not need a member of the generated one's name, so any such member is
+    /// only kept.
+    /// </summary>
+    [Theory]
+    [InlineData("", " : DreamBig.Entities.IHasId<System.Guid>", "public System.Guid Id { get; private set; }", "Id", "DBENT007 Target")]
+    [InlineData("", "", "public System.Guid Id { get; private set; }", "Id", "DBENT007 Target")]
+    [InlineData("", "", "public string Id => Key.ToString(); public System.Guid Key { get; set; }", "Key", "DBENT007 Target")]
+    [InlineData("", "", "public System.Guid Id => Key; private System.Guid Key;", "Key", "DBENT007 Target")]
+    [InlineData("IdName = \"OrderId\"", " : DreamBig.Entities.IHasId<System.Guid>", "", "OrderId")]
+    [InlineData("IdName = \"OrderId\"", "", "public int OrderId => 1; private System.Guid Key;", "Key", "DBENT007 Target")]
+    [InlineData("", "", "", "Id")]
+    public void An_explicit_interface_implementation_of_the_Entity_is_not_generated_again(string settings, string interfaces, string members, string target, params string[] expected)
+    {
+        var source = $$"""
+            #pragma warning disable CS1591
+            [DreamBig.Entities.Entity({{settings}})]
+            public partial class Target{{interfaces}}
+            {
+                {{members}}
+                System.Guid DreamBig.Entities.IHasId<System.Guid>.Id { get => {{target}}; set => {{target}} = value; }
+            }
+            public static class Probe
+            {
+                public static string Run()
+                {
+                    DreamBig.Entities.IHasId<System.Guid> entity = new Target();
+                    entity.Id = new System.Guid("00000000-0000-0000-0000-000000000001");
+                    return entity.Id.ToString("N").TrimStart('0');
+                }
+            }
+            """;
+
+        var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+
+        Assert.Equal(expected, Reported(diagnostics, source));
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Equal("1", GeneratorHarness.Invoke(output, "Probe", "Run"));
+        Assert.DoesNotContain("IHasId{TId}", Assert.Single(driver.GetRunResult().GeneratedTrees).ToString(), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Only the interface member that the generator would implement counts: the group's other members, and the same
+    /// interface with another type argument, are generated as usual.
+    /// </summary>
+    [Theory]
+    [InlineData("string? DreamBig.Entities.IActorStamped<string?>.CreatedBy { get; set; }", "UpdatedBy")]
+    [InlineData("\n#nullable disable\nstring DreamBig.Entities.IActorStamped<string>.CreatedBy { get; set; }\n#nullable enable\n", "UpdatedBy")]
+    [InlineData("int DreamBig.Entities.IActorStamped<int>.CreatedBy { get; set; } int DreamBig.Entities.IActorStamped<int>.UpdatedBy { get; set; }", "CreatedBy", "UpdatedBy")]
+    public void Only_the_interface_members_the_Entity_implements_are_left_out(string declared, params string[] expected)
+    {
+        var interfaces = declared.Contains("<int>", StringComparison.Ordinal) ? " : DreamBig.Entities.IActorStamped<int>" : string.Empty;
+        var source = $$"""
+            #pragma warning disable CS1591
+            [DreamBig.Entities.Entity(CreatedByName = "Author", UpdatedByName = "Editor", UseId = false, UseTimestamps = false)]
+            public partial class Target{{interfaces}} { {{declared}} }
+            """;
+
+        var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+
+        Assert.Empty(diagnostics);
+        Assert.Empty(GeneratorHarness.Problems(output));
+        var forwarders = Assert.Single(driver.GetRunResult().GeneratedTrees).GetRoot(TestContext.Current.CancellationToken)
+            .DescendantNodes()
+            .OfType<PropertyDeclarationSyntax>()
+            .Where(property => property.ExplicitInterfaceSpecifier is not null)
+            .Select(property => property.Identifier.ValueText);
+        Assert.Equal(["Author", "Editor"], GeneratedProperties(driver));
+        Assert.Equal(expected, forwarders);
+    }
+
     /// <summary>The name that collides can come from the Entity defaults, and differ per Entity.</summary>
     [Fact]
     public void Collisions_are_found_under_the_names_from_the_Entity_defaults()
@@ -1162,14 +1274,26 @@ public sealed class EntitiesGeneratorTests
     public void A_member_of_a_base_class_that_is_an_Entity_is_not_reported_as_a_collision()
     {
         const string Source = """
+            #pragma warning disable CS1591
             [DreamBig.Entities.Entity] public partial class Animal { public int Id { get; set; } }
             [DreamBig.Entities.Entity] public partial class Dog : Animal { }
             """;
 
-        var (_, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(Source));
+        var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(Source));
 
         Assert.Equal(["DBENT008 Id"], Reported(diagnostics, Source));
         Assert.Contains("'Animal'", Assert.Single(diagnostics).GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+
+        // A derived Entity still generates the members it inherits again, which hides them. Derived Entities are issue 21;
+        // it replaces this with no problems at all.
+        Assert.Equal(
+            ["Id", "CreatedAt", "UpdatedAt", "CreatedBy", "UpdatedBy"],
+            GeneratorHarness.Problems(output).Select(problem =>
+            {
+                Assert.Equal("CS0108", problem.Id);
+                Assert.EndsWith("Dog.ENT.g.cs", problem.Location.SourceTree!.FilePath, StringComparison.Ordinal);
+                return problem.Location.SourceTree.GetText(TestContext.Current.CancellationToken).ToString(problem.Location.SourceSpan);
+            }));
     }
 
     /// <summary>

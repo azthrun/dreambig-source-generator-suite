@@ -16,6 +16,7 @@ namespace DreamBig.Entities.Generator;
 /// <param name="DisplayName">The Entity's name as a message shows it, with its namespace and containing types.</param>
 /// <param name="Location">The Entity's name in the Consumer's code.</param>
 /// <param name="ConsumerMembers">The members the Entity already has, which the generated ones must not collide with.</param>
+/// <param name="ImplementedMembers">The interface members the Entity implements explicitly, as the generated code writes them, e.g. <c>global::DreamBig.Entities.IHasId&lt;long&gt;.Id</c>.</param>
 /// <param name="Settings">The settings written on <c>[Entity]</c> itself, without the Entity defaults.</param>
 /// <param name="HintName">Generated file name: the namespace-qualified metadata name, then <c>.ENT.g.cs</c>.</param>
 /// <param name="Problems">Why the generator cannot extend the Entity; when any, it reports them and generates nothing.</param>
@@ -27,6 +28,7 @@ internal sealed record EntityTarget(
     string DisplayName,
     LocationInfo Location,
     EquatableArray<ConsumerMember> ConsumerMembers,
+    EquatableArray<string> ImplementedMembers,
     DeclaredSettings Settings,
     string HintName,
     EquatableArray<EntityProblem> Problems)
@@ -90,9 +92,29 @@ internal sealed record EntityTarget(
             entityName,
             LocationInfo.From(syntax.Identifier.GetLocation()),
             ConsumerMember.FindAll(symbol, context.Attributes[0].AttributeClass!, context.SemanticModel.Compilation, cancellationToken),
+            new([.. FindImplementedMembers(symbol)]),
             DeclaredSettings.From(context.Attributes[0]),
             $"{namespacePrefix}{metadataName}.ENT.g.cs",
             new(problems.ToImmutable()));
+    }
+
+    /// <summary>
+    /// A type argument of a reference type is listed with and without <c>?</c>: they are one interface to C#, which
+    /// allows only one implementation of its members.
+    /// </summary>
+    private static IEnumerable<string> FindImplementedMembers(INamedTypeSymbol entity)
+    {
+        foreach (var implemented in entity.GetMembers().OfType<IPropertySymbol>().SelectMany(property => property.ExplicitInterfaceImplementations))
+        {
+            var type = implemented.ContainingType;
+            yield return $"{TypeNames.Display(type)}.{implemented.Name}";
+
+            if (type.TypeArguments.Any(argument => argument.IsReferenceType))
+            {
+                var annotations = type.TypeArguments.Select(argument => argument.IsReferenceType ? NullableAnnotation.Annotated : argument.NullableAnnotation);
+                yield return $"{TypeNames.Display(type.ConstructedFrom.Construct(type.TypeArguments, [.. annotations]))}.{implemented.Name}";
+            }
+        }
     }
 
     private static void AddPartialProblems(

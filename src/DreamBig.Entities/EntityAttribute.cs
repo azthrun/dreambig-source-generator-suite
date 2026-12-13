@@ -32,6 +32,12 @@ namespace DreamBig.Entities;
 /// members, so code written against them does not change.
 /// </para>
 /// <para>
+/// A member the Entity already has under the name of one of these, its own or inherited from a base class that is not
+/// an Entity, is kept. One of the same type that the Entity can read and set takes the generated member's place, with a
+/// warning (DBENT007), and the interface reaches it. Any other is an error (DBENT008), and the Entity does not get the
+/// interface of that Member group, unless it implements that interface member explicitly itself.
+/// </para>
+/// <para>
 /// To change a setting for every Entity in the assembly, set it once on
 /// <see cref="EntityDefaultsAttribute">[assembly: EntityDefaults]</see>. A setting you write on <c>[Entity]</c>
 /// overrides the Entity defaults, also when you write its built-in default; one you leave out comes from the Entity
