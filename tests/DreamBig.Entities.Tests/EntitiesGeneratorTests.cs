@@ -1154,38 +1154,73 @@ public sealed class EntitiesGeneratorTests
         Assert.Equal("Third.ENT.g.cs", Path.GetFileName(Assert.Single(driver.GetRunResult().GeneratedTrees).FilePath));
     }
 
+    private const string InitArgument = "SetterAccess = DreamBig.Entities.SetterAccess.Init";
+    private const string InitEntity = $$"""
+        /// <summary>An init-only Entity.</summary>
+        [DreamBig.Entities.Entity({{InitArgument}})]
+        public partial class Target { }
+        """;
+
     /// <summary>
-    /// The compiler takes <c>IsExternalInit</c> from wherever the project can use it, so a project on an older framework
-    /// can declare it itself. An internal one in a library is of no use to the project, and many libraries have one.
+    /// The compiler takes <c>IsExternalInit</c> from the project, else from the framework, else from the one library
+    /// that has a usable one, so a project on an older framework can always declare it itself.
     /// </summary>
     [Theory]
-    [InlineData("project", "internal", true)]
-    [InlineData("library", "public", true)]
-    [InlineData("library", "internal", false)]
-    public void SetterAccess_Init_works_on_an_older_framework_when_the_project_can_use_an_IsExternalInit(string declaredIn, string access, bool works)
+    [InlineData(true, true)]
+    [InlineData(true, true, "public", "public")]
+    [InlineData(true, false, "public")]
+    [InlineData(true, false, "public", "internal")]
+    [InlineData(false, false, "public")]
+    [InlineData(false, false, "public", "public")]
+    public void SetterAccess_Init_works_where_the_compiler_finds_an_IsExternalInit(bool netStandard20, bool inProject, params string[] inLibraries)
     {
-        var isExternalInit = $$"""
+        var (output, diagnostics, driver) = GeneratorHarness.Run(CompileInitEntity(netStandard20, inProject, inLibraries));
+
+        Assert.Empty(diagnostics);
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Single(driver.GetRunResult().GeneratedTrees);
+    }
+
+    /// <summary>
+    /// An internal one in a library is of no use to the project, and many libraries have one. Of two public ones the
+    /// compiler takes neither.
+    /// </summary>
+    [Theory]
+    [InlineData("internal")]
+    [InlineData("public", "public")]
+    public void Reports_DBENT007_where_the_compiler_cannot_use_the_IsExternalInit_of_the_libraries(params string[] inLibraries)
+    {
+        var (output, diagnostics, driver) = GeneratorHarness.Run(CompileInitEntity(netStandard20: true, inProject: false, inLibraries));
+
+        AssertReported(Assert.Single(diagnostics), "DBENT007", InitEntity, InitArgument, line: 1, "[DreamBig.Entities.Entity(".Length);
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Empty(driver.GetRunResult().GeneratedTrees);
+    }
+
+    /// <summary>
+    /// Compiles <see cref="InitEntity"/> with C# 9, with an <c>IsExternalInit</c> in the project if asked, and one of the
+    /// given accessibility in each of the libraries it references.
+    /// </summary>
+    private static CSharpCompilation CompileInitEntity(bool netStandard20, bool inProject, string[] inLibraries)
+    {
+        var options = GeneratorHarness.ConsumerParseOptions.WithLanguageVersion(LanguageVersion.CSharp9);
+
+        return Compile(inProject ? [InitEntity, IsExternalInit("internal")] : [InitEntity])
+            .AddReferences(inLibraries.Select((access, i) => Compile(IsExternalInit(access)).WithAssemblyName($"Library{i}").ToMetadataReference()));
+
+        CSharpCompilation Compile(params string[] sources)
+        {
+            var compilation = GeneratorHarness.Compile(options, sources);
+            return netStandard20 ? GeneratorHarness.OnNetStandard20(compilation) : compilation;
+        }
+
+        static string IsExternalInit(string access) => $$"""
             namespace System.Runtime.CompilerServices
             {
                 /// <summary>Lets the compiler accept init accessors.</summary>
                 {{access}} static class IsExternalInit { }
             }
             """;
-        const string Entity = """
-            /// <summary>An init-only Entity.</summary>
-            [DreamBig.Entities.Entity(SetterAccess = DreamBig.Entities.SetterAccess.Init)]
-            public partial class Target { }
-            """;
-
-        var options = GeneratorHarness.ConsumerParseOptions.WithLanguageVersion(LanguageVersion.CSharp9);
-        var compilation = declaredIn == "project"
-            ? GeneratorHarness.OnNetStandard20(GeneratorHarness.Compile(options, Entity, isExternalInit))
-            : GeneratorHarness.OnNetStandard20(GeneratorHarness.Compile(options, Entity))
-                .AddReferences(GeneratorHarness.OnNetStandard20(GeneratorHarness.Compile(options, isExternalInit)).WithAssemblyName("Library").ToMetadataReference());
-        var (output, diagnostics, _) = GeneratorHarness.Run(compilation);
-
-        Assert.Equal(works ? [] : ["DBENT007"], diagnostics.Select(diagnostic => diagnostic.Id));
-        Assert.Empty(GeneratorHarness.Problems(output));
     }
 
     /// <summary>A setting that is not one of the choices counts as not set: the compiler allows the cast, and the next setting in line applies.</summary>

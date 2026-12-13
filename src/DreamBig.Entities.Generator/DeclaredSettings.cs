@@ -153,13 +153,28 @@ internal sealed record DeclaredSettings(
             missing.Add($"C# 9 or later (the project uses C# {languageVersion.ToDisplayString()})");
         }
 
-        // The compiler needs the type to exist where the project can use it. Many libraries have an internal one.
-        if (!compilation.GetTypesByMetadataName(IsExternalInitType).Any(type => compilation.IsSymbolAccessibleWithin(type, compilation.Assembly)))
+        if (!HasIsExternalInit(compilation))
         {
             missing.Add($"the type {IsExternalInitType} (declare it in the project)");
         }
 
         return string.Join(" and ", missing);
+    }
+
+    /// <summary>
+    /// Whether the compiler finds an <c>IsExternalInit</c>: the project's own, else the framework's, else the only one
+    /// the project can use in a library. Many libraries have an internal one; of two public ones it takes neither.
+    /// </summary>
+    private static bool HasIsExternalInit(Compilation compilation)
+    {
+        var usable = compilation.GetTypesByMetadataName(IsExternalInitType)
+            .Where(type => compilation.IsSymbolAccessibleWithin(type, compilation.Assembly))
+            .Select(type => type.ContainingAssembly)
+            .ToList();
+
+        return usable.Count == 1
+            || usable.Contains(compilation.Assembly, SymbolEqualityComparer.Default)
+            || usable.Contains(compilation.ObjectType.ContainingAssembly, SymbolEqualityComparer.Default);
     }
 
     private static Location LocationOf(AttributeData attribute, string setting, CancellationToken cancellationToken)
@@ -234,23 +249,23 @@ internal sealed record DeclaredSettings(
 
 /// <summary>An attribute argument with a value its setting cannot have. Not for a pipeline model, since it holds a <see cref="Microsoft.CodeAnalysis.Location"/>.</summary>
 /// <param name="Setting">The argument's name.</param>
-/// <param name="Value">Its value, as a message shows it; for <c>SetterAccess</c>, where only <c>Init</c> can be invalid, what the project lacks for it.</param>
+/// <param name="Detail">The part of the message that explains what is wrong with the argument, e.g. its value or what the project lacks for it.</param>
 /// <param name="Location">The whole argument.</param>
-internal sealed record InvalidSetting(string Setting, string Value, Location Location)
+internal sealed record InvalidSetting(string Setting, string Detail, Location Location)
 {
     /// <summary>What to report for the setting.</summary>
     /// <param name="entityName">The Entity it is set on, or <see langword="null"/> for the Entity defaults.</param>
     public EntityProblem ToProblem(string? entityName) => Setting switch
     {
         DeclaredSettings.TimestampTypeSetting => entityName is null
-            ? new(Diagnostics.UnsupportedDefaultTimestampType, Location, Value)
-            : new(Diagnostics.UnsupportedTimestampType, Location, entityName, Value),
+            ? new(Diagnostics.UnsupportedDefaultTimestampType, Location, Detail)
+            : new(Diagnostics.UnsupportedTimestampType, Location, entityName, Detail),
         DeclaredSettings.SetterAccessSetting => entityName is null
-            ? new(Diagnostics.UnavailableDefaultInit, Location, Value)
-            : new(Diagnostics.UnavailableInit, Location, entityName, Value),
+            ? new(Diagnostics.UnavailableDefaultInit, Location, Detail)
+            : new(Diagnostics.UnavailableInit, Location, entityName, Detail),
         _ when DeclaredSettings.IsNameSetting(Setting) => entityName is null
-            ? new(Diagnostics.InvalidDefaultNameTemplate, Location, Setting, Value)
-            : new(Diagnostics.InvalidNameTemplate, Location, entityName, Setting, Value),
+            ? new(Diagnostics.InvalidDefaultNameTemplate, Location, Setting, Detail)
+            : new(Diagnostics.InvalidNameTemplate, Location, entityName, Setting, Detail),
         _ => throw new InvalidOperationException($"No diagnostic covers the setting {Setting}."),
     };
 }

@@ -20,7 +20,13 @@ The message names where the setting is and what the project lacks, one of these 
 With `SetterAccess.Init` the generated members have `init` accessors. The compiler accepts those only when:
 
 - the project uses C# 9 or later;
-- it can use the type `System.Runtime.CompilerServices.IsExternalInit`. .NET 5 and later have it; .NET Framework, .NET Standard and .NET Core 3.1 do not. An `internal` one in a library the project references does not count.
+- it can use the type `System.Runtime.CompilerServices.IsExternalInit`. .NET 5 and later have it; .NET Framework, .NET Standard and .NET Core 3.1 do not.
+
+These do not count as having the type:
+
+- An `internal` one in a library the project references.
+- A `public` one in each of two or more libraries, when neither the project nor the framework has it: the compiler does not choose between them.
+- One that another source generator adds, such as PolySharp: source generators cannot see each other's output.
 
 Until this is fixed, nothing is generated for:
 
@@ -47,6 +53,8 @@ namespace System.Runtime.CompilerServices
     internal static class IsExternalInit { }
 }
 ```
+
+The compiler prefers the project's own type, so this also works when libraries have one. With PolySharp it is safe too: PolySharp does not generate a type that the project already declares. If another source generator adds the type anyway, the compiler reports a duplicate (CS0101); turn the type off in that generator.
 
 Or choose another setter. With `SetterAccess.Private`, for example, only the Entity itself can set its members directly, and code that stamps it through the interfaces works the same:
 
