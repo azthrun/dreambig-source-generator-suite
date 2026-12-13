@@ -191,7 +191,7 @@ public partial class Shipment
 }
 ```
 
-`((IHasId<Guid>)shipment).Id = id` sets `shipment.Id`, although its `set` accessor is private. If you implement an interface member explicitly yourself, such as `Guid IHasId<Guid>.Id { get; set; }`, the interface uses that, and a member of yours named `Id` can have any type. To keep both members, rename the generated one with its [Name template](#name-templates).
+`((IHasId<Guid>)shipment).Id = id` sets `shipment.Id`, although its `set` accessor is private. If you implement an interface member explicitly yourself, such as `Guid IHasId<Guid>.Id { get; set; }`, the interface uses that, and a member of yours named `Id` can have any type; DBENT007 still lists it. To keep both members, rename the generated one with its [Name template](#name-templates).
 
 ## Entity defaults
 
@@ -267,5 +267,5 @@ An Entity with other types implements the interfaces with those types, so match 
 | [DBENT004](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT004.md) | Error | The Entity, or a type containing it, has the `file` modifier. |
 | [DBENT005](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT005.md) | Error | `TimestampType`, on an Entity or on the Entity defaults, is not `DateTimeOffset` or `DateTime`. |
 | [DBENT006](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT006.md) | Error | A Name template, on an Entity or on the Entity defaults, does not give a valid C# identifier. |
-| [DBENT007](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT007.md) | Warning | The Entity already has a member with the name and type of a generated one, which is then not generated. |
-| [DBENT008](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT008.md) | Error | The Entity already has a member with the name of a generated one, but of another type, or one that cannot be read and set. |
+| [DBENT007](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT007.md) | Warning | The Entity already has a member with the name and type of a generated one, which is then not generated. The type does not matter when the Entity implements the interface's member explicitly itself. |
+| [DBENT008](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT008.md) | Error | The Entity already has a member with the name of a generated one, but of another type, or one that cannot be read and set. It is no error when the Entity implements the interface's member explicitly itself. |

@@ -8,7 +8,7 @@
 
 ## Cause
 
-An Entity declares a member with the same name and type as one DreamBig.Entities would generate, or inherits one from a base class that is not an Entity. The warning is on the Entity's name, once per Entity, and lists every such member: "The Entity 'Order' already has 'Id', 'CreatedBy', which DreamBig.Entities therefore does not generate; remove your own declaration to get the generated member, or use a Name template to give the generated member another name".
+An Entity declares a member with the same name and type as one DreamBig.Entities would generate, or inherits one from a base class that is not an Entity. The type does not matter when the Entity implements the interface's member explicitly itself. The warning is on the Entity's name, once per Entity, and lists every such member: "The Entity 'Order' already has 'Id', 'CreatedBy', which DreamBig.Entities therefore does not generate; remove your own declaration to get the generated member, or use a Name template to give the generated member another name".
 
 ## Rule description
 

@@ -10,6 +10,7 @@ Implement #20: when the Consumer already has a member that the generator would e
 - A new pipeline step, `EntityParts`, puts an Entity, the Entity defaults and the members the Entity already has together into what is generated and reported.
 - Tests through the existing harness; README section.
 - F1 (review fixes): an obsolete Consumer member no longer gives warnings or errors in the generated code; the Entity's own explicit interface implementations are not generated again; `EntityAttribute` docs, DBENT007, DBENT008 and the README say what happens to a member the Entity already has. The Member group catalogue moved to `MemberGroup.From`, `EntitySource` only renders, and `EntityPart.Resolve` decides each member in a branch of its own.
+- F2 (review fixes): the DBENT007 and DBENT008 descriptions, help pages and README rows now say that a member's type does not matter when the Entity implements the interface's member explicitly itself.
 
 ## Decisions
 

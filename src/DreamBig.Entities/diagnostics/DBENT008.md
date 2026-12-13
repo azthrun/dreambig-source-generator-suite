@@ -8,7 +8,7 @@
 
 ## Cause
 
-An Entity declares a member with the name of one DreamBig.Entities would generate, or inherits one from a base class that is not an Entity, and that member cannot take its place. The error is on the name of your member, or on the Entity's name when the member comes from another assembly.
+An Entity declares a member with the name of one DreamBig.Entities would generate, or inherits one from a base class that is not an Entity, and that member cannot take its place. It does not have to when the Entity implements the interface's member explicitly itself. The error is on the name of your member, or on the Entity's name when the member comes from another assembly.
 
 The message says why:
 

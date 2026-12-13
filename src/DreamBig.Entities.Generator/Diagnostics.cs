@@ -48,7 +48,7 @@ internal static class Diagnostics
     private const string UnusableMemberTitle = "A member of the Entity cannot take the place of the generated one";
     private const string UnusableMemberCategory = "Usage";
     private const DiagnosticSeverity UnusableMemberSeverity = DiagnosticSeverity.Error;
-    private const string UnusableMemberDescription = "A member the Entity declares or inherits, with the name of one DreamBig.Entities would generate, has to have the generated member's type and be a property or field the Entity can read and set. Otherwise the Entity does not get the interface of that Member group.";
+    private const string UnusableMemberDescription = "A member the Entity declares or inherits, with the name of one DreamBig.Entities would generate, has to have the generated member's type and be a property or field the Entity can read and set. Otherwise the Entity does not get the interface of that Member group. Neither is needed when the Entity implements the interface's member explicitly itself.";
     private const string UnusableMemberHelpLink = HelpLinkBase + UnusableMemberId + ".md";
 
     public static readonly DiagnosticDescriptor EntityMustBePartial = new(
@@ -163,7 +163,7 @@ internal static class Diagnostics
         category: "Usage",
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
-        description: "A member the Entity declares or inherits, with the name and type of one DreamBig.Entities would generate, takes its place: it is not generated, and the Member group's interface reaches the existing member.",
+        description: "A member the Entity declares or inherits, with the name and type of one DreamBig.Entities would generate, takes its place: it is not generated, and the Member group's interface reaches the existing member. When the Entity implements the interface's member explicitly itself, the interface uses that one, and the existing member can have any type.",
         helpLinkUri: HelpLinkBase + "DBENT007.md");
 
     public static readonly DiagnosticDescriptor MemberHasAnotherType = new(
