@@ -18,9 +18,9 @@ Implement #17: an opt-in Soft delete Member group (`UseSoftDelete`) with `IsDele
 - Soft-delete members come after the Actor members, so the generated code of an Entity without Soft delete does not change (snapshot untouched).
 - No diagnostic when `DeletedByName` is set but Actor is off: the name has no effect, as with the other templates of a group that is off.
 - No new snapshot: Verify snapshot 3 (Soft delete with a Concurrency token) goes to whichever of #17 and #18 lands second, and #18 is still open.
+- `GLOSSARY.md` and ADR 0009 gave each Member group one interface; the maintainer decided to reword both to allow the second one of Soft delete.
 
 ## Open follow-ups
 
 - #18 adds Verify snapshot 3.
-- `GLOSSARY.md` says a Member group is exposed through one interface, and ADR 0009 says "one generic interface per Member group"; Soft delete has two, as the spec (#12) asks, which contradicts both. The wording of both needs a decision by the maintainer.
 - The new names can clash with other members like the existing ones can (#28).
