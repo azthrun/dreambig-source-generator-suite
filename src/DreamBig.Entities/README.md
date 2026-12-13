@@ -82,7 +82,7 @@ Every setting is an optional argument of `[Entity]`, where it applies to that En
 | --- | --- | --- |
 | `UseId` | `true` | `false` leaves out `Id` and `IHasId<TId>`. |
 | `UseTimestamps` | `true` | `false` leaves out `CreatedAt`, `UpdatedAt` and `ITimestamped<TTimestamp>`. |
-| `UseActor` | `true` | `false` leaves out `CreatedBy`, `UpdatedBy` and `IActorStamped<TActor>`. |
+| `UseActor` | `true` | `false` leaves out `CreatedBy`, `UpdatedBy` and `IActorStamped<TActor>`, and with Soft delete also `DeletedBy` and `IDeletionActorStamped<TActor>`. |
 | `UseSoftDelete` | `false` | `true` adds [Soft delete](#soft-delete): `IsDeleted`, `DeletedAt` and `ISoftDeletable<TTimestamp>`, and with Actor also `DeletedBy` and `IDeletionActorStamped<TActor>`. |
 | `IdType` | `typeof(Guid)` | The type of `Id`: any type a public property of the Entity can have. |
 | `TimestampType` | `typeof(DateTimeOffset)` | The type of `CreatedAt`, and of `UpdatedAt` and `DeletedAt` as its nullable form: `DateTimeOffset` or `DateTime`. |

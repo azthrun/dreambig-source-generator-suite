@@ -77,7 +77,8 @@ public sealed class EntityAttribute : Attribute
 
     /// <summary>
     /// Gets or sets whether the Entity gets the Actor Member group: <c>CreatedBy</c>, <c>UpdatedBy</c> and
-    /// <see cref="IActorStamped{TActor}"/>. <see langword="true"/> by default.
+    /// <see cref="IActorStamped{TActor}"/>, and, on an Entity with Soft delete (<see cref="UseSoftDelete"/>),
+    /// <c>DeletedBy</c> and <see cref="IDeletionActorStamped{TActor}"/>. <see langword="true"/> by default.
     /// </summary>
     public bool UseActor { get; set; } = true;
 

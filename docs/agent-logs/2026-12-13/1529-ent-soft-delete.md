@@ -10,6 +10,7 @@ Implement #17: an opt-in Soft delete Member group (`UseSoftDelete`) with `IsDele
 - The effective settings carry the Soft delete types separately from those of Timestamps, so Soft delete does not depend on `UseTimestamps`.
 - Invalid templates for the new names are DBENT006, through the existing check; DBENT005 and DBENT006 pages updated.
 - Tests through the existing harness, written test-first; README section and XML docs.
+- F1 (review fixes): the `UseActor` docs (both attributes and the README) now say that it also governs `DeletedBy` and `IDeletionActorStamped<TActor>` on an Entity with Soft delete; the follow-up on the two interfaces now names ADR 0009.
 
 ## Decisions
 
@@ -21,5 +22,5 @@ Implement #17: an opt-in Soft delete Member group (`UseSoftDelete`) with `IsDele
 ## Open follow-ups
 
 - #18 adds Verify snapshot 3.
-- `GLOSSARY.md` says a Member group is exposed through one interface; Soft delete has two, as the spec (#12) asks. The wording needs a decision by the maintainer.
+- `GLOSSARY.md` says a Member group is exposed through one interface, and ADR 0009 says "one generic interface per Member group"; Soft delete has two, as the spec (#12) asks, which contradicts both. The wording of both needs a decision by the maintainer.
 - The new names can clash with other members like the existing ones can (#28).

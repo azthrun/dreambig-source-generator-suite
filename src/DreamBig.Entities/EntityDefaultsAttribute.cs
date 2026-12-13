@@ -47,8 +47,9 @@ public sealed class EntityDefaultsAttribute : Attribute
 
     /// <summary>
     /// Gets or sets whether Entities get the Actor Member group: <c>CreatedBy</c>, <c>UpdatedBy</c> and
-    /// <see cref="IActorStamped{TActor}"/>. The built-in default is <see langword="true"/>. An Entity overrides it with
-    /// <see cref="EntityAttribute.UseActor"/>.
+    /// <see cref="IActorStamped{TActor}"/>, and, on an Entity with Soft delete (<see cref="UseSoftDelete"/>),
+    /// <c>DeletedBy</c> and <see cref="IDeletionActorStamped{TActor}"/>. The built-in default is
+    /// <see langword="true"/>. An Entity overrides it with <see cref="EntityAttribute.UseActor"/>.
     /// </summary>
     public bool UseActor { get; set; } = true;
 
