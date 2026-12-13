@@ -1,6 +1,6 @@
 # DreamBig.Entities
 
-A C# source generator that writes the members every database entity repeats: an `Id`, when it was created and updated, and who created and updated it. Mark a `partial` class or record class with `[Entity]` and those members are generated into the other part of the type, so you keep your Entity's single base-class slot for your own hierarchy, and records work too.
+A C# source generator that writes the members every database entity repeats: an `Id`, when it was created and updated, and who created and updated it, plus soft-delete members and a concurrency token if you ask for them. Mark a `partial` class or record class with `[Entity]` and those members are generated into the other part of the type, so you keep your Entity's single base-class slot for your own hierarchy, and records work too.
 
 DreamBig.Entities only declares the members. It never sets their values, adds ORM mapping attributes, or depends on an ORM, so it works the same with EF Core, NHibernate, Dapper, or plain SQL. Each group of members comes with a small interface, so you set the values once, in one hook written against the interfaces, for every Entity that has the group with the same type.
 
@@ -70,9 +70,9 @@ namespace Shop
 | Timestamps | `DateTimeOffset CreatedAt`, `DateTimeOffset? UpdatedAt` | `ITimestamped<DateTimeOffset>` |
 | Actor | `string? CreatedBy`, `string? UpdatedBy` | `IActorStamped<string?>` |
 
-Soft delete is a fourth Member group, off by default: see [Soft delete](#soft-delete).
+Two more Member groups are off by default: [Soft delete](#soft-delete) and the [Concurrency token](#concurrency-token).
 
-The members have public `get` and `set` accessors and no initial values: a new `Order` has an empty `Id`, a default `CreatedAt`, and `null` for the rest. Generating keys and reading the clock stay with your code or your database.
+The members have public `get` and `set` accessors, unless you choose [another setter](#setter-access), and no initial values: a new `Order` has an empty `Id`, a default `CreatedAt`, and `null` for the rest. Generating keys and reading the clock stay with your code or your database.
 
 ## Settings
 
@@ -84,9 +84,13 @@ Every setting is an optional argument of `[Entity]`, where it applies to that En
 | `UseTimestamps` | `true` | `false` leaves out `CreatedAt`, `UpdatedAt` and `ITimestamped<TTimestamp>`. |
 | `UseActor` | `true` | `false` leaves out `CreatedBy`, `UpdatedBy` and `IActorStamped<TActor>`, and with Soft delete also `DeletedBy` and `IDeletionActorStamped<TActor>`. |
 | `UseSoftDelete` | `false` | `true` adds [Soft delete](#soft-delete): `IsDeleted`, `DeletedAt` and `ISoftDeletable<TTimestamp>`, and with Actor also `DeletedBy` and `IDeletionActorStamped<TActor>`. |
+| `UseConcurrencyToken` | `false` | `true` adds `RowVersion` and `IHasConcurrencyToken<TToken>`. |
 | `IdType` | `typeof(Guid)` | The type of `Id`: any type a public property of the Entity can have. |
 | `TimestampType` | `typeof(DateTimeOffset)` | The type of `CreatedAt`, and of `UpdatedAt` and `DeletedAt` as its nullable form: `DateTimeOffset` or `DateTime`. |
 | `ActorType` | `typeof(string)` | The type of `CreatedBy`, `UpdatedBy` and `DeletedBy`, always nullable: any type a public property of the Entity can have. |
+| `ConcurrencyTokenType` | `typeof(byte[])` | The type of `RowVersion`: any type a public property of the Entity can have. |
+| `Virtual` | `false` | `true` makes every generated member [`virtual`](#virtual-members). |
+| `SetterAccess` | `SetterAccess.Public` | Who can [set the members directly](#setter-access): `Public`, `Protected`, `Private` or `Init`. |
 | `IdName` | `"Id"` | The [Name template](#name-templates) of `Id`. |
 | `CreatedAtName` | `"CreatedAt"` | The Name template of `CreatedAt`. |
 | `UpdatedAtName` | `"UpdatedAt"` | The Name template of `UpdatedAt`. |
@@ -95,6 +99,7 @@ Every setting is an optional argument of `[Entity]`, where it applies to that En
 | `IsDeletedName` | `"IsDeleted"` | The Name template of `IsDeleted`. |
 | `DeletedAtName` | `"DeletedAt"` | The Name template of `DeletedAt`. |
 | `DeletedByName` | `"DeletedBy"` | The Name template of `DeletedBy`. |
+| `ConcurrencyTokenName` | `"RowVersion"` | The Name template of the concurrency token. |
 
 ```csharp
 [Entity(IdType = typeof(long), TimestampType = typeof(DateTime), ActorType = typeof(Guid))]
@@ -154,6 +159,37 @@ void MarkDeleted(object entity, DateTimeOffset now, string? user)
 }
 ```
 
+## Concurrency token
+
+A concurrency token changes every time an Entity is saved, so a save based on outdated data can be detected. It is off by default; opt in with `UseConcurrencyToken`:
+
+```csharp
+[Entity(UseConcurrencyToken = true)]
+public partial class Account;
+```
+
+`Account` also gets `RowVersion` and `IHasConcurrencyToken<byte[]?>`, whose member `ConcurrencyToken` forwards to it (XML docs and `[GeneratedCode]` left out here):
+
+```csharp
+public byte[]? RowVersion { get; set; }
+
+byte[]? global::DreamBig.Entities.IHasConcurrencyToken<byte[]?>.ConcurrencyToken { get => this.RowVersion; set => this.RowVersion = value; }
+```
+
+The default fits SQL Server's `rowversion`. Set the type and the name to match another database, for example PostgreSQL's `xmin` or a version number you count up yourself:
+
+```csharp
+// uint xmin, IHasConcurrencyToken<uint>
+[Entity(UseConcurrencyToken = true, ConcurrencyTokenType = typeof(uint), ConcurrencyTokenName = "xmin")]
+public partial class Shipment;
+
+// long Version, IHasConcurrencyToken<long>
+[Entity(UseConcurrencyToken = true, ConcurrencyTokenType = typeof(long), ConcurrencyTokenName = "Version")]
+public partial class Contract;
+```
+
+As with `Id`, a token of a reference type is nullable, because a new Entity has no token yet. DreamBig.Entities adds no mapping attributes such as `[Timestamp]` or `[ConcurrencyCheck]`, so tell your ORM in its own configuration that the member is the concurrency token.
+
 ## Name templates
 
 Rename a generated member with its Name template, for example to match an existing schema. `{Entity}` stands for the Entity's name, without type parameters (`Order<T>` gives `Order`), and is the only placeholder:
@@ -175,12 +211,52 @@ So code written against the interfaces works whatever the members are called: `(
 
 A template that does not give a valid C# identifier, such as `"{Name}Id"` or `"{Entity}-Id"`, is an error ([DBENT006](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT006.md)). To use a C# keyword as a name, write it without `@`.
 
+## Virtual members
+
+`Virtual = true` makes every generated member `virtual`, so that a subclass can override them. ORMs with lazy-loading proxies, such as NHibernate, need this:
+
+```csharp
+[Entity(Virtual = true)]
+public partial class Shipment
+{
+    public virtual string? Carrier { get; set; }
+}
+```
+
+It has no effect on a `sealed` Entity, which cannot have subclasses.
+
+With [another setter](#setter-access), `Protected` is the one to combine with `Virtual`: a subclass can then override the setter too, and setting a member through its interface calls the override. A `Private` setter cannot be overridden, and with `Init` the interface sets the member without calling an override.
+
+## Setter access
+
+`SetterAccess` decides who can set the generated members directly, for example so that your own code does not overwrite when an Entity was created. It applies to all generated members of the Entity, and reading them stays public:
+
+| `SetterAccess` | Generated member | Who can set it directly |
+| --- | --- | --- |
+| `Public` | `{ get; set; }` | Any code. |
+| `Protected` | `{ get; protected set; }` | The Entity and its subclasses. On a `sealed` Entity the setter is `private`. |
+| `Private` | `{ get; private set; }` | The Entity. |
+| `Init` | `{ get; init; }` | Any code, but only while it creates the Entity. |
+
+The interfaces can set the members with every choice, so the code that [sets the values](#setting-the-values) does not change:
+
+```csharp
+[Entity(SetterAccess = SetterAccess.Private)]
+public partial class Receipt;
+
+var receipt = new Receipt();
+receipt.CreatedBy = "alice";                              // error CS0272: the setter is not accessible
+((IActorStamped<string?>)receipt).CreatedBy = "alice";    // sets receipt.CreatedBy
+```
+
+`Init` needs C# 9 or later and the type `System.Runtime.CompilerServices.IsExternalInit`, which .NET 5 and later have. On an older framework, declare the type in your project; without it, or on C# 8, `Init` is an error ([DBENT007](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT007.md)).
+
 ## Members you already have
 
 When the Entity already has a member with the name of a generated one, its own or inherited from a base class that is not an Entity, yours is kept:
 
-- **Same type:** the member is not generated, and the interface reads and sets yours. A warning lists every such member ([DBENT007](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT007.md)).
-- **Another type, or a member that cannot be set** (such as `{ get; init; }`): an error on your member ([DBENT008](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT008.md)), and the Entity does not implement that Member group's interface.
+- **Same type:** the member is not generated, and the interface reads and sets yours. A warning lists every such member ([DBENT008](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT008.md)).
+- **Another type, or a member that cannot be set** (such as `{ get; init; }`): an error on your member ([DBENT009](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT009.md)), and the Entity does not implement that Member group's interface.
 
 ```csharp
 // Id is this one; CreatedAt, UpdatedAt, CreatedBy and UpdatedBy are generated.
@@ -191,7 +267,7 @@ public partial class Shipment
 }
 ```
 
-`((IHasId<Guid>)shipment).Id = id` sets `shipment.Id`, although its `set` accessor is private. If you implement an interface member explicitly yourself, such as `Guid IHasId<Guid>.Id { get; set; }`, the interface uses that, and a member of yours named `Id` can have any type; DBENT007 still lists it. To keep both members, rename the generated one with its [Name template](#name-templates).
+`((IHasId<Guid>)shipment).Id = id` sets `shipment.Id`, although its `set` accessor is private. [`Virtual`](#virtual-members) and [`SetterAccess`](#setter-access) do not change your member. If you implement an interface member explicitly yourself, such as `Guid IHasId<Guid>.Id { get; set; }`, the interface uses that, and a member of yours named `Id` can have any type; DBENT008 still lists it. To keep both members, rename the generated one with its [Name template](#name-templates).
 
 ## Entity defaults
 
@@ -267,5 +343,6 @@ An Entity with other types implements the interfaces with those types, so match 
 | [DBENT004](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT004.md) | Error | The Entity, or a type containing it, has the `file` modifier. |
 | [DBENT005](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT005.md) | Error | `TimestampType`, on an Entity or on the Entity defaults, is not `DateTimeOffset` or `DateTime`. |
 | [DBENT006](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT006.md) | Error | A Name template, on an Entity or on the Entity defaults, does not give a valid C# identifier. |
-| [DBENT007](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT007.md) | Warning | The Entity already has a member with the name and type of a generated one, which is then not generated. The type does not matter when the Entity implements the interface's member explicitly itself. |
-| [DBENT008](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT008.md) | Error | The Entity already has a member with the name of a generated one, but of another type, or one that cannot be read and set. It is no error when the Entity implements the interface's member explicitly itself. |
+| [DBENT007](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT007.md) | Error | `SetterAccess`, on an Entity or on the Entity defaults, is `Init`, but the project is below C# 9 or has no `IsExternalInit`. |
+| [DBENT008](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT008.md) | Warning | The Entity already has a member with the name and type of a generated one, which is then not generated. The type does not matter when the Entity implements the interface's member explicitly itself. |
+| [DBENT009](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT009.md) | Error | The Entity already has a member with the name of a generated one, but of another type, or one that cannot be read and set. It is no error when the Entity implements the interface's member explicitly itself. |

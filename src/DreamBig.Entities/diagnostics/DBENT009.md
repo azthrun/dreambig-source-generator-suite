@@ -1,0 +1,51 @@
+# DBENT009: A member of the Entity cannot take the place of the generated one
+
+| Property | Value |
+| --- | --- |
+| Severity | Error |
+| Category | Usage |
+| Product | DreamBig.Entities |
+
+## Cause
+
+An Entity declares a member with the name of one DreamBig.Entities would generate, or inherits one from a base class that is not an Entity, and that member cannot take its place. It does not have to when the Entity implements the interface's member explicitly itself. The error is on the name of your member, or on the Entity's name when the member comes from another assembly.
+
+The message says why:
+
+- It has another type: "The Entity 'Order' already has a member 'Id' of type 'int', but the generated member of that name has type 'System.Guid'; change the type of either one so they match, or use a Name template to give the generated member another name".
+- The Entity cannot both read and set it: "The Entity 'Order' already has a member 'Id', but it cannot take the place of the generated member of that name because the Entity cannot both read and set it; make it a property with get and set accessors, or use a Name template to give the generated member another name".
+
+## Rule description
+
+Your member is kept, and a type cannot have two members with one name, so the interface of the Member group has to reach yours. That needs the same type, and a property or field that can be read and set from inside the Entity. These cannot be:
+
+| Member | Why |
+| --- | --- |
+| `public Guid Id { get; }`, `public Guid Id { get; init; }`, `public readonly Guid Id;` | It cannot be set after the Entity is created. |
+| `partial record Order(Guid Id)` | The property of a record parameter is init-only. |
+| `public Guid Id { get; private set; }` in a base class | The Entity cannot use the `private` accessor. |
+| `public static Guid Id { get; set; }` | It does not belong to one Entity. |
+| A method, event or nested type | It holds no value. |
+
+The names compared are the ones the Entity ends up with, after its Name templates and the Entity defaults. A `private` member of a base class does not count, because the Entity cannot see it. A member is also no error when the Entity implements the interface's member explicitly itself, such as `Guid IHasId<Guid>.Id { get; set; }`: the interface then does not need yours ([DBENT008](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT008.md)).
+
+Until this is fixed, the Entity does not implement the interface of that Member group. The group's other members, and the other Member groups, are still generated.
+
+## How to fix
+
+Do one of these:
+
+- Make the types match: change the type of your member, or the generated one with `IdType`, `TimestampType`, `ActorType` or `ConcurrencyTokenType`.
+- Give your member `get` and `set` accessors. The `set` accessor can be `private`, or `protected` in a base class.
+- Keep both, by giving the generated member another name with its Name template.
+- Implement the interface's member yourself, explicitly.
+- Switch the Member group off, such as `[Entity(UseId = false)]`.
+
+```csharp
+// The generated Id would be a Guid; IdType makes it match the Entity's own.
+[Entity(IdType = typeof(int))]
+public partial class Order
+{
+    public int Id { get; set; }
+}
+```

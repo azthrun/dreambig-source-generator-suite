@@ -1,51 +1,48 @@
-# DBENT008: A member of the Entity cannot take the place of the generated one
+# DBENT008: The Entity already has a member that DreamBig.Entities would generate
 
 | Property | Value |
 | --- | --- |
-| Severity | Error |
+| Severity | Warning |
 | Category | Usage |
 | Product | DreamBig.Entities |
 
 ## Cause
 
-An Entity declares a member with the name of one DreamBig.Entities would generate, or inherits one from a base class that is not an Entity, and that member cannot take its place. It does not have to when the Entity implements the interface's member explicitly itself. The error is on the name of your member, or on the Entity's name when the member comes from another assembly.
-
-The message says why:
-
-- It has another type: "The Entity 'Order' already has a member 'Id' of type 'int', but the generated member of that name has type 'System.Guid'; change the type of either one so they match, or use a Name template to give the generated member another name".
-- The Entity cannot both read and set it: "The Entity 'Order' already has a member 'Id', but it cannot take the place of the generated member of that name because the Entity cannot both read and set it; make it a property with get and set accessors, or use a Name template to give the generated member another name".
+An Entity declares a member with the same name and type as one DreamBig.Entities would generate, or inherits one from a base class that is not an Entity. The type does not matter when the Entity implements the interface's member explicitly itself. The warning is on the Entity's name, once per Entity, and lists every such member: "The Entity 'Order' already has 'Id', 'CreatedBy', which DreamBig.Entities therefore does not generate; remove your own declaration to get the generated member, or use a Name template to give the generated member another name".
 
 ## Rule description
 
-Your member is kept, and a type cannot have two members with one name, so the interface of the Member group has to reach yours. That needs the same type, and a property or field that can be read and set from inside the Entity. These cannot be:
+Your member wins. It is not generated again, and the Member group's interface reaches your member, so code written against the interfaces works as for any other Entity:
 
-| Member | Why |
-| --- | --- |
-| `public Guid Id { get; }`, `public Guid Id { get; init; }`, `public readonly Guid Id;` | It cannot be set after the Entity is created. |
-| `partial record Order(Guid Id)` | The property of a record parameter is init-only. |
-| `public Guid Id { get; private set; }` in a base class | The Entity cannot use the `private` accessor. |
-| `public static Guid Id { get; set; }` | It does not belong to one Entity. |
-| A method, event or nested type | It holds no value. |
+```csharp
+// Id is not generated; IHasId<Guid>.Id reads and sets this one.
+[Entity]
+public partial class Order
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+}
+```
 
-The names compared are the ones the Entity ends up with, after its Name templates and the Entity defaults. A `private` member of a base class does not count, because the Entity cannot see it. A member is also no error when the Entity implements the interface's member explicitly itself, such as `Guid IHasId<Guid>.Id { get; set; }`: the interface then does not need yours ([DBENT007](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT007.md)).
+- The names compared are the ones the Entity ends up with, after its Name templates and the Entity defaults.
+- Your member can be a property or a field, and it does not have to be public: a `private set` limits your own code, while the interface can still set the value.
+- A reference type counts as the same type with and without `?`. If you declare `public string CreatedBy { get; set; }`, the interface still has `string?`, so setting it to `null` through the interface also sets your member to `null`.
+- If your member is `[Obsolete]`, using it through the interface gives no warning.
+- If the Entity has its own explicit implementation of the interface's member, such as `Guid IHasId<Guid>.Id { get; set; }`, the interface uses that one. Your member `Id` is then kept whatever its type, and is listed here too.
 
-Until this is fixed, the Entity does not implement the interface of that Member group. The group's other members, and the other Member groups, are still generated.
+Otherwise, a member of another type, or one that cannot be set, is an error instead ([DBENT009](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT009.md)).
 
 ## How to fix
 
 Do one of these:
 
-- Make the types match: change the type of your member, or the generated one with `IdType`, `TimestampType` or `ActorType`.
-- Give your member `get` and `set` accessors. The `set` accessor can be `private`, or `protected` in a base class.
-- Keep both, by giving the generated member another name with its Name template.
-- Implement the interface's member yourself, explicitly.
-- Switch the Member group off, such as `[Entity(UseId = false)]`.
+- Remove your declaration, and use the generated member.
+- Keep both, by giving the generated member another name with its Name template, such as `[Entity(IdName = "{Entity}Id")]`.
+- Switch the Member group off, such as `[Entity(UseId = false)]`. The Entity then does not implement its interface.
 
-```csharp
-// The generated Id would be a Guid; IdType makes it match the Entity's own.
-[Entity(IdType = typeof(int))]
-public partial class Order
-{
-    public int Id { get; set; }
-}
+If your own member is what you want, turn the warning off in the project file. A `#pragma warning disable` has no effect on it:
+
+```xml
+<PropertyGroup>
+  <NoWarn>$(NoWarn);DBENT008</NoWarn>
+</PropertyGroup>
 ```

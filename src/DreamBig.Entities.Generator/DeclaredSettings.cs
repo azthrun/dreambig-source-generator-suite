@@ -1,4 +1,5 @@
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace DreamBig.Entities.Generator;
@@ -12,26 +13,35 @@ namespace DreamBig.Entities.Generator;
 /// <param name="UseTimestamps">Whether the Entity gets the Timestamps Member group.</param>
 /// <param name="UseActor">Whether the Entity gets the Actor Member group.</param>
 /// <param name="UseSoftDelete">Whether the Entity gets the Soft delete Member group.</param>
+/// <param name="UseConcurrencyToken">Whether the Entity gets the Concurrency token Member group.</param>
 /// <param name="IdType">The type of <c>Id</c>, as the generated code writes it.</param>
 /// <param name="TimestampType">The type of <c>CreatedAt</c>, and of <c>UpdatedAt</c> and <c>DeletedAt</c> without its nullable mark, as the generated code writes it.</param>
 /// <param name="ActorType">The type of <c>CreatedBy</c>, <c>UpdatedBy</c> and <c>DeletedBy</c>, as the generated code writes it, already nullable.</param>
+/// <param name="ConcurrencyTokenType">The type of the Concurrency token, as the generated code writes it, already nullable if it is a reference type.</param>
+/// <param name="Virtual">Whether the generated members are virtual.</param>
+/// <param name="SetterAccess">Who can set the generated members.</param>
 /// <param name="NameTemplates">The Name templates that are set, at most one per setting.</param>
 internal sealed record DeclaredSettings(
     bool? UseId,
     bool? UseTimestamps,
     bool? UseActor,
     bool? UseSoftDelete,
+    bool? UseConcurrencyToken,
     string? IdType,
     string? TimestampType,
     string? ActorType,
+    string? ConcurrencyTokenType,
+    bool? Virtual,
+    SetterAccess? SetterAccess,
     EquatableArray<NameTemplate> NameTemplates)
 {
     /// <summary>Nothing set, as when the assembly has no Entity defaults.</summary>
-    public static DeclaredSettings None { get; } = new(null, null, null, null, null, null, null, default);
+    public static DeclaredSettings None { get; } = new(null, null, null, null, null, null, null, null, null, null, null, default);
 
     // The names of the attributes' arguments, which the generator cannot take from the attributes: it does not
     // reference the attributes library.
     public const string TimestampTypeSetting = "TimestampType";
+    public const string SetterAccessSetting = "SetterAccess";
     public const string IdNameSetting = "IdName";
     public const string CreatedAtNameSetting = "CreatedAtName";
     public const string UpdatedAtNameSetting = "UpdatedAtName";
@@ -40,12 +50,18 @@ internal sealed record DeclaredSettings(
     public const string IsDeletedNameSetting = "IsDeletedName";
     public const string DeletedAtNameSetting = "DeletedAtName";
     public const string DeletedByNameSetting = "DeletedByName";
+    public const string ConcurrencyTokenNameSetting = "ConcurrencyTokenName";
     private const string UseIdSetting = "UseId";
     private const string UseTimestampsSetting = "UseTimestamps";
     private const string UseActorSetting = "UseActor";
     private const string UseSoftDeleteSetting = "UseSoftDelete";
+    private const string UseConcurrencyTokenSetting = "UseConcurrencyToken";
     private const string IdTypeSetting = "IdType";
     private const string ActorTypeSetting = "ActorType";
+    private const string ConcurrencyTokenTypeSetting = "ConcurrencyTokenType";
+    private const string VirtualSetting = "Virtual";
+
+    private const string IsExternalInitType = "System.Runtime.CompilerServices.IsExternalInit";
 
     /// <summary>The settings that hold a Name template, in the order their members are emitted.</summary>
     private static readonly string[] NameSettings =
@@ -58,6 +74,7 @@ internal sealed record DeclaredSettings(
         IsDeletedNameSetting,
         DeletedAtNameSetting,
         DeletedByNameSetting,
+        ConcurrencyTokenNameSetting,
     ];
 
     public static DeclaredSettings From(AttributeData attribute) => new(
@@ -65,14 +82,15 @@ internal sealed record DeclaredSettings(
         Argument(attribute, UseTimestampsSetting) as bool?,
         Argument(attribute, UseActorSetting) as bool?,
         Argument(attribute, UseSoftDeleteSetting) as bool?,
-
-        // A new Entity has no Id yet and the generated members have no initialiser, so an Id of a reference type has
-        // to be nullable. A value type has its own default and stays as the Consumer wrote it.
-        Argument(attribute, IdTypeSetting) is ITypeSymbol idType
-            ? idType.IsReferenceType ? TypeNames.Nullable(idType) : TypeNames.Display(idType)
-            : null,
+        Argument(attribute, UseConcurrencyTokenSetting) as bool?,
+        Argument(attribute, IdTypeSetting) is ITypeSymbol idType ? TypeNames.Uninitialised(idType) : null,
         Argument(attribute, TimestampTypeSetting) is ITypeSymbol timestampType ? TypeNames.Display(timestampType) : null,
         Argument(attribute, ActorTypeSetting) is ITypeSymbol actorType ? TypeNames.Nullable(actorType) : null,
+        Argument(attribute, ConcurrencyTokenTypeSetting) is ITypeSymbol tokenType ? TypeNames.Uninitialised(tokenType) : null,
+        Argument(attribute, VirtualSetting) as bool?,
+
+        // A number cast to the enum that is none of its choices counts as not set.
+        Argument(attribute, SetterAccessSetting) is int access && Enum.IsDefined(typeof(SetterAccess), access) ? (SetterAccess)access : null,
         new([.. NameSettings
             .Select(setting => (Setting: setting, Pattern: Argument(attribute, setting) as string))
             .Where(template => template.Pattern is not null)
@@ -84,19 +102,30 @@ internal sealed record DeclaredSettings(
     /// <summary>Whether the setting holds a Name template.</summary>
     public static bool IsNameSetting(string setting) => NameSettings.Contains(setting);
 
-    /// <summary>Whether the attribute sets the given type or Name template itself, rather than leaving it to a default.</summary>
-    public bool Sets(string setting) => setting == TimestampTypeSetting ? TimestampType is not null : NamePattern(setting) is not null;
+    /// <summary>Whether the attribute itself sets the given setting, one that can be invalid, rather than leaving it to a default.</summary>
+    public bool Sets(string setting) => setting switch
+    {
+        TimestampTypeSetting => TimestampType is not null,
+        SetterAccessSetting => SetterAccess is not null,
+        _ => NamePattern(setting) is not null,
+    };
 
     /// <summary>
-    /// The arguments with a value the setting cannot have: a <c>TimestampType</c> that is not a supported type, and Name
-    /// templates that do not give an identifier. The flags do not matter: a setting is wrong even when its Member group
-    /// is off.
+    /// The arguments with a value the setting cannot have: a <c>TimestampType</c> that is not a supported type, a
+    /// <c>SetterAccess</c> of <c>Init</c> in a project that cannot have init accessors, and Name templates that do not
+    /// give an identifier. The flags do not matter: a setting is wrong even when its Member group is off.
     /// </summary>
-    public static IEnumerable<InvalidSetting> FindInvalid(AttributeData attribute, CancellationToken cancellationToken)
+    public static IEnumerable<InvalidSetting> FindInvalid(AttributeData attribute, Compilation compilation, CancellationToken cancellationToken)
     {
         if (Find(attribute, TimestampTypeSetting) is { } timestampType && !IsTimestamp(timestampType.Value as ITypeSymbol))
         {
             yield return new(TimestampTypeSetting, (timestampType.Value as ITypeSymbol)?.ToDisplayString() ?? "null", LocationOf(attribute, TimestampTypeSetting, cancellationToken));
+        }
+
+        if (Find(attribute, SetterAccessSetting)?.Value is (int)Generator.SetterAccess.Init
+            && MissingForInit(compilation, ((CSharpParseOptions)attribute.ApplicationSyntaxReference!.SyntaxTree.Options).LanguageVersion) is { Length: > 0 } missing)
+        {
+            yield return new(SetterAccessSetting, missing, LocationOf(attribute, SetterAccessSetting, cancellationToken));
         }
 
         foreach (var setting in NameSettings)
@@ -106,6 +135,39 @@ internal sealed record DeclaredSettings(
                 yield return new(setting, template.Value as string ?? "null", LocationOf(attribute, setting, cancellationToken));
             }
         }
+    }
+
+    /// <summary>What the project lacks for init accessors, as a message shows it; empty when it can have them.</summary>
+    private static string MissingForInit(Compilation compilation, LanguageVersion languageVersion)
+    {
+        var missing = new List<string>();
+        if (languageVersion < LanguageVersion.CSharp9)
+        {
+            missing.Add($"C# 9 or later (the project uses C# {languageVersion.ToDisplayString()})");
+        }
+
+        if (!HasIsExternalInit(compilation))
+        {
+            missing.Add($"the type {IsExternalInitType} (declare it in the project)");
+        }
+
+        return string.Join(" and ", missing);
+    }
+
+    /// <summary>
+    /// Whether the compiler finds an <c>IsExternalInit</c>: the project's own, else the framework's, else the only one
+    /// the project can use in a library. Many libraries have an internal one; of two public ones it takes neither.
+    /// </summary>
+    private static bool HasIsExternalInit(Compilation compilation)
+    {
+        var usable = compilation.GetTypesByMetadataName(IsExternalInitType)
+            .Where(type => compilation.IsSymbolAccessibleWithin(type, compilation.Assembly))
+            .Select(type => type.ContainingAssembly)
+            .ToList();
+
+        return usable.Count == 1
+            || usable.Contains(compilation.Assembly, SymbolEqualityComparer.Default)
+            || usable.Contains(compilation.ObjectType.ContainingAssembly, SymbolEqualityComparer.Default);
     }
 
     private static Location LocationOf(AttributeData attribute, string setting, CancellationToken cancellationToken)
@@ -142,20 +204,23 @@ internal sealed record DeclaredSettings(
 
 /// <summary>An attribute argument with a value its setting cannot have. Not for a pipeline model, since it holds a <see cref="Microsoft.CodeAnalysis.Location"/>.</summary>
 /// <param name="Setting">The argument's name.</param>
-/// <param name="Value">Its value, as a message shows it.</param>
+/// <param name="Detail">The part of the message that explains what is wrong with the argument, e.g. its value or what the project lacks for it.</param>
 /// <param name="Location">The whole argument.</param>
-internal sealed record InvalidSetting(string Setting, string Value, Location Location)
+internal sealed record InvalidSetting(string Setting, string Detail, Location Location)
 {
     /// <summary>What to report for the setting.</summary>
     /// <param name="entityName">The Entity it is set on, or <see langword="null"/> for the Entity defaults.</param>
     public EntityProblem ToProblem(string? entityName) => Setting switch
     {
         DeclaredSettings.TimestampTypeSetting => entityName is null
-            ? new(Diagnostics.UnsupportedDefaultTimestampType, Location, Value)
-            : new(Diagnostics.UnsupportedTimestampType, Location, entityName, Value),
+            ? new(Diagnostics.UnsupportedDefaultTimestampType, Location, Detail)
+            : new(Diagnostics.UnsupportedTimestampType, Location, entityName, Detail),
+        DeclaredSettings.SetterAccessSetting => entityName is null
+            ? new(Diagnostics.UnavailableDefaultInit, Location, Detail)
+            : new(Diagnostics.UnavailableInit, Location, entityName, Detail),
         _ when DeclaredSettings.IsNameSetting(Setting) => entityName is null
-            ? new(Diagnostics.InvalidDefaultNameTemplate, Location, Setting, Value)
-            : new(Diagnostics.InvalidNameTemplate, Location, entityName, Setting, Value),
+            ? new(Diagnostics.InvalidDefaultNameTemplate, Location, Setting, Detail)
+            : new(Diagnostics.InvalidNameTemplate, Location, entityName, Setting, Detail),
         _ => throw new InvalidOperationException($"No diagnostic covers the setting {Setting}."),
     };
 }

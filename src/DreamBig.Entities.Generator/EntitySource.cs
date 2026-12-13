@@ -51,13 +51,13 @@ internal static class EntitySource
                 if (member.IsGenerated)
                 {
                     Separate();
-                    Member(source, depth + 1, group, member);
+                    Member(source, depth + 1, part, group, member);
                 }
 
                 if (member.NeedsForwarder && group.ImplementsInterface)
                 {
                     Separate();
-                    Forwarder(source, depth + 1, group, member);
+                    Forwarder(source, depth + 1, part, group, member);
                 }
             }
         }
@@ -83,25 +83,42 @@ internal static class EntitySource
     }
 
     /// <summary>
-    /// Writes one public auto-property with no initialiser. Its docs say what it holds, who sets it, and the interface
+    /// Writes one public property with no initial value. Its docs say what it holds, who sets it, and the interface
     /// that exposes it for Stamping.
     /// </summary>
-    private static void Member(StringBuilder source, int depth, MemberGroup group, MemberSpec member)
+    private static void Member(StringBuilder source, int depth, EntityPart part, MemberGroup group, MemberSpec member)
     {
+        var field = BackingField(member);
+        if (part.SetterAccess == SetterAccess.Init)
+        {
+            Line(source, depth, $"/// <summary>Holds <see cref=\"{member.Name}\"/>, so that its interface can set it after the Entity is created.</summary>");
+            Line(source, depth, GeneratedCode);
+            Line(source, depth, $"private {member.Type} {field};");
+            source.Append('\n');
+        }
+
+        var accessors = part.SetterAccess switch
+        {
+            SetterAccess.Public => "get; set;",
+            SetterAccess.Protected => "get; protected set;",
+            SetterAccess.Private => "get; private set;",
+            SetterAccess.Init => $"get => this.{field}; init => this.{field} = value;",
+            _ => throw new InvalidOperationException($"No accessors for {part.SetterAccess}."),
+        };
         Line(source, depth, $"/// <summary>{member.Summary}</summary>");
         var reachable = group.ImplementsInterface && !member.IsImplementedByEntity
             ? $" It is also reachable through <see cref=\"{group.Interface}{{{group.TypeParameter}}}.{member.InterfaceName}\"/>, so one hook that runs when Entities are saved can set it on every Entity that has this Member group with the same type."
             : string.Empty;
         Line(source, depth, $"/// <remarks>{member.SetBy}{reachable}</remarks>");
         Line(source, depth, GeneratedCode);
-        Line(source, depth, $"public {member.Type} {member.Name} {{ get; set; }}");
+        Line(source, depth, $"public {(part.Virtual ? "virtual " : string.Empty)}{member.Type} {member.Name} {{ {accessors} }}");
     }
 
     /// <summary>
-    /// Writes the explicit interface implementation for a member the interface cannot find by itself. <c>this.</c>
-    /// keeps a member named <c>value</c> or <c>field</c> apart from what those mean inside an accessor.
+    /// Writes the explicit interface implementation for a member the interface cannot find or set by itself.
+    /// <c>this.</c> keeps a member named <c>value</c> or <c>field</c> apart from what those mean inside an accessor.
     /// </summary>
-    private static void Forwarder(StringBuilder source, int depth, MemberGroup group, MemberSpec member)
+    private static void Forwarder(StringBuilder source, int depth, EntityPart part, MemberGroup group, MemberSpec member)
     {
         // A cref does not find an inherited member.
         var reference = member.IsGenerated ? $"<see cref=\"{member.Name}\"/>" : $"<c>{member.Name.TrimStart('@')}</c>";
@@ -113,9 +130,14 @@ internal static class EntitySource
             Line(source, depth, "[global::System.Obsolete]");
         }
 
+        // An init-only member can be set later only through its backing field; a member the Entity already has has none.
+        var setTarget = member.IsGenerated && part.SetterAccess == SetterAccess.Init ? BackingField(member) : member.Name;
         var suppression = member.IgnoresNullability ? "!" : string.Empty;
-        Line(source, depth, $"{member.Type} {group.ImplementedInterface}.{member.InterfaceName} {{ get => this.{member.Name}{suppression}; set => this.{member.Name} = value{suppression}; }}");
+        Line(source, depth, $"{member.Type} {group.ImplementedInterface}.{member.InterfaceName} {{ get => this.{member.Name}{suppression}; set => this.{setTarget} = value{suppression}; }}");
     }
+
+    /// <summary>The field that holds an init-only member.</summary>
+    private static string BackingField(MemberSpec member) => "_generated" + member.InterfaceName;
 
     private static void Line(StringBuilder source, int depth, string text) =>
         source.Append(' ', depth * 4).Append(text).Append('\n');

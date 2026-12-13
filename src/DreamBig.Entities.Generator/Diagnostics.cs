@@ -11,9 +11,9 @@ internal static class Diagnostics
 {
     private const string HelpLinkBase = "https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/";
 
-    // DBENT001, DBENT004, DBENT005, DBENT006 and DBENT008 each have two descriptors that differ only in their message:
-    // DBENT001 and DBENT004 one for the Entity and one for a containing type, DBENT005 and DBENT006 one for the Entity and
-    // one for the Entity defaults, DBENT008 one for a member of another type and one for a member that cannot be set.
+    // DBENT001, DBENT004 to DBENT007 and DBENT009 each have two descriptors that differ only in their message: DBENT001 and
+    // DBENT004 one for the Entity and one for a containing type, DBENT005 to DBENT007 one for the Entity and one for the
+    // Entity defaults, DBENT009 one for a member of another type and one for a member that cannot be set.
     // Everything else the two share comes from these consts, so they cannot drift apart. (Release tracking needs each
     // descriptor created with constant arguments in place, so a shared factory method would hide the rule from it.)
     private const string PartialId = "DBENT001";
@@ -44,7 +44,14 @@ internal static class Diagnostics
     private const string NameTemplateDescription = "DreamBig.Entities names a generated member after its Name template, in which {Entity} stands for the Entity's name and is the only placeholder, so it generates nothing for an Entity with a template, its own or one from the Entity defaults, that does not give a valid C# identifier.";
     private const string NameTemplateHelpLink = HelpLinkBase + NameTemplateId + ".md";
 
-    private const string UnusableMemberId = "DBENT008";
+    private const string InitId = "DBENT007";
+    private const string InitTitle = "SetterAccess Init needs C# 9 and IsExternalInit";
+    private const string InitCategory = "Usage";
+    private const DiagnosticSeverity InitSeverity = DiagnosticSeverity.Error;
+    private const string InitDescription = "With SetterAccess Init, DreamBig.Entities generates members with init accessors, which need C# 9 or later and the type System.Runtime.CompilerServices.IsExternalInit, so without them it generates nothing for an Entity whose SetterAccess, its own or the one from the Entity defaults, is Init.";
+    private const string InitHelpLink = HelpLinkBase + InitId + ".md";
+
+    private const string UnusableMemberId = "DBENT009";
     private const string UnusableMemberTitle = "A member of the Entity cannot take the place of the generated one";
     private const string UnusableMemberCategory = "Usage";
     private const DiagnosticSeverity UnusableMemberSeverity = DiagnosticSeverity.Error;
@@ -155,16 +162,37 @@ internal static class Diagnostics
         description: NameTemplateDescription,
         helpLinkUri: NameTemplateHelpLink);
 
+    public static readonly DiagnosticDescriptor UnavailableInit = new(
+        id: InitId,
+        title: InitTitle,
+        messageFormat: "The Entity '{0}' has SetterAccess 'Init', which needs {1}; add what is missing or choose another SetterAccess",
+        category: InitCategory,
+        defaultSeverity: InitSeverity,
+        isEnabledByDefault: true,
+        description: InitDescription,
+        helpLinkUri: InitHelpLink);
+
+    /// <summary>DBENT007 for the Entity defaults, which belong to no one Entity.</summary>
+    public static readonly DiagnosticDescriptor UnavailableDefaultInit = new(
+        id: InitId,
+        title: InitTitle,
+        messageFormat: "The Entity defaults have SetterAccess 'Init', which needs {0}; add what is missing or choose another SetterAccess",
+        category: InitCategory,
+        defaultSeverity: InitSeverity,
+        isEnabledByDefault: true,
+        description: InitDescription,
+        helpLinkUri: InitHelpLink);
+
     /// <summary>One warning for every member the Entity already has, reported on the Entity.</summary>
     public static readonly DiagnosticDescriptor MembersAlreadyDeclared = new(
-        id: "DBENT007",
+        id: "DBENT008",
         title: "The Entity already has a member that DreamBig.Entities would generate",
         messageFormat: "The Entity '{0}' already has {1}, which DreamBig.Entities therefore does not generate; remove your own declaration to get the generated member, or use a Name template to give the generated member another name",
         category: "Usage",
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
         description: "A member the Entity declares or inherits, with the name and type of one DreamBig.Entities would generate, takes its place: it is not generated, and the Member group's interface reaches the existing member. When the Entity implements the interface's member explicitly itself, the interface uses that one, and the existing member can have any type.",
-        helpLinkUri: HelpLinkBase + "DBENT007.md");
+        helpLinkUri: HelpLinkBase + "DBENT008.md");
 
     public static readonly DiagnosticDescriptor MemberHasAnotherType = new(
         id: UnusableMemberId,
@@ -176,7 +204,7 @@ internal static class Diagnostics
         description: UnusableMemberDescription,
         helpLinkUri: UnusableMemberHelpLink);
 
-    /// <summary>DBENT008 for a member that is read-only, init-only, static, or not a property or field at all.</summary>
+    /// <summary>DBENT009 for a member that is read-only, init-only, static, or not a property or field at all.</summary>
     public static readonly DiagnosticDescriptor MemberCannotBeSet = new(
         id: UnusableMemberId,
         title: UnusableMemberTitle,
@@ -189,7 +217,7 @@ internal static class Diagnostics
 
     /// <summary>
     /// Every descriptor, for a problem stored as data in a pipeline model: it holds a descriptor's index here, not its
-    /// ID, since DBENT001, DBENT004, DBENT005, DBENT006 and DBENT008 each have two messages.
+    /// ID, since DBENT001, DBENT004 to DBENT007 and DBENT009 each have two messages.
     /// </summary>
     public static ImmutableArray<DiagnosticDescriptor> All { get; } =
     [
@@ -203,6 +231,8 @@ internal static class Diagnostics
         UnsupportedDefaultTimestampType,
         InvalidNameTemplate,
         InvalidDefaultNameTemplate,
+        UnavailableInit,
+        UnavailableDefaultInit,
         MembersAlreadyDeclared,
         MemberHasAnotherType,
         MemberCannotBeSet,

@@ -36,6 +36,11 @@ internal static class GeneratorHarness
             References,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
 
+    /// <summary>The compilation as a project targeting netstandard2.0, whose framework has no <c>IsExternalInit</c>, builds it.</summary>
+    public static CSharpCompilation OnNetStandard20(CSharpCompilation compilation) =>
+        compilation.WithReferences(
+            Basic.Reference.Assemblies.NetStandard20.References.All.Append<MetadataReference>(MetadataReference.CreateFromFile(typeof(EntityAttribute).Assembly.Location)));
+
     /// <summary>
     /// A driver for the generator that parses generated code with the given options, as a Consumer's build does with
     /// the project's own; step tracking is on so tests can assert on caching.

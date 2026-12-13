@@ -12,6 +12,8 @@ namespace DreamBig.Entities.Generator;
 /// <param name="Declaration">The Entity's own declaration.</param>
 /// <param name="HintName">The generated file name.</param>
 /// <param name="IsGenerated">Whether the part is generated: not when the generator gives up on the Entity.</param>
+/// <param name="Virtual">Whether the generated members are virtual.</param>
+/// <param name="SetterAccess">Who can set the generated members. Neither this nor <paramref name="Virtual"/> changes a member the Entity already has.</param>
 /// <param name="Groups">The Member groups the Entity gets.</param>
 /// <param name="Problems">What to report on the Entity.</param>
 internal sealed record EntityPart(
@@ -20,6 +22,8 @@ internal sealed record EntityPart(
     TypeDeclaration Declaration,
     string HintName,
     bool IsGenerated,
+    bool Virtual,
+    SetterAccess SetterAccess,
     EquatableArray<MemberGroup> Groups,
     EquatableArray<EntityProblem> Problems)
 {
@@ -29,13 +33,14 @@ internal sealed record EntityPart(
         // As with an invalid setting on [Entity], nothing is generated even if the setting's Member group is off.
         if (!target.Problems.IsEmpty || defaults.Problems.Any(invalid => !target.Settings.Sets(invalid.Setting)))
         {
-            return Create(isGenerated: false, groups: default, target.Problems);
+            return Create(settings: null, groups: default, target.Problems);
         }
 
+        var settings = EntitySettings.Resolve(target, defaults.Settings);
         var groups = ImmutableArray.CreateBuilder<MemberGroup>();
         var kept = new List<string>();
         var problems = ImmutableArray.CreateBuilder<EntityProblem>();
-        foreach (var group in MemberGroup.From(EntitySettings.Resolve(target.Name, target.Settings, defaults.Settings)))
+        foreach (var group in MemberGroup.From(settings))
         {
             // A member the Entity already has is kept. One that cannot take the place of the group's own costs the group
             // its interface, but not its other members, so the Consumer's code that uses those does not get errors too.
@@ -59,7 +64,8 @@ internal sealed record EntityPart(
                 }
                 else if (existing is null)
                 {
-                    members.Add(member);
+                    // The interface needs a public set accessor, so any other setter needs a forwarder, as a renamed member does.
+                    members.Add(member with { NeedsForwarder = member.NeedsForwarder || settings.SetterAccess != SetterAccess.Public });
                 }
                 else if (existing.CanStandInFor(member))
                 {
@@ -84,10 +90,10 @@ internal sealed record EntityPart(
             problems.Insert(0, new(Diagnostics.MembersAlreadyDeclared, target.Location, target.DisplayName, string.Join(", ", kept.Select(name => $"'{name}'"))));
         }
 
-        return Create(isGenerated: true, new(groups.ToImmutable()), new(problems.ToImmutable()));
+        return Create(settings, new(groups.ToImmutable()), new(problems.ToImmutable()));
 
-        EntityPart Create(bool isGenerated, EquatableArray<MemberGroup> groups, EquatableArray<EntityProblem> problems) =>
-            new(target.Namespace, target.ContainingTypes, target.Declaration, target.HintName, isGenerated, groups, problems);
+        EntityPart Create(EntitySettings? settings, EquatableArray<MemberGroup> groups, EquatableArray<EntityProblem> problems) =>
+            new(target.Namespace, target.ContainingTypes, target.Declaration, target.HintName, settings is not null, settings?.Virtual ?? false, settings?.SetterAccess ?? SetterAccess.Public, groups, problems);
     }
 
     private static EntityProblem CannotStandIn(EntityTarget target, ConsumerMember existing, MemberSpec member)

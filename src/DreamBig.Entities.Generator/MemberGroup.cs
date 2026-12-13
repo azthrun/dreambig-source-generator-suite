@@ -116,6 +116,22 @@ internal sealed record MemberGroup(string Interface, string TypeParameter, strin
                         settings.DeletedByName),
                 ]));
         }
+
+        if (settings.ConcurrencyTokenType is { } token)
+        {
+            yield return new(
+                "global::DreamBig.Entities.IHasConcurrencyToken",
+                "TToken",
+                token,
+                new([
+                    new(
+                        "Gets or sets the Concurrency token of this Entity: a value that changes every time the Entity is saved, so that a save based on outdated data can be detected.",
+                        "Your code or your database assigns it; DreamBig.Entities only declares it.",
+                        token,
+                        "ConcurrencyToken",
+                        settings.ConcurrencyTokenName),
+                ]));
+        }
     }
 }
 
@@ -130,7 +146,7 @@ internal sealed record MemberSpec(string Summary, string SetBy, string Type, str
     /// <summary>Whether the generator declares the member: not when the Entity already has it.</summary>
     public bool IsGenerated { get; init; } = true;
 
-    /// <summary>Whether the interface needs an explicit implementation to reach the member.</summary>
+    /// <summary>Whether the interface needs an explicit implementation to reach or set the member.</summary>
     public bool NeedsForwarder { get; init; } = Name != InterfaceName;
 
     /// <summary>Whether the member's type differs from <see cref="Type"/> in its nullable annotation, which the forwarder then has to ignore.</summary>

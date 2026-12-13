@@ -17,6 +17,7 @@ namespace DreamBig.Entities.Generator;
 /// <param name="Location">The Entity's name in the Consumer's code.</param>
 /// <param name="ConsumerMembers">The members the Entity already has, which the generated ones must not collide with.</param>
 /// <param name="ImplementedMembers">The interface members the Entity implements explicitly, as the generated code writes them, e.g. <c>global::DreamBig.Entities.IHasId&lt;long&gt;.Id</c>.</param>
+/// <param name="IsSealed">Whether the Entity is sealed, on any of its parts, so no type can derive from it.</param>
 /// <param name="Settings">The settings written on <c>[Entity]</c> itself, without the Entity defaults.</param>
 /// <param name="HintName">Generated file name: the namespace-qualified metadata name, then <c>.ENT.g.cs</c>.</param>
 /// <param name="Problems">Why the generator cannot extend the Entity; when any, it reports them and generates nothing.</param>
@@ -29,6 +30,7 @@ internal sealed record EntityTarget(
     LocationInfo Location,
     EquatableArray<ConsumerMember> ConsumerMembers,
     EquatableArray<string> ImplementedMembers,
+    bool IsSealed,
     DeclaredSettings Settings,
     string HintName,
     EquatableArray<EntityProblem> Problems)
@@ -71,7 +73,7 @@ internal sealed record EntityTarget(
         {
             AddPartialProblems(problems, syntax, containing, entityName, cancellationToken);
             AddFileLocalProblems(problems, symbol, syntax, containing, entityName, cancellationToken);
-            problems.AddRange(DeclaredSettings.FindInvalid(context.Attributes[0], cancellationToken)
+            problems.AddRange(DeclaredSettings.FindInvalid(context.Attributes[0], context.SemanticModel.Compilation, cancellationToken)
                 .Select(invalid => invalid.ToProblem(entityName)));
         }
 
@@ -93,6 +95,7 @@ internal sealed record EntityTarget(
             LocationInfo.From(syntax.Identifier.GetLocation()),
             ConsumerMember.FindAll(symbol, context.Attributes[0].AttributeClass!, context.SemanticModel.Compilation, cancellationToken),
             new([.. FindImplementedMembers(symbol)]),
+            symbol.IsSealed,
             DeclaredSettings.From(context.Attributes[0]),
             $"{namespacePrefix}{metadataName}.ENT.g.cs",
             new(problems.ToImmutable()));

@@ -24,6 +24,12 @@ internal static class TypeNames
             var (_, text) => text,
         }));
 
+    /// <summary>
+    /// The type of a member that a new Entity has no value for yet. The generated members have no initialiser, so a
+    /// reference type has to be nullable; a value type has its own default and stays as the Consumer wrote it.
+    /// </summary>
+    public static string Uninitialised(ITypeSymbol type) => type.IsReferenceType ? Nullable(type) : Display(type);
+
     /// <summary>The nullable form of a type; a <see cref="System.Nullable{T}"/> already is one.</summary>
     public static string Nullable(ITypeSymbol type)
     {

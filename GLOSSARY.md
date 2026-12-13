@@ -39,7 +39,7 @@ A **Consumer** type marked to receive the members that `DreamBig.Entities` gener
 _Avoid_: model, table, domain object
 
 **Member group**:
-A set of related generated members on an **Entity** that is switched on or off as a unit and exposed through one interface: Identity, Timestamps, Actor, Soft delete, or Concurrency token.
+A set of related generated members on an **Entity** that is switched on or off as a unit and exposed through one interface: Identity, Timestamps, Actor, Soft delete, or Concurrency token. Soft delete has a second interface, for the member it adds only when Actor is on.
 _Avoid_: feature, mixin, trait
 
 **Entity defaults**:

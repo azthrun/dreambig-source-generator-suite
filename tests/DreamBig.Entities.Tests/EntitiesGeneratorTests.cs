@@ -285,6 +285,115 @@ public sealed class EntitiesGeneratorTests
     }
 
     /// <summary>
+    /// The interface's member has another name than the generated one, so it is forwarded to even without a Name
+    /// template. A token of a reference type is nullable, since a new Entity has none until it is first saved.
+    /// </summary>
+    [Fact]
+    public void A_Concurrency_token_is_opt_in_and_its_interface_forwards_to_RowVersion()
+    {
+        const string Source = """
+            using DreamBig.Entities;
+
+            namespace Consumer
+            {
+                /// <summary>An Entity with a Concurrency token.</summary>
+                [Entity(UseConcurrencyToken = true)]
+                public partial class Target { }
+
+                /// <summary>An Entity that does not opt in.</summary>
+                [Entity]
+                public partial class Other { }
+
+                internal static class Probe
+                {
+                    public static string Run()
+                    {
+                        var entity = new Target();
+                        IHasConcurrencyToken<byte[]?> token = entity;
+                        var fresh = $"{entity.RowVersion is null}|{token.ConcurrencyToken is null}";
+
+                        token.ConcurrencyToken = new byte[] { 1, 2 };
+                        var stamped = $"{entity.RowVersion?.Length}|{ReferenceEquals(entity.RowVersion, token.ConcurrencyToken)}";
+
+                        entity.RowVersion = new byte[] { 3 };
+                        return $"{fresh}\n{stamped}\n{token.ConcurrencyToken?.Length}";
+                    }
+                }
+            }
+            """;
+
+        foreach (var version in new[] { LanguageVersion.CSharp8, LanguageVersion.Latest })
+        {
+            var options = GeneratorHarness.ConsumerParseOptions.WithLanguageVersion(version);
+            var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(options, Source));
+
+            Assert.Empty(diagnostics);
+            Assert.Empty(GeneratorHarness.Problems(output));
+            Assert.Equal("True|True\n2|True\n1", GeneratorHarness.Invoke(output, "Consumer.Probe", "Run"));
+            Assert.Equal(["Id", "CreatedAt", "UpdatedAt", "CreatedBy", "UpdatedBy", "RowVersion"], PublicPropertyNames(output.GetTypeByMetadataName("Consumer.Target")!));
+            Assert.Equal(["Id", "CreatedAt", "UpdatedAt", "CreatedBy", "UpdatedBy"], PublicPropertyNames(output.GetTypeByMetadataName("Consumer.Other")!));
+            Assert.Equal(["IHasId<Guid>", "ITimestamped<DateTimeOffset>", "IActorStamped<string?>"], output.GetTypeByMetadataName("Consumer.Other")!.Interfaces.Select(ShortName));
+        }
+    }
+
+    /// <summary>A value type is used as the Consumer wrote it, since it has a default; a reference type becomes nullable.</summary>
+    [Theory]
+    [InlineData("long", "long")]
+    [InlineData("uint", "uint")]
+    [InlineData("Guid", "Guid")]
+    [InlineData("long?", "long?")]
+    [InlineData("string", "string?")]
+    [InlineData("byte[]", "byte[]?")]
+    [InlineData("List<string?>", "List<string?>?")]
+    [InlineData("@class.@event", "@event")]
+    public void ConcurrencyTokenType_changes_the_member_and_the_interface(string tokenType, string expected)
+    {
+        var type = CompileEntity($"UseId = false, UseTimestamps = false, UseActor = false, UseConcurrencyToken = true, ConcurrencyTokenType = typeof({tokenType})");
+
+        Assert.Equal($"IHasConcurrencyToken<{expected}>", ShortName(Assert.Single(type.Interfaces)));
+        Assert.Equal($"{expected} RowVersion", Assert.Single(PublicProperties(type).Select(property => $"{ShortName(property.Type)} {property.Name}")));
+    }
+
+    /// <summary>
+    /// Whatever the member is called, also by the interface's own name, the token is reached through the interface.
+    /// </summary>
+    [Theory]
+    [InlineData("xmin", "xmin")]
+    [InlineData("{Entity}Version", "TargetVersion")]
+    [InlineData("ConcurrencyToken", "ConcurrencyToken")]
+    [InlineData("event", "@event")]
+    public void ConcurrencyTokenName_renames_the_member_and_the_interface_still_reaches_it(string template, string member)
+    {
+        var source = $$"""
+            using DreamBig.Entities;
+
+            /// <summary>An Entity with a renamed Concurrency token.</summary>
+            [Entity(UseConcurrencyToken = true, ConcurrencyTokenType = typeof(uint), ConcurrencyTokenName = "{{template}}")]
+            public partial class Target { }
+
+            internal static class Probe
+            {
+                public static string Run()
+                {
+                    var entity = new Target();
+                    IHasConcurrencyToken<uint> token = entity;
+                    token.ConcurrencyToken = 7;
+                    var stamped = entity.{{member}};
+                    entity.{{member}} = 8;
+                    return $"{stamped}|{token.ConcurrencyToken}";
+                }
+            }
+            """;
+
+        var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+
+        Assert.Empty(diagnostics);
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Equal("7|8", GeneratorHarness.Invoke(output, "Probe", "Run"));
+        Assert.Equal(["Id", "CreatedAt", "UpdatedAt", "CreatedBy", "UpdatedBy", member.TrimStart('@')], PublicPropertyNames(output.GetTypeByMetadataName("Target")!));
+    }
+
+    /// <summary>
     /// <c>{Entity}</c> is the Entity's own name: no type parameters, no containing types and no <c>@</c>. A name that is
     /// a C# keyword is escaped in the generated code, so it needs no care from the Consumer.
     /// </summary>
@@ -302,7 +411,7 @@ public sealed class EntitiesGeneratorTests
         var type = CompileEntity(settings);
 
         Assert.Equal(3, type.Interfaces.Length);
-        Assert.Equal(members, string.Join(", ", PublicProperties(type)));
+        Assert.Equal(members, string.Join(", ", PublicPropertyNames(type)));
     }
 
     [Theory]
@@ -320,7 +429,7 @@ public sealed class EntitiesGeneratorTests
 
         Assert.Empty(diagnostics);
         Assert.Empty(GeneratorHarness.Problems(output));
-        Assert.Contains(name + "Id", PublicProperties(output.GetTypeByMetadataName(metadataName)!));
+        Assert.Contains(name + "Id", PublicPropertyNames(output.GetTypeByMetadataName(metadataName)!));
     }
 
     /// <summary>
@@ -383,6 +492,205 @@ public sealed class EntitiesGeneratorTests
         }
     }
 
+    /// <summary>The subclass overrides every member, so the Entity does not compile unless all of them are virtual.</summary>
+    [Fact]
+    public void Virtual_members_can_be_overridden_and_stamping_reaches_the_overrides()
+    {
+        const string Source = """
+            using System;
+            using DreamBig.Entities;
+
+            namespace Consumer
+            {
+                /// <summary>An Entity for a proxying ORM, with one renamed member.</summary>
+                [Entity(Virtual = true, CreatedByName = "Author")]
+                public partial class Target { }
+
+                /// <summary>What a lazy-loading proxy does: override each member.</summary>
+                public class Proxy : Target
+                {
+                    /// <summary>The setters that ran.</summary>
+                    public string Log { get; private set; } = "";
+
+                    /// <inheritdoc />
+                    public override Guid Id { get => base.Id; set { Log += "Id "; base.Id = value; } }
+
+                    /// <inheritdoc />
+                    public override DateTimeOffset CreatedAt { get => base.CreatedAt; set { Log += "CreatedAt "; base.CreatedAt = value; } }
+
+                    /// <inheritdoc />
+                    public override DateTimeOffset? UpdatedAt { get => base.UpdatedAt; set { Log += "UpdatedAt "; base.UpdatedAt = value; } }
+
+                    /// <inheritdoc />
+                    public override string? Author { get => base.Author; set { Log += "Author "; base.Author = value; } }
+
+                    /// <inheritdoc />
+                    public override string? UpdatedBy { get => base.UpdatedBy; set { Log += "UpdatedBy "; base.UpdatedBy = value; } }
+                }
+
+                internal static class Probe
+                {
+                    public static string Run()
+                    {
+                        var entity = new Proxy();
+                        ((IHasId<Guid>)entity).Id = Guid.Empty;
+                        ((ITimestamped<DateTimeOffset>)entity).CreatedAt = default;
+                        ((ITimestamped<DateTimeOffset>)entity).UpdatedAt = default;
+                        ((IActorStamped<string?>)entity).CreatedBy = "alice";
+                        ((IActorStamped<string?>)entity).UpdatedBy = "bob";
+                        return entity.Log + entity.Author + " " + entity.UpdatedBy;
+                    }
+                }
+            }
+            """;
+
+        var options = GeneratorHarness.ConsumerParseOptions.WithLanguageVersion(LanguageVersion.CSharp8);
+        var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(options, Source));
+
+        Assert.Empty(diagnostics);
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Equal("Id CreatedAt UpdatedAt Author UpdatedBy alice bob", GeneratorHarness.Invoke(output, "Consumer.Probe", "Run"));
+    }
+
+    /// <summary>A sealed type cannot have virtual members (CS0549) and has no subclass to override them, so there the flag does nothing.</summary>
+    [Theory]
+    [InlineData("", "public partial class Target;", false)]
+    [InlineData("Virtual = false", "public partial class Target;", false)]
+    [InlineData("Virtual = true", "public partial class Target;", true)]
+    [InlineData("Virtual = true", "public partial record Target;", true)]
+    [InlineData("Virtual = true", "public abstract partial class Target;", true)]
+    [InlineData("Virtual = true", "public sealed partial class Target;", false)]
+    [InlineData("Virtual = true", "public partial record Target; public sealed partial record Target;", false)]
+    public void Members_are_virtual_only_when_asked_and_possible(string settings, string declaration, bool expected)
+    {
+        var members = CompileEntity(settings, declaration: declaration).GetMembers().OfType<IPropertySymbol>()
+            .Where(property => property.DeclaredAccessibility == Accessibility.Public)
+            .ToList();
+
+        Assert.Equal(5, members.Count);
+        Assert.All(members, member => Assert.Equal(expected, member.IsVirtual));
+    }
+
+    /// <summary>
+    /// The setter of every member has the chosen access, as reflection sees it, and setting each member through its
+    /// interface changes what the Entity itself gives, also when the member is virtual or renamed. Nobody can derive
+    /// from a sealed Entity, and the compiler warns about a protected member there (CS0628), so it gets a private setter.
+    /// </summary>
+    [Theory]
+    [InlineData("", "class", "public")]
+    [InlineData("SetterAccess = SetterAccess.Public", "class", "public")]
+    [InlineData("SetterAccess = SetterAccess.Protected", "class", "protected")]
+    [InlineData("SetterAccess = SetterAccess.Private", "class", "private")]
+    [InlineData("SetterAccess = SetterAccess.Init", "class", "public init")]
+    [InlineData("SetterAccess = SetterAccess.Public, Virtual = true", "class", "public")]
+    [InlineData("SetterAccess = SetterAccess.Protected, Virtual = true", "class", "protected")]
+    [InlineData("SetterAccess = SetterAccess.Private, Virtual = true", "class", "private")]
+    [InlineData("SetterAccess = SetterAccess.Init, Virtual = true", "class", "public init")]
+    [InlineData("SetterAccess = SetterAccess.Protected", "record", "protected")]
+    [InlineData("SetterAccess = SetterAccess.Init", "record", "public init")]
+    [InlineData("SetterAccess = SetterAccess.Protected, Virtual = true", "sealed", "private")]
+    [InlineData("SetterAccess = SetterAccess.Init, Virtual = true", "sealed", "public init")]
+    public void SetterAccess_sets_the_setter_of_every_member_and_stamping_still_works(string settings, string kind, string expected)
+    {
+        var declaration = kind switch { "record" => "partial record", "sealed" => "sealed partial class", _ => "partial class" };
+        var source = $$"""
+            using System;
+            using System.Linq;
+            using System.Reflection;
+            using DreamBig.Entities;
+
+            namespace Consumer
+            {
+                /// <summary>An Entity with two renamed members, one with a name that means something else in an accessor.</summary>
+                [Entity(IdName = "{Entity}Id", UpdatedByName = "value"{{(settings.Length > 0 ? ", " + settings : "")}})]
+                public {{declaration}} Target { }
+
+                internal static class Probe
+                {
+                    public static string Run()
+                    {
+                        var entity = new Target();
+                        IHasId<Guid> identity = entity;
+                        ITimestamped<DateTimeOffset> timestamps = entity;
+                        IActorStamped<string?> actors = entity;
+                        identity.Id = new Guid("6f1c1a52-6a4e-4d43-9c2b-6a1f8b7f0c11");
+                        timestamps.CreatedAt = new DateTimeOffset(2026, 1, 2, 0, 0, 0, TimeSpan.Zero);
+                        timestamps.UpdatedAt = new DateTimeOffset(2026, 6, 7, 0, 0, 0, TimeSpan.Zero);
+                        actors.CreatedBy = "alice";
+                        actors.UpdatedBy = "bob";
+
+                        return string.Join(", ", typeof(Target).GetProperties().Select(property => property.Name + ": " + Access(property.SetMethod!)))
+                            + $"\n{entity.TargetId}|{entity.CreatedAt:yyyy-MM-dd}|{entity.UpdatedAt:yyyy-MM-dd}|{entity.CreatedBy}|{entity.value}"
+                            + $"\n{identity.Id}|{timestamps.CreatedAt:yyyy-MM-dd}|{timestamps.UpdatedAt:yyyy-MM-dd}|{actors.CreatedBy}|{actors.UpdatedBy}";
+                    }
+
+                    private static string Access(MethodInfo setter) =>
+                        (setter.IsPublic ? "public" : setter.IsFamily ? "protected" : setter.IsPrivate ? "private" : "other")
+                        + (setter.ReturnParameter.GetRequiredCustomModifiers().Any(type => type.Name == "IsExternalInit") ? " init" : "");
+                }
+            }
+            """;
+
+        var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+
+        Assert.Empty(diagnostics);
+        Assert.Empty(GeneratorHarness.Problems(output));
+        const string Values = "6f1c1a52-6a4e-4d43-9c2b-6a1f8b7f0c11|2026-01-02|2026-06-07|alice|bob";
+        Assert.Equal(
+            $"TargetId: {expected}, CreatedAt: {expected}, UpdatedAt: {expected}, CreatedBy: {expected}, value: {expected}\n{Values}\n{Values}",
+            GeneratorHarness.Invoke(output, "Consumer.Probe", "Run"));
+    }
+
+    /// <summary>Sets every member where the case says. The compiler reports all five, or none.</summary>
+    [Theory]
+    [InlineData("Public", "outside", null)]
+    [InlineData("Protected", "outside", "CS0272")]
+    [InlineData("Private", "outside", "CS0272")]
+    [InlineData("Init", "outside", "CS8852")]
+    [InlineData("Protected", "subclass", null)]
+    [InlineData("Private", "subclass", "CS0272")]
+    [InlineData("Init", "subclass", "CS8852")]
+    [InlineData("Private", "entity", null)]
+    [InlineData("Init", "entity", "CS8852")]
+    [InlineData("Protected", "initializer", "CS0272")]
+    [InlineData("Private", "initializer", "CS0272")]
+    [InlineData("Init", "initializer", null)]
+    public void SetterAccess_decides_where_Consumer_code_can_set_the_members(string access, string where, string? error)
+    {
+        const string Assignments = "Id = default; CreatedAt = default; UpdatedAt = null; CreatedBy = null; UpdatedBy = null;";
+        var outside = where switch
+        {
+            "outside" => Assignments.Replace("; ", "; entity.", StringComparison.Ordinal).Insert(0, "entity."),
+            "initializer" => "_ = new Target { " + Assignments.Replace(';', ',') + " };",
+            _ => "",
+        };
+        var source = $$"""
+            using DreamBig.Entities;
+
+            /// <summary>An Entity.</summary>
+            [Entity(SetterAccess = SetterAccess.{{access}})]
+            public partial class Target
+            {
+                internal void Set() { {{(where == "entity" ? Assignments : "")}} }
+            }
+
+            internal class Derived : Target
+            {
+                internal void SetInherited() { {{(where == "subclass" ? Assignments : "")}} }
+            }
+
+            internal static class Other
+            {
+                internal static void Set(Target entity) { {{outside}} }
+            }
+            """;
+
+        var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+
+        Assert.Empty(diagnostics);
+        Assert.Equal(error is null ? [] : Enumerable.Repeat(error, 5), GeneratorHarness.Problems(output).Select(problem => problem.Id));
+    }
+
     /// <summary>
     /// Stamps both Soft delete interfaces and reads the values back through them and through the members, under the
     /// canonical names and renamed. Timestamps is off, which must not matter.
@@ -437,6 +745,54 @@ public sealed class EntitiesGeneratorTests
         }
     }
 
+    /// <summary><c>Virtual</c> and <c>SetterAccess</c> apply to the members of the opt-in Member groups too, and Stamping still reaches them.</summary>
+    [Theory]
+    [InlineData("Public", Accessibility.Public, false)]
+    [InlineData("Protected", Accessibility.Protected, false)]
+    [InlineData("Private", Accessibility.Private, false)]
+    [InlineData("Init", Accessibility.Public, true)]
+    public void Opt_in_members_follow_Virtual_and_SetterAccess(string access, Accessibility setter, bool isInit)
+    {
+        var source = $$"""
+            using System;
+            using DreamBig.Entities;
+
+            namespace Consumer
+            {
+                /// <summary>An Entity with Soft delete, one of its members renamed, and a Concurrency token.</summary>
+                [Entity(UseSoftDelete = true, DeletedAtName = "Removed", UseConcurrencyToken = true, ConcurrencyTokenType = typeof(long), Virtual = true, SetterAccess = SetterAccess.{{access}})]
+                public partial class Order { }
+
+                internal static class Probe
+                {
+                    public static string Run()
+                    {
+                        var entity = new Order();
+                        ((ISoftDeletable<DateTimeOffset>)entity).IsDeleted = true;
+                        ((ISoftDeletable<DateTimeOffset>)entity).DeletedAt = new DateTimeOffset(2026, 6, 7, 0, 0, 0, TimeSpan.Zero);
+                        ((IDeletionActorStamped<string?>)entity).DeletedBy = "alice";
+                        ((IHasConcurrencyToken<long>)entity).ConcurrencyToken = 42;
+                        return $"{entity.IsDeleted}|{entity.Removed:yyyy-MM-dd}|{entity.DeletedBy}|{entity.RowVersion}";
+                    }
+                }
+            }
+            """;
+
+        var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+
+        Assert.Empty(diagnostics);
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Equal("True|2026-06-07|alice|42", GeneratorHarness.Invoke(output, "Consumer.Probe", "Run"));
+        var type = output.GetTypeByMetadataName("Consumer.Order")!;
+        Assert.All(["IsDeleted", "Removed", "DeletedBy", "RowVersion"], name =>
+        {
+            var member = type.GetMembers(name).OfType<IPropertySymbol>().Single();
+            Assert.True(member.IsVirtual);
+            Assert.Equal(setter, member.SetMethod!.DeclaredAccessibility);
+            Assert.Equal(isInit, member.SetMethod.IsInitOnly);
+        });
+    }
+
     /// <summary>
     /// Each setting comes from <c>[Entity]</c> if set there, else from the Entity defaults, else it is the built-in
     /// default, also when the value set on <c>[Entity]</c> is the built-in one.
@@ -456,13 +812,18 @@ public sealed class EntitiesGeneratorTests
     [InlineData("UseId = false, UseTimestamps = false, UseActor = false, UseSoftDelete = true", "UseSoftDelete = false", "")]
     [InlineData("UseId = false, UseTimestamps = false, UseActor = false, UseSoftDelete = false", "UseSoftDelete = true", "IsDeleted: bool, DeletedAt: DateTimeOffset?")]
     [InlineData("UseId = false, UseTimestamps = false, UseSoftDelete = true, IsDeletedName = \"Gone\", DeletedAtName = \"{Entity}Gone\", DeletedByName = \"Remover\"", "UseActor = true, IsDeletedName = \"IsDeleted\"", "CreatedBy: string?, UpdatedBy: string?, IsDeleted: bool, TargetGone: DateTimeOffset?, Remover: string?")]
+    [InlineData("UseId = false, UseTimestamps = false, UseActor = false, UseConcurrencyToken = true", "", "RowVersion: byte[]?")]
+    [InlineData("UseId = false, UseTimestamps = false, UseActor = false, UseConcurrencyToken = true", "UseConcurrencyToken = false", "")]
+    [InlineData("UseId = false, UseTimestamps = false, UseActor = false, UseConcurrencyToken = false", "UseConcurrencyToken = true", "RowVersion: byte[]?")]
+    [InlineData("UseId = false, UseTimestamps = false, UseActor = false, ConcurrencyTokenType = typeof(long), ConcurrencyTokenName = \"{Entity}Version\"", "", "")]
+    [InlineData("UseId = false, UseTimestamps = false, UseActor = false, ConcurrencyTokenType = typeof(long), ConcurrencyTokenName = \"{Entity}Version\"", "UseConcurrencyToken = true", "TargetVersion: long")]
+    [InlineData("UseId = false, UseTimestamps = false, UseActor = false, UseConcurrencyToken = true, ConcurrencyTokenType = typeof(long), ConcurrencyTokenName = \"Version\"", "ConcurrencyTokenType = typeof(byte[]), ConcurrencyTokenName = \"RowVersion\"", "RowVersion: byte[]?")]
     [InlineData("", "", "Id: Guid, CreatedAt: DateTimeOffset, UpdatedAt: DateTimeOffset?, CreatedBy: string?, UpdatedBy: string?")]
     public void Entity_defaults_apply_to_the_settings_an_Entity_does_not_set(string defaults, string settings, string members)
     {
         var type = CompileEntity(settings, $"[assembly: DreamBig.Entities.EntityDefaults({defaults})]");
 
-        var properties = type.GetMembers().OfType<IPropertySymbol>().Where(property => property.DeclaredAccessibility == Accessibility.Public);
-        Assert.Equal(members, string.Join(", ", properties.Select(property => $"{property.Name}: {ShortName(property.Type)}")));
+        Assert.Equal(members, string.Join(", ", PublicProperties(type).Select(property => $"{property.Name}: {ShortName(property.Type)}")));
     }
 
     /// <summary>A Name template on the Entity defaults is expanded for each Entity; each template is overridden on its own.</summary>
@@ -485,8 +846,8 @@ public sealed class EntitiesGeneratorTests
 
         Assert.Empty(diagnostics);
         Assert.Empty(GeneratorHarness.Problems(output));
-        Assert.Equal(["OrderId", "Created", "Updated", "OrderAuthor", "Editor"], PublicProperties(output.GetTypeByMetadataName("Order")!));
-        Assert.Equal(["Id", "Created", "Updated", "InvoiceCreator", "Editor"], PublicProperties(output.GetTypeByMetadataName("Invoice")!));
+        Assert.Equal(["OrderId", "Created", "Updated", "OrderAuthor", "Editor"], PublicPropertyNames(output.GetTypeByMetadataName("Order")!));
+        Assert.Equal(["Id", "Created", "Updated", "InvoiceCreator", "Editor"], PublicPropertyNames(output.GetTypeByMetadataName("Invoice")!));
     }
 
     [Fact]
@@ -785,6 +1146,156 @@ public sealed class EntitiesGeneratorTests
         Assert.Empty(driver.GetRunResult().GeneratedTrees);
     }
 
+    private const string NeedsCSharp9 = "C# 9 or later (the project uses C# 8.0)";
+    private const string NeedsIsExternalInit = "the type System.Runtime.CompilerServices.IsExternalInit (declare it in the project)";
+
+    [Theory]
+    [InlineData(LanguageVersion.CSharp8, false, NeedsCSharp9)]
+    [InlineData(LanguageVersion.CSharp9, true, NeedsIsExternalInit)]
+    [InlineData(LanguageVersion.CSharp8, true, NeedsCSharp9 + " and " + NeedsIsExternalInit)]
+    public void Reports_DBENT007_on_SetterAccess_Init_where_init_accessors_are_not_available(LanguageVersion version, bool netStandard20, string needs)
+    {
+        const string Argument = "SetterAccess = DreamBig.Entities.SetterAccess.Init";
+        const string Source = $$"""
+            namespace Consumer
+            {
+                [DreamBig.Entities.Entity(UseActor = false, {{Argument}})]
+                public partial class Target { }
+            }
+            """;
+
+        var compilation = GeneratorHarness.Compile(GeneratorHarness.ConsumerParseOptions.WithLanguageVersion(version), Source);
+        var (_, diagnostics, driver) = GeneratorHarness.Run(netStandard20 ? GeneratorHarness.OnNetStandard20(compilation) : compilation);
+
+        AssertReported(Assert.Single(diagnostics), "DBENT007", Source, Argument, line: 2, "    [DreamBig.Entities.Entity(UseActor = false, ".Length);
+        Assert.Equal($"The Entity 'Consumer.Target' has SetterAccess 'Init', which needs {needs}; add what is missing or choose another SetterAccess", Assert.Single(diagnostics).GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Empty(driver.GetRunResult().GeneratedTrees);
+    }
+
+    /// <summary>As for <c>TimestampType</c>: the error is on the Entity defaults, once, and only Entities that use the wrong value are left out.</summary>
+    [Fact]
+    public void Reports_DBENT007_once_on_Entity_defaults_with_SetterAccess_Init_where_init_accessors_are_not_available()
+    {
+        const string Source = """
+            using DreamBig.Entities;
+
+            [assembly: EntityDefaults(UseId = false, SetterAccess = SetterAccess.Init)]
+
+            /// <summary>An Entity that uses the wrong default.</summary>
+            [Entity]
+            public partial class First { }
+
+            /// <summary>Another one.</summary>
+            [Entity]
+            public partial class Second { }
+
+            /// <summary>An Entity that overrides it.</summary>
+            [Entity(SetterAccess = SetterAccess.Private)]
+            public partial class Third { }
+            """;
+
+        var options = GeneratorHarness.ConsumerParseOptions.WithLanguageVersion(LanguageVersion.CSharp8);
+        var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(options, Source));
+
+        AssertReported(Assert.Single(diagnostics), "DBENT007", Source, "SetterAccess = SetterAccess.Init", line: 2, "[assembly: EntityDefaults(UseId = false, ".Length);
+        Assert.Equal($"The Entity defaults have SetterAccess 'Init', which needs {NeedsCSharp9}; add what is missing or choose another SetterAccess", Assert.Single(diagnostics).GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Equal("Third.ENT.g.cs", Path.GetFileName(Assert.Single(driver.GetRunResult().GeneratedTrees).FilePath));
+    }
+
+    private const string InitArgument = "SetterAccess = DreamBig.Entities.SetterAccess.Init";
+    private const string InitEntity = $$"""
+        /// <summary>An init-only Entity.</summary>
+        [DreamBig.Entities.Entity({{InitArgument}})]
+        public partial class Target { }
+        """;
+
+    /// <summary>
+    /// The compiler takes <c>IsExternalInit</c> from the project, else from the framework, else from the one library
+    /// that has a usable one, so a project on an older framework can always declare it itself.
+    /// </summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, true, "public", "public")]
+    [InlineData(true, false, "public")]
+    [InlineData(true, false, "public", "internal")]
+    [InlineData(false, false, "public")]
+    [InlineData(false, false, "public", "public")]
+    public void SetterAccess_Init_works_where_the_compiler_finds_an_IsExternalInit(bool netStandard20, bool inProject, params string[] inLibraries)
+    {
+        var (output, diagnostics, driver) = GeneratorHarness.Run(CompileInitEntity(netStandard20, inProject, inLibraries));
+
+        Assert.Empty(diagnostics);
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Single(driver.GetRunResult().GeneratedTrees);
+    }
+
+    /// <summary>
+    /// An internal one in a library is of no use to the project, and many libraries have one. Of two public ones the
+    /// compiler takes neither.
+    /// </summary>
+    [Theory]
+    [InlineData("internal")]
+    [InlineData("public", "public")]
+    public void Reports_DBENT007_where_the_compiler_cannot_use_the_IsExternalInit_of_the_libraries(params string[] inLibraries)
+    {
+        var (output, diagnostics, driver) = GeneratorHarness.Run(CompileInitEntity(netStandard20: true, inProject: false, inLibraries));
+
+        AssertReported(Assert.Single(diagnostics), "DBENT007", InitEntity, InitArgument, line: 1, "[DreamBig.Entities.Entity(".Length);
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Empty(driver.GetRunResult().GeneratedTrees);
+    }
+
+    /// <summary>
+    /// Compiles <see cref="InitEntity"/> with C# 9, with an <c>IsExternalInit</c> in the project if asked, and one of the
+    /// given accessibility in each of the libraries it references.
+    /// </summary>
+    private static CSharpCompilation CompileInitEntity(bool netStandard20, bool inProject, string[] inLibraries)
+    {
+        var options = GeneratorHarness.ConsumerParseOptions.WithLanguageVersion(LanguageVersion.CSharp9);
+
+        return Compile(inProject ? [InitEntity, IsExternalInit("internal")] : [InitEntity])
+            .AddReferences(inLibraries.Select((access, i) => Compile(IsExternalInit(access)).WithAssemblyName($"Library{i}").ToMetadataReference()));
+
+        CSharpCompilation Compile(params string[] sources)
+        {
+            var compilation = GeneratorHarness.Compile(options, sources);
+            return netStandard20 ? GeneratorHarness.OnNetStandard20(compilation) : compilation;
+        }
+
+        static string IsExternalInit(string access) => $$"""
+            namespace System.Runtime.CompilerServices
+            {
+                /// <summary>Lets the compiler accept init accessors.</summary>
+                {{access}} static class IsExternalInit { }
+            }
+            """;
+    }
+
+    /// <summary>A setting that is not one of the choices counts as not set: the compiler allows the cast, and the next setting in line applies.</summary>
+    [Fact]
+    public void A_SetterAccess_that_is_not_a_choice_counts_as_not_set()
+    {
+        var type = CompileEntity("SetterAccess = (DreamBig.Entities.SetterAccess)42", "[assembly: DreamBig.Entities.EntityDefaults(SetterAccess = DreamBig.Entities.SetterAccess.Private)]");
+
+        Assert.Equal(Accessibility.Private, type.GetMembers("Id").OfType<IPropertySymbol>().Single().SetMethod!.DeclaredAccessibility);
+    }
+
+    /// <summary>Both options come from <c>[Entity]</c> if set there, else from the Entity defaults, like every setting.</summary>
+    [Theory]
+    [InlineData("Virtual = true, SetterAccess = DreamBig.Entities.SetterAccess.Protected", "", true, Accessibility.Protected)]
+    [InlineData("Virtual = true, SetterAccess = DreamBig.Entities.SetterAccess.Protected", "Virtual = false", false, Accessibility.Protected)]
+    [InlineData("Virtual = true, SetterAccess = DreamBig.Entities.SetterAccess.Protected", "SetterAccess = DreamBig.Entities.SetterAccess.Public", true, Accessibility.Public)]
+    [InlineData("SetterAccess = DreamBig.Entities.SetterAccess.Private", "Virtual = true", true, Accessibility.Private)]
+    public void Entity_defaults_set_Virtual_and_SetterAccess_unless_the_Entity_does(string defaults, string settings, bool isVirtual, Accessibility setter)
+    {
+        var type = CompileEntity(settings, $"[assembly: DreamBig.Entities.EntityDefaults({defaults})]");
+
+        var id = type.GetMembers("Id").OfType<IPropertySymbol>().Single();
+        Assert.Equal(isVirtual, id.IsVirtual);
+        Assert.Equal(setter, id.SetMethod!.DeclaredAccessibility);
+    }
+
     /// <summary>A template that does not compile counts as not set, so only the compiler reports it.</summary>
     [Theory]
     [InlineData("IdName = Missing", "CS0103")]
@@ -838,6 +1349,7 @@ public sealed class EntitiesGeneratorTests
     [InlineData("IdType = typeof(Missing)")]
     [InlineData("TimestampType = typeof(Missing)")]
     [InlineData("ActorType = typeof(Missing)")]
+    [InlineData("UseConcurrencyToken = true, ConcurrencyTokenType = typeof(Missing)")]
     [InlineData("IdType = typeof(List<Missing>)")]
     [InlineData("IdType = typeof(Dictionary<int, List<Missing[]>>)")]
     [InlineData("IdType = typeof(List<Missing>.Enumerator)")]
@@ -884,7 +1396,7 @@ public sealed class EntitiesGeneratorTests
     /// interfaces reach them.
     /// </summary>
     [Fact]
-    public void Reports_DBENT007_once_on_an_Entity_that_already_has_generated_members_and_skips_them()
+    public void Reports_DBENT008_once_on_an_Entity_that_already_has_generated_members_and_skips_them()
     {
         const string Source = """
             /// <summary>An Entity with members of its own.</summary>
@@ -902,7 +1414,7 @@ public sealed class EntitiesGeneratorTests
         var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(Source));
 
         var diagnostic = Assert.Single(diagnostics);
-        AssertReported(diagnostic, "DBENT007", Source, "Target", 2, 21, DiagnosticSeverity.Warning);
+        AssertReported(diagnostic, "DBENT008", Source, "Target", 2, 21, DiagnosticSeverity.Warning);
         Assert.Contains("'Id', 'UpdatedAt'", diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
         Assert.Empty(GeneratorHarness.Problems(output));
         Assert.Equal(["CreatedAt", "CreatedBy", "UpdatedBy"], GeneratedProperties(driver));
@@ -957,7 +1469,7 @@ public sealed class EntitiesGeneratorTests
         var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
 
         var diagnostic = Assert.Single(diagnostics);
-        Assert.Equal("DBENT007", diagnostic.Id);
+        Assert.Equal("DBENT008", diagnostic.Id);
         Assert.Contains($"already has '{name.TrimStart('@')}',", diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
         Assert.Empty(GeneratorHarness.Problems(output));
         Assert.Equal(["Id", "CreatedAt", "UpdatedAt", "UpdatedBy"], GeneratedProperties(driver));
@@ -998,7 +1510,7 @@ public sealed class EntitiesGeneratorTests
         {
             var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(GeneratorHarness.ConsumerParseOptions.WithLanguageVersion(version), source));
 
-            Assert.Equal(["DBENT007 Target"], Reported(diagnostics, source));
+            Assert.Equal(["DBENT008 Target"], Reported(diagnostics, source));
             Assert.Empty(GeneratorHarness.Problems(output));
             Assert.Equal("alice", GeneratorHarness.Invoke(output, "Probe", "Run"));
         }
@@ -1010,12 +1522,12 @@ public sealed class EntitiesGeneratorTests
     /// only kept.
     /// </summary>
     [Theory]
-    [InlineData("", " : DreamBig.Entities.IHasId<System.Guid>", "public System.Guid Id { get; private set; }", "Id", "DBENT007 Target")]
-    [InlineData("", "", "public System.Guid Id { get; private set; }", "Id", "DBENT007 Target")]
-    [InlineData("", "", "public string Id => Key.ToString(); public System.Guid Key { get; set; }", "Key", "DBENT007 Target")]
-    [InlineData("", "", "public System.Guid Id => Key; private System.Guid Key;", "Key", "DBENT007 Target")]
+    [InlineData("", " : DreamBig.Entities.IHasId<System.Guid>", "public System.Guid Id { get; private set; }", "Id", "DBENT008 Target")]
+    [InlineData("", "", "public System.Guid Id { get; private set; }", "Id", "DBENT008 Target")]
+    [InlineData("", "", "public string Id => Key.ToString(); public System.Guid Key { get; set; }", "Key", "DBENT008 Target")]
+    [InlineData("", "", "public System.Guid Id => Key; private System.Guid Key;", "Key", "DBENT008 Target")]
     [InlineData("IdName = \"OrderId\"", " : DreamBig.Entities.IHasId<System.Guid>", "", "OrderId")]
-    [InlineData("IdName = \"OrderId\"", "", "public int OrderId => 1; private System.Guid Key;", "Key", "DBENT007 Target")]
+    [InlineData("IdName = \"OrderId\"", "", "public int OrderId => 1; private System.Guid Key;", "Key", "DBENT008 Target")]
     [InlineData("", "", "", "Id")]
     public void An_explicit_interface_implementation_of_the_Entity_is_not_generated_again(string settings, string interfaces, string members, string target, params string[] expected)
     {
@@ -1101,17 +1613,17 @@ public sealed class EntitiesGeneratorTests
 
         var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(Source));
 
-        Assert.Equal(["DBENT007 Order"], Reported(diagnostics, Source));
+        Assert.Equal(["DBENT008 Order"], Reported(diagnostics, Source));
         Assert.Empty(GeneratorHarness.Problems(output));
-        Assert.Equal(["OrderId", "CreatedBy", "LineId"], PublicProperties(output.GetTypeByMetadataName("Line")!));
+        Assert.Equal(["OrderId", "CreatedBy", "LineId"], PublicPropertyNames(output.GetTypeByMetadataName("Line")!));
     }
 
     /// <summary>Soft delete's two interfaces are apart, so an error on a member of one leaves the other in place.</summary>
     [Theory]
-    [InlineData("public bool IsDeleted { get; private set; } public System.DateTimeOffset? DeletedAt; public string? DeletedBy { get; set; }", "IsDeleted, DeletedAt, DeletedBy", "DBENT007 Target")]
-    [InlineData("public bool? IsDeleted { get; set; }", "DeletedBy", "DBENT008 IsDeleted")]
-    [InlineData("public bool IsDeleted { get; set; } public System.DateTimeOffset DeletedAt { get; set; }", "DeletedBy", "DBENT007 Target", "DBENT008 DeletedAt")]
-    [InlineData("public string? DeletedBy { get; }", "IsDeleted, DeletedAt", "DBENT008 DeletedBy")]
+    [InlineData("public bool IsDeleted { get; private set; } public System.DateTimeOffset? DeletedAt; public string? DeletedBy { get; set; }", "IsDeleted, DeletedAt, DeletedBy", "DBENT008 Target")]
+    [InlineData("public bool? IsDeleted { get; set; }", "DeletedBy", "DBENT009 IsDeleted")]
+    [InlineData("public bool IsDeleted { get; set; } public System.DateTimeOffset DeletedAt { get; set; }", "DeletedBy", "DBENT008 Target", "DBENT009 DeletedAt")]
+    [InlineData("public string? DeletedBy { get; }", "IsDeleted, DeletedAt", "DBENT009 DeletedBy")]
     public void Collisions_with_Soft_delete_members_are_found(string members, string exposed, params string[] expected)
     {
         var source = $$"""
@@ -1126,6 +1638,73 @@ public sealed class EntitiesGeneratorTests
         Assert.Empty(GeneratorHarness.Problems(output));
         var interfaceMembers = output.GetTypeByMetadataName("Target")!.AllInterfaces.SelectMany(type => type.GetMembers().OfType<IPropertySymbol>()).Select(property => property.Name);
         Assert.Equal($"CreatedBy, UpdatedBy, {exposed}", string.Join(", ", interfaceMembers));
+    }
+
+    /// <summary>The Concurrency token collides under its own default name, <c>RowVersion</c>, or the one from its Name template.</summary>
+    [Theory]
+    [InlineData("", "public byte[]? RowVersion { get; private set; }", true, "DBENT008 Target")]
+    [InlineData("", "public byte[] RowVersion { get; set; } = new byte[0];", true, "DBENT008 Target")]
+    [InlineData("", "public byte[]? ConcurrencyToken { get; set; }", true)]
+    [InlineData(", ConcurrencyTokenType = typeof(uint), ConcurrencyTokenName = \"xmin\"", "public uint xmin;", true, "DBENT008 Target")]
+    [InlineData("", "public long RowVersion { get; set; }", false, "DBENT009 RowVersion")]
+    [InlineData("", "public byte[]? RowVersion { get; }", false, "DBENT009 RowVersion")]
+    public void Collisions_with_the_Concurrency_token_are_found(string settings, string member, bool hasInterface, params string[] expected)
+    {
+        var source = $$"""
+            #pragma warning disable CS1591
+            [DreamBig.Entities.Entity(UseConcurrencyToken = true, UseId = false, UseTimestamps = false, UseActor = false{{settings}})]
+            public partial class Target { {{member}} }
+            """;
+
+        var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+
+        Assert.Equal(expected, Reported(diagnostics, source));
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Equal(hasInterface, output.GetTypeByMetadataName("Target")!.AllInterfaces.Any(type => type.Name == "IHasConcurrencyToken"));
+    }
+
+    /// <summary>
+    /// <c>Virtual</c> and <c>SetterAccess</c> shape only the generated members. A member the Entity already has stays as
+    /// it is, and the interfaces set both kinds.
+    /// </summary>
+    [Theory]
+    [InlineData("Public")]
+    [InlineData("Protected")]
+    [InlineData("Private")]
+    [InlineData("Init")]
+    public void A_Consumer_member_can_be_stamped_whatever_the_SetterAccess(string access)
+    {
+        var source = $$"""
+            #pragma warning disable CS1591
+            [DreamBig.Entities.Entity(Virtual = true, SetterAccess = DreamBig.Entities.SetterAccess.{{access}}, CreatedByName = "Author")]
+            public partial class Target
+            {
+                public System.Guid Id { get; set; }
+                public string? Author { get; private set; }
+                public int CreatedAt { get; set; }
+            }
+
+            public static class Probe
+            {
+                public static string Run()
+                {
+                    var entity = new Target();
+                    ((DreamBig.Entities.IHasId<System.Guid>)entity).Id = new System.Guid("6f1c1a52-6a4e-4d43-9c2b-6a1f8b7f0c11");
+                    DreamBig.Entities.IActorStamped<string?> actors = entity;
+                    actors.CreatedBy = "alice";
+                    actors.UpdatedBy = "bob";
+                    return $"{entity.Id}|{entity.Author}|{entity.UpdatedBy}";
+                }
+            }
+            """;
+
+        var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+
+        Assert.Equal(["DBENT008 Target", "DBENT009 CreatedAt"], Reported(diagnostics, source));
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Equal(["UpdatedAt", "UpdatedBy"], GeneratedProperties(driver));
+        Assert.DoesNotContain("IHasId<global::System.Guid>.Id", Assert.Single(driver.GetRunResult().GeneratedTrees).ToString(), StringComparison.Ordinal);
+        Assert.Equal("6f1c1a52-6a4e-4d43-9c2b-6a1f8b7f0c11|alice|bob", GeneratorHarness.Invoke(output, "Probe", "Run"));
     }
 
     /// <summary>A member the Entity cannot access does not take the name, so the group is generated as usual.</summary>
@@ -1155,7 +1734,7 @@ public sealed class EntitiesGeneratorTests
     [InlineData("", "", "private string? Id = null;", "Id", "string?", "System.Guid")]
     [InlineData("IdName = \"{Entity}Key\"", "", "public long TargetKey { get; set; }", "TargetKey", "long", "System.Guid")]
     [InlineData("", "protected int Id { get; set; }", "", "Id", "int", "System.Guid")]
-    public void Reports_DBENT008_on_a_Consumer_member_of_another_type(string settings, string inherited, string declared, string name, string type, string expectedType)
+    public void Reports_DBENT009_on_a_Consumer_member_of_another_type(string settings, string inherited, string declared, string name, string type, string expectedType)
     {
         var source = $$"""
             #pragma warning disable CS0414, CS1591
@@ -1168,7 +1747,7 @@ public sealed class EntitiesGeneratorTests
 
         var diagnostic = Assert.Single(diagnostics);
         var line = declared.Length > 0 ? 3 : 1;
-        AssertReported(diagnostic, "DBENT008", source, name, line, source.Split('\n')[line].IndexOf(name, StringComparison.Ordinal));
+        AssertReported(diagnostic, "DBENT009", source, name, line, source.Split('\n')[line].IndexOf(name, StringComparison.Ordinal));
         Assert.Equal(
             $"The Entity 'Target' already has a member '{name}' of type '{type}', but the generated member of that name has type '{expectedType}'; change the type of either one so they match, or use a Name template to give the generated member another name",
             diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture));
@@ -1188,13 +1767,13 @@ public sealed class EntitiesGeneratorTests
     [InlineData("partial class Target { public sealed class Id { } }")]
     [InlineData("partial record Target(System.Guid Id);")]
     [InlineData("partial class Target : Root { } public class Root { public System.Guid Id { get; private set; } }")]
-    public void Reports_DBENT008_on_a_Consumer_member_that_cannot_be_read_and_set(string declaration)
+    public void Reports_DBENT009_on_a_Consumer_member_that_cannot_be_read_and_set(string declaration)
     {
         var source = "#pragma warning disable CS1591\n[DreamBig.Entities.Entity] public " + declaration;
 
         var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
 
-        Assert.Equal(["DBENT008 Id"], Reported(diagnostics, source));
+        Assert.Equal(["DBENT009 Id"], Reported(diagnostics, source));
         Assert.Equal(
             "The Entity 'Target' already has a member 'Id', but it cannot take the place of the generated member of that name because the Entity cannot both read and set it; make it a property with get and set accessors, or use a Name template to give the generated member another name",
             Assert.Single(diagnostics).GetMessage(System.Globalization.CultureInfo.InvariantCulture));
@@ -1227,7 +1806,7 @@ public sealed class EntitiesGeneratorTests
 
         var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(Source));
 
-        Assert.Equal(["DBENT007 Target", "DBENT008 CreatedAt", "DBENT008 CreatedBy"], Reported(diagnostics, Source));
+        Assert.Equal(["DBENT008 Target", "DBENT009 CreatedAt", "DBENT009 CreatedBy"], Reported(diagnostics, Source));
         Assert.Empty(GeneratorHarness.Problems(output));
         Assert.Equal(["Changed"], GeneratedProperties(driver));
         Assert.Equal(["Id"], EntityInterfaces(output, "Target"));
@@ -1236,7 +1815,7 @@ public sealed class EntitiesGeneratorTests
 
     /// <summary>A member from a referenced assembly has no source to point at, so the error is on the Entity's name.</summary>
     [Fact]
-    public void Reports_DBENT008_on_the_Entity_for_a_member_of_a_base_class_in_another_assembly()
+    public void Reports_DBENT009_on_the_Entity_for_a_member_of_a_base_class_in_another_assembly()
     {
         const string Source = """
             /// <summary>An Entity.</summary>
@@ -1246,7 +1825,7 @@ public sealed class EntitiesGeneratorTests
 
         var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(Source));
 
-        Assert.Equal(["DBENT008 Target"], Reported(diagnostics, Source));
+        Assert.Equal(["DBENT009 Target"], Reported(diagnostics, Source));
         Assert.Empty(GeneratorHarness.Problems(output));
     }
 
@@ -1281,7 +1860,7 @@ public sealed class EntitiesGeneratorTests
 
         var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(Source));
 
-        Assert.Equal(["DBENT008 Id"], Reported(diagnostics, Source));
+        Assert.Equal(["DBENT009 Id"], Reported(diagnostics, Source));
         Assert.Contains("'Animal'", Assert.Single(diagnostics).GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
 
         // A derived Entity still generates the members it inherits again, which hides them. Derived Entities are issue 21;
@@ -1308,6 +1887,7 @@ public sealed class EntitiesGeneratorTests
     [InlineData("[global::DreamBig.Entities.Entity(UseTimestamps = false, TimestampType = typeof(int))] file class Target { }", "DBENT001 Target", "DBENT004 Target", "DBENT005 TimestampType = typeof(int)")]
     [InlineData("[global::DreamBig.Entities.Entity(UseId = false, IdName = \"\", UpdatedByName = \"{x}\", TimestampType = typeof(int))] public class Target { }", "DBENT001 Target", "DBENT005 TimestampType = typeof(int)", "DBENT006 IdName = \"\"", "DBENT006 UpdatedByName = \"{x}\"")]
     [InlineData("[global::DreamBig.Entities.Entity(IsDeletedName = \"\", DeletedAtName = \"a b\", DeletedByName = \"{x}\")] public partial class Target { }", "DBENT006 DeletedAtName = \"a b\"", "DBENT006 DeletedByName = \"{x}\"", "DBENT006 IsDeletedName = \"\"")]
+    [InlineData("[global::DreamBig.Entities.Entity(ConcurrencyTokenName = \"{x}\")] public partial class Target { }", "DBENT006 ConcurrencyTokenName = \"{x}\"")]
     [InlineData("[global::DreamBig.Entities.Entity(IdName = \"\")] public partial struct Target { }", "DBENT002 Target")]
     [InlineData("file partial class Outer { [global::DreamBig.Entities.Entity] public partial struct Target { } }", "DBENT002 Target")]
     [InlineData("public partial class Outer { [global::DreamBig.Entities.Entity] file partial class Target { } }", "DBENT004 Target")]
@@ -1330,6 +1910,18 @@ public sealed class EntitiesGeneratorTests
         var (_, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(options, Source));
 
         Assert.Equal(["DBENT003 Target", "DBENT004 Target"], Reported(diagnostics, Source));
+        Assert.Empty(driver.GetRunResult().GeneratedTrees);
+    }
+
+    [Fact]
+    public void An_init_only_Entity_in_a_project_below_CSharp_8_reports_DBENT003_and_DBENT007()
+    {
+        const string Source = "[DreamBig.Entities.Entity(SetterAccess = DreamBig.Entities.SetterAccess.Init)] public partial class Target { }";
+
+        var options = GeneratorHarness.ConsumerParseOptions.WithLanguageVersion(LanguageVersion.CSharp7_3);
+        var (_, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(options, Source));
+
+        Assert.Equal(["DBENT003 Target", "DBENT007 SetterAccess = DreamBig.Entities.SetterAccess.Init"], Reported(diagnostics, Source));
         Assert.Empty(driver.GetRunResult().GeneratedTrees);
     }
 
@@ -1364,6 +1956,8 @@ public sealed class EntitiesGeneratorTests
     [InlineData("[global::DreamBig.Entities.Entity(UseSoftDelete = true, DeletedAtName = \"{Entity}Deleted\")] public partial class Target { }")]
     [InlineData("[global::DreamBig.Entities.Entity(IdName = \"{Entity\")] public partial class Target { }")]
     [InlineData("public class Root { public System.Guid Id { get; set; } } [global::DreamBig.Entities.Entity] public partial class Target : Root { public int CreatedBy; public string? Name { get; set; } }")]
+    [InlineData("[global::DreamBig.Entities.Entity(UseConcurrencyToken = true, ConcurrencyTokenType = typeof(long), ConcurrencyTokenName = \"Version\")] public partial class Target { }")]
+    [InlineData("[global::DreamBig.Entities.Entity(Virtual = true, SetterAccess = DreamBig.Entities.SetterAccess.Init)] public partial class Target { }")]
     public void An_unrelated_edit_leaves_the_Entity_model_cached(string declaration)
     {
         var source = "namespace Consumer;\n\n" + declaration;
@@ -1412,6 +2006,8 @@ public sealed class EntitiesGeneratorTests
     [InlineData("[assembly: DreamBig.Entities.EntityDefaults(IdName = \"{Entity}Id\", UpdatedByName = \"Editor\")]", 0)]
     [InlineData("[assembly: DreamBig.Entities.EntityDefaults(UseSoftDelete = true, DeletedAtName = \"{Entity}Deleted\")]", 0)]
     [InlineData("[assembly: DreamBig.Entities.EntityDefaults(IdName = \"{Entity\")]", 0)]
+    [InlineData("[assembly: DreamBig.Entities.EntityDefaults(UseConcurrencyToken = true, ConcurrencyTokenType = typeof(long), ConcurrencyTokenName = \"Version\")]", 0)]
+    [InlineData("[assembly: DreamBig.Entities.EntityDefaults(Virtual = true, SetterAccess = DreamBig.Entities.SetterAccess.Init)]", 0)]
     [InlineData("internal sealed class NoDefaults;", 0)]
     public void An_unrelated_edit_leaves_the_Entity_defaults_cached(string defaults, int editedFile)
     {
@@ -1481,10 +2077,10 @@ public sealed class EntitiesGeneratorTests
         Path.GetFullPath(Path.Combine(Path.GetDirectoryName(path)!, "..", ".."));
 
     /// <summary>
-    /// Compiles a public Entity with the given <c>[Entity]</c> arguments, and optionally an assembly attribute, asserts
-    /// that nothing is reported, and returns it.
+    /// Compiles a public Entity <c>Target</c> with the given <c>[Entity]</c> arguments, and optionally an assembly
+    /// attribute and a declaration of its own, asserts that nothing is reported, and returns it.
     /// </summary>
-    private static INamedTypeSymbol CompileEntity(string settings, string assemblyAttribute = "")
+    private static INamedTypeSymbol CompileEntity(string settings, string assemblyAttribute = "", string declaration = "public partial class Target;")
     {
         var source = $$"""
             using System;
@@ -1494,7 +2090,7 @@ public sealed class EntitiesGeneratorTests
 
             /// <summary>An Entity with settings.</summary>
             [DreamBig.Entities.Entity({{settings}})]
-            public partial class Target;
+            {{declaration}}
 
             /// <summary>A Consumer reference type.</summary>
             public sealed class UserName;
@@ -1518,8 +2114,11 @@ public sealed class EntitiesGeneratorTests
         type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat.AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier));
 
     /// <summary>The names of the type's public properties, which leaves out explicit interface implementations.</summary>
-    private static IEnumerable<string> PublicProperties(INamedTypeSymbol type) =>
-        type.GetMembers().OfType<IPropertySymbol>().Where(property => property.DeclaredAccessibility == Accessibility.Public).Select(property => property.Name);
+    private static IEnumerable<string> PublicPropertyNames(INamedTypeSymbol type) => PublicProperties(type).Select(property => property.Name);
+
+    /// <summary>The type's public properties, which leaves out explicit interface implementations.</summary>
+    private static IEnumerable<IPropertySymbol> PublicProperties(INamedTypeSymbol type) =>
+        type.GetMembers().OfType<IPropertySymbol>().Where(property => property.DeclaredAccessibility == Accessibility.Public);
 
     /// <summary>The Entity's properties declared by the generator's interfaces, as found on the compiled type.</summary>
     private static IEnumerable<string> EntityInterfaces(Compilation compilation, string metadataName)
