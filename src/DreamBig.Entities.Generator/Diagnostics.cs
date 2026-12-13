@@ -11,8 +11,8 @@ internal static class Diagnostics
 {
     private const string HelpLinkBase = "https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/";
 
-    // DBENT001 and DBENT004 each have two descriptors, one message for the Entity and one for a containing type; everything else
-    // the two share comes from these consts so they cannot drift apart. (Release tracking needs each descriptor created
+    // DBENT001 and DBENT004 each have two descriptors, one message for the Entity and one for a containing type, and so does
+    // DBENT005, with one for the Entity and one for the Entity defaults; everything else the two share comes from these consts so they cannot drift apart. (Release tracking needs each descriptor created
     // with constant arguments in place, so a shared factory method would hide the rule from it.)
     private const string PartialId = "DBENT001";
     private const string PartialTitle = "An Entity and its containing types must be partial";
@@ -27,6 +27,13 @@ internal static class Diagnostics
     private const DiagnosticSeverity FileLocalSeverity = DiagnosticSeverity.Error;
     private const string FileLocalDescription = "DreamBig.Entities adds members to a type marked with [Entity] by generating another part of it in another file, so neither the type nor a type that contains it can have the file modifier.";
     private const string FileLocalHelpLink = HelpLinkBase + FileLocalId + ".md";
+
+    private const string TimestampTypeId = "DBENT005";
+    private const string TimestampTypeTitle = "TimestampType must be DateTimeOffset or DateTime";
+    private const string TimestampTypeCategory = "Usage";
+    private const DiagnosticSeverity TimestampTypeSeverity = DiagnosticSeverity.Error;
+    private const string TimestampTypeDescription = "The timestamps DreamBig.Entities generates are a System.DateTimeOffset (the default) or a System.DateTime, so it generates nothing for an Entity whose TimestampType, its own or the one from the Entity defaults, is any other type.";
+    private const string TimestampTypeHelpLink = HelpLinkBase + TimestampTypeId + ".md";
 
     public static readonly DiagnosticDescriptor EntityMustBePartial = new(
         id: PartialId,
@@ -91,18 +98,29 @@ internal static class Diagnostics
         helpLinkUri: FileLocalHelpLink);
 
     public static readonly DiagnosticDescriptor UnsupportedTimestampType = new(
-        id: "DBENT005",
-        title: "TimestampType must be DateTimeOffset or DateTime",
+        id: TimestampTypeId,
+        title: TimestampTypeTitle,
         messageFormat: "The Entity '{0}' has TimestampType '{1}', but timestamps can only be System.DateTimeOffset or System.DateTime; use one of those types",
-        category: "Usage",
-        defaultSeverity: DiagnosticSeverity.Error,
+        category: TimestampTypeCategory,
+        defaultSeverity: TimestampTypeSeverity,
         isEnabledByDefault: true,
-        description: "The timestamps DreamBig.Entities generates are a System.DateTimeOffset (the default) or a System.DateTime, so it generates nothing for an Entity whose TimestampType is any other type.",
-        helpLinkUri: HelpLinkBase + "DBENT005.md");
+        description: TimestampTypeDescription,
+        helpLinkUri: TimestampTypeHelpLink);
+
+    /// <summary>DBENT005 for the Entity defaults, which belong to no one Entity.</summary>
+    public static readonly DiagnosticDescriptor UnsupportedDefaultTimestampType = new(
+        id: TimestampTypeId,
+        title: TimestampTypeTitle,
+        messageFormat: "The Entity defaults have TimestampType '{0}', but timestamps can only be System.DateTimeOffset or System.DateTime; use one of those types",
+        category: TimestampTypeCategory,
+        defaultSeverity: TimestampTypeSeverity,
+        isEnabledByDefault: true,
+        description: TimestampTypeDescription,
+        helpLinkUri: TimestampTypeHelpLink);
 
     /// <summary>
     /// Every descriptor, for a problem stored as data in a pipeline model: it holds a descriptor's index here, not its
-    /// ID, since DBENT001 and DBENT004 each have one message for the Entity and one for a containing type.
+    /// ID, since DBENT001, DBENT004 and DBENT005 each have two messages.
     /// </summary>
     public static ImmutableArray<DiagnosticDescriptor> All { get; } =
     [
@@ -113,5 +131,6 @@ internal static class Diagnostics
         EntityMustNotBeFileLocal,
         ContainingTypeMustNotBeFileLocal,
         UnsupportedTimestampType,
+        UnsupportedDefaultTimestampType,
     ];
 }

@@ -21,6 +21,12 @@ namespace DreamBig.Entities;
 /// change its type with <see cref="IdType"/>, <see cref="TimestampType"/> or <see cref="ActorType"/>.
 /// </para>
 /// <para>
+/// To change a setting for every Entity in the assembly, set it once on
+/// <see cref="EntityDefaultsAttribute">[assembly: EntityDefaults]</see>. A setting you write on <c>[Entity]</c>
+/// overrides the Entity defaults, also when you write its built-in default; one you leave out comes from the Entity
+/// defaults, and only if it is not set there either does it have the default described here.
+/// </para>
+/// <para>
 /// DreamBig.Entities only declares these members; it never sets their values. Set them in your own code, for example
 /// in one hook that runs when Entities are saved and works through the interfaces. The Entity may be nested or
 /// generic. It cannot be a struct or record struct, neither it nor a type containing it can have the <c>file</c>

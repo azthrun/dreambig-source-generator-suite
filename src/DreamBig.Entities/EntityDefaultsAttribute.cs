@@ -1,0 +1,76 @@
+namespace DreamBig.Entities;
+
+/// <summary>
+/// Sets the Entity defaults: settings that apply to every <see cref="EntityAttribute">[Entity]</see> in this assembly
+/// that does not set them itself.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Each setting of an Entity is the first of these that is there: the value set on its <c>[Entity]</c>, the value set
+/// here, the built-in default. Only a value you write counts as set, so <c>[Entity(UseActor = true)]</c> gets the Actor
+/// members even when the Entity defaults have <c>UseActor = false</c>, although <see langword="true"/> is also the
+/// built-in default.
+/// </para>
+/// <para>
+/// Write it at most once per assembly, in any file. It does not mark any type as an Entity, and it does not reach
+/// Entities in other assemblies, such as those of a project that references this one.
+/// </para>
+/// </remarks>
+/// <example>
+/// <code>
+/// [assembly: EntityDefaults(IdType = typeof(long), UseActor = false)]
+///
+/// // long Id, CreatedAt, UpdatedAt
+/// [Entity]
+/// public partial class Order;
+///
+/// // long Id, CreatedAt, UpdatedAt, CreatedBy, UpdatedBy
+/// [Entity(UseActor = true)]
+/// public partial class Invoice;
+/// </code>
+/// </example>
+[AttributeUsage(AttributeTargets.Assembly, AllowMultiple = false)]
+public sealed class EntityDefaultsAttribute : Attribute
+{
+    /// <summary>
+    /// Gets or sets whether Entities get the Identity Member group: <c>Id</c> and <see cref="IHasId{TId}"/>.
+    /// The built-in default is <see langword="true"/>. An Entity overrides it with <see cref="EntityAttribute.UseId"/>.
+    /// </summary>
+    public bool UseId { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets whether Entities get the Timestamps Member group: <c>CreatedAt</c>, <c>UpdatedAt</c> and
+    /// <see cref="ITimestamped{TTimestamp}"/>. The built-in default is <see langword="true"/>. An Entity overrides it
+    /// with <see cref="EntityAttribute.UseTimestamps"/>.
+    /// </summary>
+    public bool UseTimestamps { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets whether Entities get the Actor Member group: <c>CreatedBy</c>, <c>UpdatedBy</c> and
+    /// <see cref="IActorStamped{TActor}"/>. The built-in default is <see langword="true"/>. An Entity overrides it with
+    /// <see cref="EntityAttribute.UseActor"/>.
+    /// </summary>
+    public bool UseActor { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets the type of <c>Id</c>, such as <c>typeof(long)</c>: any type a public property of the Entities can
+    /// have. The built-in default is <see cref="Guid"/>. An Entity overrides it with <see cref="EntityAttribute.IdType"/>.
+    /// </summary>
+    /// <remarks>A reference type such as <see cref="string"/> gives a nullable <c>Id</c>, as on <c>[Entity]</c>.</remarks>
+    public Type IdType { get; set; } = typeof(Guid);
+
+    /// <summary>
+    /// Gets or sets the type of <c>CreatedAt</c>, with <c>UpdatedAt</c> as its nullable form:
+    /// <see cref="DateTimeOffset"/> (the built-in default) or <see cref="DateTime"/>. Any other type is an error
+    /// (DBENT005). An Entity overrides it with <see cref="EntityAttribute.TimestampType"/>.
+    /// </summary>
+    public Type TimestampType { get; set; } = typeof(DateTimeOffset);
+
+    /// <summary>
+    /// Gets or sets the type of <c>CreatedBy</c> and <c>UpdatedBy</c>, such as your users' key type: any type a public
+    /// property of the Entities can have. The built-in default is <see cref="string"/>. An Entity overrides it with
+    /// <see cref="EntityAttribute.ActorType"/>.
+    /// </summary>
+    /// <remarks>Both members are nullable, as on <c>[Entity]</c>.</remarks>
+    public Type ActorType { get; set; } = typeof(string);
+}

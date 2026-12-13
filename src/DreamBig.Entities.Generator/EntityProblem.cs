@@ -3,7 +3,7 @@ using Microsoft.CodeAnalysis.Text;
 
 namespace DreamBig.Entities.Generator;
 
-/// <summary>A reason the generator cannot extend an Entity, kept as data in the pipeline model and reported from it.</summary>
+/// <summary>A reason the generator cannot extend an Entity, or use the Entity defaults, kept as data in the pipeline model and reported from it.</summary>
 /// <param name="DescriptorIndex">The index in <see cref="Diagnostics.All"/> of the descriptor to report.</param>
 /// <param name="Location">Where to report it.</param>
 /// <param name="Arguments">The message arguments.</param>

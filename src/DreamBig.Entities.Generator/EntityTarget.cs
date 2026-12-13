@@ -12,14 +12,14 @@ namespace DreamBig.Entities.Generator;
 /// <param name="Namespace">Containing namespace as declared (keywords keep their <c>@</c>), or <see langword="null"/> for the global namespace.</param>
 /// <param name="ContainingTypes">Declarations of the containing types, outermost first, e.g. <c>class Outer&lt;TKey&gt;</c>.</param>
 /// <param name="Declaration">Declaration of the Entity itself, e.g. <c>class Order&lt;T&gt;</c> or <c>record Order</c>.</param>
-/// <param name="Settings">Which Member groups the Entity gets, and their types.</param>
+/// <param name="Settings">The settings written on <c>[Entity]</c> itself, without the Entity defaults.</param>
 /// <param name="HintName">Generated file name: the namespace-qualified metadata name, then <c>.ENT.g.cs</c>.</param>
 /// <param name="Problems">Why the generator cannot extend the Entity; when any, it reports them and generates nothing.</param>
 internal sealed record EntityTarget(
     string? Namespace,
     EquatableArray<TypeDeclaration> ContainingTypes,
     TypeDeclaration Declaration,
-    EntitySettings Settings,
+    DeclaredSettings Settings,
     string HintName,
     EquatableArray<EntityProblem> Problems)
 {
@@ -61,9 +61,9 @@ internal sealed record EntityTarget(
         {
             AddPartialProblems(problems, syntax, containing, entityName, cancellationToken);
             AddFileLocalProblems(problems, symbol, syntax, containing, entityName, cancellationToken);
-            if (EntitySettings.TimestampTypeProblem(context.Attributes[0], entityName, cancellationToken) is { } problem)
+            if (DeclaredSettings.FindUnsupportedTimestampType(context.Attributes[0], cancellationToken) is var (location, typeName))
             {
-                problems.Add(problem);
+                problems.Add(new(Diagnostics.UnsupportedTimestampType, location, entityName, typeName));
             }
         }
 
@@ -80,7 +80,7 @@ internal sealed record EntityTarget(
             global ? null : symbol.ContainingNamespace.ToDisplayString(),
             new([.. containing.Select(DeclarationOf)]),
             DeclarationOf(symbol),
-            EntitySettings.From(context.Attributes[0]),
+            DeclaredSettings.From(context.Attributes[0]),
             $"{namespacePrefix}{metadataName}.ENT.g.cs",
             new(problems.ToImmutable()));
     }

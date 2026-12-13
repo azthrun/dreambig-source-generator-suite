@@ -10,7 +10,7 @@ DreamBig.Entities only declares the members. It never sets their values, adds OR
 dotnet add package DreamBig.Entities
 ```
 
-The package holds the `[Entity]` attribute and the interfaces, plus the generator, which runs in the compiler. Your project needs **C# 8 or later** (on .NET Framework, set `<LangVersion>8.0</LangVersion>` or later); below that the generator reports [DBENT003](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT003.md) and generates nothing.
+The package holds the `[Entity]` and `[assembly: EntityDefaults]` attributes and the interfaces, plus the generator, which runs in the compiler. Your project needs **C# 8 or later** (on .NET Framework, set `<LangVersion>8.0</LangVersion>` or later); below that the generator reports [DBENT003](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT003.md) and generates nothing.
 
 ## Usage
 
@@ -74,7 +74,7 @@ The members have public `get` and `set` accessors and no initial values: a new `
 
 ## Settings
 
-Every setting is an optional argument of `[Entity]` and applies to that Entity only.
+Every setting is an optional argument of `[Entity]`, where it applies to that Entity only, and of `[assembly: EntityDefaults]`, where it applies to [every Entity in the assembly](#entity-defaults).
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -106,6 +106,40 @@ The interfaces follow the types you choose:
 | `OrderTag` | `DateTimeOffset CreatedAt`, `DateTimeOffset? UpdatedAt` | `ITimestamped<DateTimeOffset>` |
 
 An `Id` of a reference type is nullable, because a new Entity has no `Id` yet: `IdType = typeof(string)` gives `string? Id` and `IHasId<string?>`.
+
+## Entity defaults
+
+Set a setting once for the whole assembly with `[assembly: EntityDefaults]`, in any file, instead of repeating it on every Entity:
+
+```csharp
+using DreamBig.Entities;
+
+[assembly: EntityDefaults(IdType = typeof(long), UseActor = false)]
+```
+
+Each setting of an Entity is the first of these that is there:
+
+1. the value set on its `[Entity]`;
+2. the value set on `[assembly: EntityDefaults]`;
+3. the built-in default from the table above.
+
+Any value you write on `[Entity]` counts, also one equal to the built-in default. With the Entity defaults above:
+
+```csharp
+// long Id, CreatedAt, UpdatedAt
+[Entity]
+public partial class Customer;
+
+// Actor is back on: long Id, CreatedAt, UpdatedAt, CreatedBy, UpdatedBy
+[Entity(UseActor = true)]
+public partial class Payment;
+
+// Guid Id, CreatedAt, UpdatedAt
+[Entity(IdType = typeof(Guid))]
+public partial class Session;
+```
+
+An assembly can have one `[assembly: EntityDefaults]`; the compiler reports a second one (CS0579). It does not reach Entities in other projects, so each project sets its own.
 
 ## Setting the values
 
@@ -143,4 +177,4 @@ An Entity with other types implements the interfaces with those types, so match 
 | [DBENT002](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT002.md) | Error | `[Entity]` is on a struct or record struct. |
 | [DBENT003](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT003.md) | Error | The project's C# version is below 8. |
 | [DBENT004](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT004.md) | Error | The Entity, or a type containing it, has the `file` modifier. |
-| [DBENT005](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT005.md) | Error | `TimestampType` is not `DateTimeOffset` or `DateTime`. |
+| [DBENT005](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT005.md) | Error | `TimestampType`, on an Entity or on the Entity defaults, is not `DateTimeOffset` or `DateTime`. |

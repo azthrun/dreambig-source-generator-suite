@@ -264,6 +264,64 @@ public sealed class EntitiesGeneratorTests
         Assert.Equal($"{unsetId}|True|True|True\n{stampedId}|2026-06-07|{stampedActor}|True", GeneratorHarness.Invoke(output, "Consumer.Probe", "Run"));
     }
 
+    /// <summary>
+    /// Each setting comes from <c>[Entity]</c> if set there, else from the Entity defaults, else it is the built-in
+    /// default, also when the value set on <c>[Entity]</c> is the built-in one.
+    /// </summary>
+    [Theory]
+    [InlineData("UseId = false", "", "CreatedAt: DateTimeOffset, UpdatedAt: DateTimeOffset?, CreatedBy: string?, UpdatedBy: string?")]
+    [InlineData("UseTimestamps = false", "", "Id: Guid, CreatedBy: string?, UpdatedBy: string?")]
+    [InlineData("UseActor = false", "", "Id: Guid, CreatedAt: DateTimeOffset, UpdatedAt: DateTimeOffset?")]
+    [InlineData("IdType = typeof(string), TimestampType = typeof(DateTime), ActorType = typeof(Guid)", "", "Id: string?, CreatedAt: DateTime, UpdatedAt: DateTime?, CreatedBy: Guid?, UpdatedBy: Guid?")]
+    [InlineData("IdType = typeof(long)", "UseActor = false", "Id: long, CreatedAt: DateTimeOffset, UpdatedAt: DateTimeOffset?")]
+    [InlineData("UseId = false, UseTimestamps = false, UseActor = false", "UseId = true, UseTimestamps = true, UseActor = true", "Id: Guid, CreatedAt: DateTimeOffset, UpdatedAt: DateTimeOffset?, CreatedBy: string?, UpdatedBy: string?")]
+    [InlineData("UseId = true, UseTimestamps = true, UseActor = true", "UseId = false, UseTimestamps = false, UseActor = false", "")]
+    [InlineData("IdType = typeof(long), TimestampType = typeof(DateTime), ActorType = typeof(int)", "IdType = typeof(Guid), TimestampType = typeof(DateTimeOffset), ActorType = typeof(string)", "Id: Guid, CreatedAt: DateTimeOffset, UpdatedAt: DateTimeOffset?, CreatedBy: string?, UpdatedBy: string?")]
+    [InlineData("UseId = false, IdType = typeof(long)", "UseId = true", "Id: long, CreatedAt: DateTimeOffset, UpdatedAt: DateTimeOffset?, CreatedBy: string?, UpdatedBy: string?")]
+    [InlineData("", "", "Id: Guid, CreatedAt: DateTimeOffset, UpdatedAt: DateTimeOffset?, CreatedBy: string?, UpdatedBy: string?")]
+    public void Entity_defaults_apply_to_the_settings_an_Entity_does_not_set(string defaults, string settings, string members)
+    {
+        var type = CompileEntity(settings, $"[assembly: DreamBig.Entities.EntityDefaults({defaults})]");
+
+        Assert.Equal(members, string.Join(", ", type.GetMembers().OfType<IPropertySymbol>().Select(property => $"{property.Name}: {ShortName(property.Type)}")));
+    }
+
+    [Fact]
+    public void Entity_defaults_in_a_file_of_their_own_apply_to_every_Entity_in_the_assembly()
+    {
+        const string First = """
+            namespace Consumer;
+
+            /// <summary>An Entity that sets nothing itself.</summary>
+            [global::DreamBig.Entities.Entity]
+            public partial class First;
+
+            /// <summary>An Entity that overrides one default.</summary>
+            [global::DreamBig.Entities.Entity(UseId = true)]
+            public partial class Second;
+            """;
+        const string Defaults = """
+            using DreamBig.Entities;
+            using Defaults = DreamBig.Entities.EntityDefaultsAttribute;
+
+            [assembly: System.CLSCompliant(false)]
+            [assembly: Defaults(UseId = false, UseActor = false)]
+            """;
+        const string Third = """
+            /// <summary>An Entity in another file and namespace.</summary>
+            [DreamBig.Entities.Entity]
+            public partial class Third;
+            """;
+
+        var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(First, Defaults, Third));
+
+        Assert.Empty(diagnostics);
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Equal(["CreatedAt", "UpdatedAt"], EntityInterfaces(output, "Consumer.First"));
+        Assert.Equal(["Id", "CreatedAt", "UpdatedAt"], EntityInterfaces(output, "Consumer.Second"));
+        Assert.Equal(["CreatedAt", "UpdatedAt"], EntityInterfaces(output, "Third"));
+    }
+
     [Fact]
     public void Reports_DBENT001_on_the_name_of_an_Entity_that_is_not_partial()
     {
@@ -414,6 +472,71 @@ public sealed class EntitiesGeneratorTests
         Assert.Empty(driver.GetRunResult().GeneratedTrees);
     }
 
+    /// <summary>
+    /// The error is on the Entity defaults, once, however many Entities use them. An Entity with a
+    /// <c>TimestampType</c> of its own does not use the wrong one, so it is still generated.
+    /// </summary>
+    [Theory]
+    [InlineData("TimestampType = typeof(long)", "long")]
+    [InlineData("TimestampType = null!", "null")]
+    public void Reports_DBENT005_once_on_Entity_defaults_with_an_unsupported_TimestampType(string argument, string type)
+    {
+        var source = $$"""
+            [assembly: DreamBig.Entities.EntityDefaults(UseId = false, {{argument}})]
+
+            /// <summary>An Entity that uses the wrong default.</summary>
+            [DreamBig.Entities.Entity]
+            public partial class First;
+
+            /// <summary>Another one.</summary>
+            [DreamBig.Entities.Entity]
+            public partial class Second;
+
+            /// <summary>An Entity that overrides it.</summary>
+            [DreamBig.Entities.Entity(TimestampType = typeof(System.DateTime))]
+            public partial class Third;
+            """;
+
+        var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+
+        AssertReported(Assert.Single(diagnostics), "DBENT005", source, argument, line: 0, "[assembly: DreamBig.Entities.EntityDefaults(UseId = false, ".Length);
+        Assert.Equal($"The Entity defaults have TimestampType '{type}', but timestamps can only be System.DateTimeOffset or System.DateTime; use one of those types", Assert.Single(diagnostics).GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Equal("Third.ENT.g.cs", Path.GetFileName(Assert.Single(driver.GetRunResult().GeneratedTrees).FilePath));
+    }
+
+    /// <summary>The attribute's usage prevents a second one; until it is removed the first one counts, so nothing else is reported.</summary>
+    [Theory]
+    [InlineData("[assembly: DreamBig.Entities.EntityDefaults(UseId = false)]\n[assembly: DreamBig.Entities.EntityDefaults(UseActor = false)]", "")]
+    [InlineData("[assembly: DreamBig.Entities.EntityDefaults(UseId = false)]", "[assembly: DreamBig.Entities.EntityDefaults(UseActor = false)]")]
+    public void A_second_Entity_defaults_is_reported_only_by_the_compiler(string first, string second)
+    {
+        const string Entity = """
+            /// <summary>An Entity that sets nothing itself.</summary>
+            [DreamBig.Entities.Entity]
+            public partial class Target;
+            """;
+
+        var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(first, second, Entity));
+
+        Assert.Empty(diagnostics);
+        Assert.Equal("CS0579", Assert.Single(GeneratorHarness.Problems(output)).Id);
+        Assert.Equal(["CreatedAt", "UpdatedAt", "CreatedBy", "UpdatedBy"], EntityInterfaces(output, "Target"));
+    }
+
+    /// <summary>The two attributes have the same settings with the same built-in defaults, so none is missing from one of them.</summary>
+    [Fact]
+    public void Entity_defaults_have_every_setting_of_an_Entity()
+    {
+        static IEnumerable<string> Settings(Attribute attribute) => attribute.GetType()
+            .GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.DeclaredOnly)
+            .Select(property => $"{property.PropertyType} {property.Name} = {property.GetValue(attribute)}")
+            .Order(StringComparer.Ordinal);
+
+        Assert.NotEmpty(Settings(new EntityAttribute()));
+        Assert.Equal(Settings(new EntityAttribute()), Settings(new EntityDefaultsAttribute()));
+    }
+
     /// <summary>A missing type counts as missing wherever it is in the setting's type, so it causes no further errors.</summary>
     [Theory]
     [InlineData("IdType = typeof(Missing)")]
@@ -440,6 +563,24 @@ public sealed class EntitiesGeneratorTests
 
         Assert.Empty(diagnostics);
         Assert.Equal("CS0246", Assert.Single(GeneratorHarness.Problems(output)).Id);
+    }
+
+    [Theory]
+    [InlineData("IdType = typeof(Missing)")]
+    [InlineData("TimestampType = typeof(Missing)")]
+    public void A_missing_type_in_an_Entity_setting_falls_back_to_the_Entity_defaults(string setting)
+    {
+        var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile($$"""
+            [assembly: DreamBig.Entities.EntityDefaults(IdType = typeof(long), TimestampType = typeof(System.DateTime))]
+
+            /// <summary>An Entity with a mistyped setting.</summary>
+            [DreamBig.Entities.Entity({{setting}})]
+            public partial class Target;
+            """));
+
+        Assert.Empty(diagnostics);
+        Assert.Equal("CS0246", Assert.Single(GeneratorHarness.Problems(output)).Id);
+        Assert.Equal(["IHasId<long>", "ITimestamped<DateTime>", "IActorStamped<string?>"], output.GetTypeByMetadataName("Target")!.Interfaces.Select(ShortName));
     }
 
     /// <summary>
@@ -520,6 +661,51 @@ public sealed class EntitiesGeneratorTests
         Assert.All(outputs, output => Assert.Contains(output.Reason, new[] { IncrementalStepRunReason.Cached, IncrementalStepRunReason.Unchanged }));
     }
 
+    /// <summary>
+    /// An unrelated edit, in the Entity defaults' own file or in the Entity's, leaves the Entity defaults steps and the
+    /// generated output cached.
+    /// </summary>
+    [Theory]
+    [InlineData("[assembly: DreamBig.Entities.EntityDefaults(UseActor = false, IdType = typeof(System.Collections.Generic.List<string?>))]", 0)]
+    [InlineData("[assembly: DreamBig.Entities.EntityDefaults(UseActor = false, IdType = typeof(System.Collections.Generic.List<string?>))]", 1)]
+    [InlineData("[assembly: DreamBig.Entities.EntityDefaults(TimestampType = typeof(int))]", 0)]
+    [InlineData("[assembly: DreamBig.Entities.EntityDefaults(TimestampType = typeof(int))]", 1)]
+    [InlineData("internal sealed class NoDefaults;", 0)]
+    public void An_unrelated_edit_leaves_the_Entity_defaults_cached(string defaults, int editedFile)
+    {
+        var compilation = GeneratorHarness.Compile(defaults, "[DreamBig.Entities.Entity] public partial class Target;");
+        var driver = GeneratorHarness.Driver().RunGenerators(compilation, TestContext.Current.CancellationToken);
+
+        var tree = compilation.SyntaxTrees[editedFile];
+        var edited = CSharpSyntaxTree.ParseText(tree + "\n\ninternal sealed class Unrelated;\n", GeneratorHarness.ConsumerParseOptions, tree.FilePath, cancellationToken: TestContext.Current.CancellationToken);
+        driver = driver.RunGenerators(compilation.ReplaceSyntaxTree(tree, edited), TestContext.Current.CancellationToken);
+
+        var result = driver.GetRunResult().Results.Single();
+        Assert.Equal(defaults.Contains("EntityDefaults", StringComparison.Ordinal), result.TrackedSteps.ContainsKey(EntitiesGenerator.EntityDefaultsDeclarationsStep));
+        var outputs = result.TrackedSteps
+            .Where(step => step.Key is EntitiesGenerator.EntityDefaultsDeclarationsStep or EntitiesGenerator.EntityDefaultsStep)
+            .Concat(result.TrackedOutputSteps)
+            .SelectMany(step => step.Value)
+            .SelectMany(step => step.Outputs)
+            .ToList();
+        Assert.Contains(EntitiesGenerator.EntityDefaultsStep, result.TrackedSteps.Keys);
+        Assert.NotEmpty(result.TrackedOutputSteps);
+        Assert.All(outputs, output => Assert.Contains(output.Reason, new[] { IncrementalStepRunReason.Cached, IncrementalStepRunReason.Unchanged }));
+    }
+
+    [Fact]
+    public void An_edit_to_the_Entity_defaults_regenerates_the_Entities()
+    {
+        const string Entity = "[DreamBig.Entities.Entity] public partial class Target;";
+        var compilation = GeneratorHarness.Compile("[assembly: DreamBig.Entities.EntityDefaults(UseActor = false)]", Entity);
+        var driver = GeneratorHarness.Driver().RunGenerators(compilation, TestContext.Current.CancellationToken);
+
+        var edited = GeneratorHarness.Compile("[assembly: DreamBig.Entities.EntityDefaults(UseId = false)]", Entity);
+        driver.RunGeneratorsAndUpdateCompilation(compilation.ReplaceSyntaxTree(compilation.SyntaxTrees[0], edited.SyntaxTrees[0]), out var output, out _, TestContext.Current.CancellationToken);
+
+        Assert.Equal(["CreatedAt", "UpdatedAt", "CreatedBy", "UpdatedBy"], EntityInterfaces(output, "Target"));
+    }
+
     /// <summary>Asserts the diagnostic's ID, its help page, and that it covers the first <paramref name="text"/> in the source, at the given line and column.</summary>
     private static void AssertReported(Diagnostic diagnostic, string id, string source, string text, int line, int column)
     {
@@ -542,12 +728,17 @@ public sealed class EntitiesGeneratorTests
     private static string RepoRoot([System.Runtime.CompilerServices.CallerFilePath] string path = "") =>
         Path.GetFullPath(Path.Combine(Path.GetDirectoryName(path)!, "..", ".."));
 
-    /// <summary>Compiles a public Entity with the given <c>[Entity]</c> arguments, asserts that nothing is reported, and returns it.</summary>
-    private static INamedTypeSymbol CompileEntity(string settings)
+    /// <summary>
+    /// Compiles a public Entity with the given <c>[Entity]</c> arguments, and optionally an assembly attribute, asserts
+    /// that nothing is reported, and returns it.
+    /// </summary>
+    private static INamedTypeSymbol CompileEntity(string settings, string assemblyAttribute = "")
     {
         var source = $$"""
             using System;
             using System.Collections.Generic;
+
+            {{assemblyAttribute}}
 
             /// <summary>An Entity with settings.</summary>
             [DreamBig.Entities.Entity({{settings}})]

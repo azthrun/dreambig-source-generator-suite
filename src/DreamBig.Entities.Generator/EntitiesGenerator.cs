@@ -7,7 +7,8 @@ namespace DreamBig.Entities.Generator;
 
 /// <summary>
 /// The DreamBig.Entities source generator: gives each <see langword="partial"/> class or record class marked with
-/// <c>[Entity]</c> the Identity, Timestamps and Actor members its settings ask for and implements their interfaces.
+/// <c>[Entity]</c> the Identity, Timestamps and Actor members its settings and the Entity
+/// defaults ask for and implements their interfaces.
 /// </summary>
 [Generator(LanguageNames.CSharp)]
 public sealed class EntitiesGenerator : IIncrementalGenerator
@@ -15,7 +16,14 @@ public sealed class EntitiesGenerator : IIncrementalGenerator
     /// <summary>Tracking name of the step that turns marked types into models; the caching test asserts on it.</summary>
     public const string EntitiesStep = "Entities";
 
+    /// <summary>Tracking name of the step that reads each <c>[assembly: EntityDefaults]</c>; the caching test asserts on it.</summary>
+    public const string EntityDefaultsDeclarationsStep = "EntityDefaultsDeclarations";
+
+    /// <summary>Tracking name of the step that gives the assembly's one set of Entity defaults; the caching test asserts on it.</summary>
+    public const string EntityDefaultsStep = "EntityDefaults";
+
     private const string AttributeMetadataName = "DreamBig.Entities.EntityAttribute";
+    private const string DefaultsAttributeMetadataName = "DreamBig.Entities.EntityDefaultsAttribute";
 
     /// <inheritdoc />
     public void Initialize(IncrementalGeneratorInitializationContext context)
@@ -29,10 +37,29 @@ public sealed class EntitiesGenerator : IIncrementalGenerator
                 static (attributeContext, cancellationToken) => EntityTarget.From(attributeContext, cancellationToken))
             .WithTrackingName(EntitiesStep);
 
-        context.RegisterSourceOutput(entities, static (production, entity) => Emit(production, entity));
+        // An assembly attribute belongs to the compilation unit it is written in. The compiler allows only one
+        // (CS0579); while there are more, the first one counts.
+        var defaults = context.SyntaxProvider
+            .ForAttributeWithMetadataName(
+                DefaultsAttributeMetadataName,
+                static (node, _) => node.IsKind(SyntaxKind.CompilationUnit),
+                static (attributeContext, cancellationToken) => EntityDefaults.From(attributeContext, cancellationToken))
+            .WithTrackingName(EntityDefaultsDeclarationsStep)
+            .Collect()
+            .Select(static (declarations, _) => declarations.FirstOrDefault() ?? EntityDefaults.None)
+            .WithTrackingName(EntityDefaultsStep);
+
+        context.RegisterSourceOutput(defaults, static (production, entityDefaults) =>
+        {
+            if (entityDefaults.TimestampTypeProblem is { } problem)
+            {
+                production.ReportDiagnostic(problem.ToDiagnostic());
+            }
+        });
+        context.RegisterSourceOutput(entities.Combine(defaults), static (production, pair) => Emit(production, pair.Left, pair.Right));
     }
 
-    private static void Emit(SourceProductionContext context, EntityTarget entity)
+    private static void Emit(SourceProductionContext context, EntityTarget entity, EntityDefaults defaults)
     {
         if (!entity.Problems.IsEmpty)
         {
@@ -44,6 +71,13 @@ public sealed class EntitiesGenerator : IIncrementalGenerator
             return;
         }
 
-        context.AddSource(entity.HintName, SourceText.From(EntitySource.Render(entity), Encoding.UTF8));
+        // The Entity would get the unsupported type, which is already reported on the Entity defaults.
+        if (defaults.TimestampTypeProblem is not null && entity.Settings.TimestampType is null)
+        {
+            return;
+        }
+
+        var settings = EntitySettings.Resolve(entity.Settings, defaults.Settings);
+        context.AddSource(entity.HintName, SourceText.From(EntitySource.Render(entity, settings), Encoding.UTF8));
     }
 }
