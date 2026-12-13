@@ -22,6 +22,9 @@ public sealed class EntitiesGenerator : IIncrementalGenerator
     /// <summary>Tracking name of the step that gives the assembly's one set of Entity defaults; the caching test asserts on it.</summary>
     public const string EntityDefaultsStep = "EntityDefaults";
 
+    /// <summary>Tracking name of the step that decides what each Entity gets; the caching test asserts on it.</summary>
+    public const string EntityPartsStep = "EntityParts";
+
     private const string AttributeMetadataName = "DreamBig.Entities.EntityAttribute";
     private const string DefaultsAttributeMetadataName = "DreamBig.Entities.EntityDefaultsAttribute";
 
@@ -56,29 +59,24 @@ public sealed class EntitiesGenerator : IIncrementalGenerator
                 production.ReportDiagnostic(invalid.Problem.ToDiagnostic());
             }
         });
-        context.RegisterSourceOutput(entities.Combine(defaults), static (production, pair) => Emit(production, pair.Left, pair.Right));
+
+        var parts = entities
+            .Combine(defaults)
+            .Select(static (pair, _) => EntityPart.Resolve(pair.Left, pair.Right))
+            .WithTrackingName(EntityPartsStep);
+        context.RegisterSourceOutput(parts, static (production, part) => Emit(production, part));
     }
 
-    private static void Emit(SourceProductionContext context, EntityTarget entity, EntityDefaults defaults)
+    private static void Emit(SourceProductionContext context, EntityPart part)
     {
-        if (!entity.Problems.IsEmpty)
+        foreach (var problem in part.Problems)
         {
-            foreach (var problem in entity.Problems)
-            {
-                context.ReportDiagnostic(problem.ToDiagnostic());
-            }
-
-            return;
+            context.ReportDiagnostic(problem.ToDiagnostic());
         }
 
-        // The Entity relies on the Entity defaults for a setting that is invalid there, which is already reported there.
-        // As with an invalid setting on [Entity], nothing is generated even if the setting's Member group is off.
-        if (defaults.Problems.Any(invalid => !entity.Settings.Sets(invalid.Setting)))
+        if (part.Groups is { } groups)
         {
-            return;
+            context.AddSource(part.HintName, SourceText.From(EntitySource.Render(part, groups), Encoding.UTF8));
         }
-
-        var settings = EntitySettings.Resolve(entity.Name, entity.Settings, defaults.Settings);
-        context.AddSource(entity.HintName, SourceText.From(EntitySource.Render(entity, settings), Encoding.UTF8));
     }
 }

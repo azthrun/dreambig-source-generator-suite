@@ -175,6 +175,24 @@ So code written against the interfaces works whatever the members are called: `(
 
 A template that does not give a valid C# identifier, such as `"{Name}Id"` or `"{Entity}-Id"`, is an error ([DBENT006](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT006.md)). To use a C# keyword as a name, write it without `@`.
 
+## Members you already have
+
+When the Entity already has a member with the name of a generated one, its own or inherited from a base class that is not an Entity, yours is kept:
+
+- **Same type:** the member is not generated, and the interface reads and sets yours. A warning lists every such member ([DBENT007](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT007.md)).
+- **Another type, or a member that cannot be set** (such as `{ get; init; }`): an error on your member ([DBENT008](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT008.md)), and the Entity does not implement that Member group's interface.
+
+```csharp
+// Id is this one; CreatedAt, UpdatedAt, CreatedBy and UpdatedBy are generated.
+[Entity]
+public partial class Shipment
+{
+    public Guid Id { get; private set; } = Guid.NewGuid();
+}
+```
+
+`((IHasId<Guid>)shipment).Id = id` sets `shipment.Id`, although its `set` accessor is private. To keep both members, rename the generated one with its [Name template](#name-templates).
+
 ## Entity defaults
 
 Set a setting once for the whole assembly with `[assembly: EntityDefaults]`, in any file, instead of repeating it on every Entity:
@@ -249,3 +267,5 @@ An Entity with other types implements the interfaces with those types, so match 
 | [DBENT004](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT004.md) | Error | The Entity, or a type containing it, has the `file` modifier. |
 | [DBENT005](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT005.md) | Error | `TimestampType`, on an Entity or on the Entity defaults, is not `DateTimeOffset` or `DateTime`. |
 | [DBENT006](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT006.md) | Error | A Name template, on an Entity or on the Entity defaults, does not give a valid C# identifier. |
+| [DBENT007](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT007.md) | Warning | The Entity already has a member with the name and type of a generated one, which is then not generated. |
+| [DBENT008](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT008.md) | Error | The Entity already has a member with the name of a generated one, but of another type, or one that cannot be read and set. |

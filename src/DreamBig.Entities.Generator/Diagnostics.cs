@@ -11,9 +11,9 @@ internal static class Diagnostics
 {
     private const string HelpLinkBase = "https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/";
 
-    // DBENT001, DBENT004, DBENT005 and DBENT006 each have two descriptors that differ only in their message: DBENT001 and
-    // DBENT004 one for the Entity and one for a containing type, DBENT005 and DBENT006 one for the Entity and one for the
-    // Entity defaults.
+    // DBENT001, DBENT004, DBENT005, DBENT006 and DBENT008 each have two descriptors that differ only in their message:
+    // DBENT001 and DBENT004 one for the Entity and one for a containing type, DBENT005 and DBENT006 one for the Entity and
+    // one for the Entity defaults, DBENT008 one for a member of another type and one for a member that cannot be set.
     // Everything else the two share comes from these consts, so they cannot drift apart. (Release tracking needs each
     // descriptor created with constant arguments in place, so a shared factory method would hide the rule from it.)
     private const string PartialId = "DBENT001";
@@ -43,6 +43,13 @@ internal static class Diagnostics
     private const DiagnosticSeverity NameTemplateSeverity = DiagnosticSeverity.Error;
     private const string NameTemplateDescription = "DreamBig.Entities names a generated member after its Name template, in which {Entity} stands for the Entity's name and is the only placeholder, so it generates nothing for an Entity with a template, its own or one from the Entity defaults, that does not give a valid C# identifier.";
     private const string NameTemplateHelpLink = HelpLinkBase + NameTemplateId + ".md";
+
+    private const string UnusableMemberId = "DBENT008";
+    private const string UnusableMemberTitle = "A member of the Entity cannot take the place of the generated one";
+    private const string UnusableMemberCategory = "Usage";
+    private const DiagnosticSeverity UnusableMemberSeverity = DiagnosticSeverity.Error;
+    private const string UnusableMemberDescription = "A member the Entity declares or inherits, with the name of one DreamBig.Entities would generate, has to have the generated member's type and be a property or field the Entity can read and set. Otherwise the Entity does not get the interface of that Member group.";
+    private const string UnusableMemberHelpLink = HelpLinkBase + UnusableMemberId + ".md";
 
     public static readonly DiagnosticDescriptor EntityMustBePartial = new(
         id: PartialId,
@@ -148,9 +155,41 @@ internal static class Diagnostics
         description: NameTemplateDescription,
         helpLinkUri: NameTemplateHelpLink);
 
+    /// <summary>One warning for every member the Entity already has, reported on the Entity.</summary>
+    public static readonly DiagnosticDescriptor MembersAlreadyDeclared = new(
+        id: "DBENT007",
+        title: "The Entity already has a member that DreamBig.Entities would generate",
+        messageFormat: "The Entity '{0}' already has {1}, which DreamBig.Entities therefore does not generate; remove your own declaration to get the generated member, or use a Name template to give the generated member another name",
+        category: "Usage",
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: "A member the Entity declares or inherits, with the name and type of one DreamBig.Entities would generate, takes its place: it is not generated, and the Member group's interface reaches the existing member.",
+        helpLinkUri: HelpLinkBase + "DBENT007.md");
+
+    public static readonly DiagnosticDescriptor MemberHasAnotherType = new(
+        id: UnusableMemberId,
+        title: UnusableMemberTitle,
+        messageFormat: "The Entity '{0}' already has a member '{1}' of type '{2}', but the generated member of that name has type '{3}'; change the type of either one so they match, or use a Name template to give the generated member another name",
+        category: UnusableMemberCategory,
+        defaultSeverity: UnusableMemberSeverity,
+        isEnabledByDefault: true,
+        description: UnusableMemberDescription,
+        helpLinkUri: UnusableMemberHelpLink);
+
+    /// <summary>DBENT008 for a member that is read-only, init-only, static, or not a property or field at all.</summary>
+    public static readonly DiagnosticDescriptor MemberCannotBeSet = new(
+        id: UnusableMemberId,
+        title: UnusableMemberTitle,
+        messageFormat: "The Entity '{0}' already has a member '{1}', but it cannot take the place of the generated member of that name because the Entity cannot both read and set it; make it a property with get and set accessors, or use a Name template to give the generated member another name",
+        category: UnusableMemberCategory,
+        defaultSeverity: UnusableMemberSeverity,
+        isEnabledByDefault: true,
+        description: UnusableMemberDescription,
+        helpLinkUri: UnusableMemberHelpLink);
+
     /// <summary>
     /// Every descriptor, for a problem stored as data in a pipeline model: it holds a descriptor's index here, not its
-    /// ID, since DBENT001, DBENT004, DBENT005 and DBENT006 each have two messages.
+    /// ID, since DBENT001, DBENT004, DBENT005, DBENT006 and DBENT008 each have two messages.
     /// </summary>
     public static ImmutableArray<DiagnosticDescriptor> All { get; } =
     [
@@ -164,5 +203,8 @@ internal static class Diagnostics
         UnsupportedDefaultTimestampType,
         InvalidNameTemplate,
         InvalidDefaultNameTemplate,
+        MembersAlreadyDeclared,
+        MemberHasAnotherType,
+        MemberCannotBeSet,
     ];
 }

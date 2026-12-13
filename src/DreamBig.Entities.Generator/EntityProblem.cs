@@ -3,14 +3,19 @@ using Microsoft.CodeAnalysis.Text;
 
 namespace DreamBig.Entities.Generator;
 
-/// <summary>A reason the generator cannot extend an Entity, or use the Entity defaults, kept as data in the pipeline model and reported from it.</summary>
+/// <summary>Something to report about an Entity or the Entity defaults, such as why the generator cannot use them, kept as data in the pipeline model and reported from it.</summary>
 /// <param name="DescriptorIndex">The index in <see cref="Diagnostics.All"/> of the descriptor to report.</param>
 /// <param name="Location">Where to report it.</param>
 /// <param name="Arguments">The message arguments.</param>
 internal sealed record EntityProblem(int DescriptorIndex, LocationInfo Location, EquatableArray<string> Arguments)
 {
     public EntityProblem(DiagnosticDescriptor descriptor, Location location, params string[] arguments)
-        : this(IndexOf(descriptor), LocationInfo.From(location), new([.. arguments]))
+        : this(descriptor, LocationInfo.From(location), arguments)
+    {
+    }
+
+    public EntityProblem(DiagnosticDescriptor descriptor, LocationInfo location, params string[] arguments)
+        : this(IndexOf(descriptor), location, new([.. arguments]))
     {
     }
 

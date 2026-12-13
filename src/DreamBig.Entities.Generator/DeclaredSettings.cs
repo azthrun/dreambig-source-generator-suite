@@ -60,13 +60,6 @@ internal sealed record DeclaredSettings(
         DeletedByNameSetting,
     ];
 
-    /// <summary>
-    /// A type as generated code can refer to it from anywhere, with the nullable annotations inside it, e.g.
-    /// <c>global::System.Collections.Generic.List&lt;string?&gt;</c>. Use it through <see cref="Display"/>.
-    /// </summary>
-    private static readonly SymbolDisplayFormat TypeFormat = SymbolDisplayFormat.FullyQualifiedFormat
-        .AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
-
     public static DeclaredSettings From(AttributeData attribute) => new(
         Argument(attribute, UseIdSetting) as bool?,
         Argument(attribute, UseTimestampsSetting) as bool?,
@@ -76,10 +69,10 @@ internal sealed record DeclaredSettings(
         // A new Entity has no Id yet and the generated members have no initialiser, so an Id of a reference type has
         // to be nullable. A value type has its own default and stays as the Consumer wrote it.
         Argument(attribute, IdTypeSetting) is ITypeSymbol idType
-            ? idType.IsReferenceType ? Nullable(idType) : Display(idType)
+            ? idType.IsReferenceType ? TypeNames.Nullable(idType) : TypeNames.Display(idType)
             : null,
-        Argument(attribute, TimestampTypeSetting) is ITypeSymbol timestampType ? Display(timestampType) : null,
-        Argument(attribute, ActorTypeSetting) is ITypeSymbol actorType ? Nullable(actorType) : null,
+        Argument(attribute, TimestampTypeSetting) is ITypeSymbol timestampType ? TypeNames.Display(timestampType) : null,
+        Argument(attribute, ActorTypeSetting) is ITypeSymbol actorType ? TypeNames.Nullable(actorType) : null,
         new([.. NameSettings
             .Select(setting => (Setting: setting, Pattern: Argument(attribute, setting) as string))
             .Where(template => template.Pattern is not null)
@@ -126,25 +119,6 @@ internal sealed record DeclaredSettings(
             or { Name: "DateTimeOffset", ContainingType: null, ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } };
 
     /// <summary>
-    /// The type in <see cref="TypeFormat"/>, except that <c>nint</c> and <c>nuint</c> become their full names: they need
-    /// C# 9, and Roslyn writes <see cref="System.IntPtr"/> and <see cref="System.UIntPtr"/> that way whatever the format.
-    /// </summary>
-    private static string Display(ITypeSymbol type) =>
-        string.Concat(type.ToDisplayParts(TypeFormat).Select(part => (part.Kind, part.ToString()) switch
-        {
-            (SymbolDisplayPartKind.Keyword, "nint") => "global::System.IntPtr",
-            (SymbolDisplayPartKind.Keyword, "nuint") => "global::System.UIntPtr",
-            var (_, text) => text,
-        }));
-
-    /// <summary>The nullable form of a type; a <see cref="System.Nullable{T}"/> already is one.</summary>
-    private static string Nullable(ITypeSymbol type)
-    {
-        var name = Display(type.WithNullableAnnotation(NullableAnnotation.None));
-        return type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T ? name : name + "?";
-    }
-
-    /// <summary>
     /// The value of a named argument, or <see langword="null"/> when it is not set. An argument that does not compile
     /// counts as not set, so the Consumer sees only the compiler's own error for it.
     /// </summary>
@@ -156,7 +130,7 @@ internal sealed record DeclaredSettings(
         {
             if (argument.Key == name
                 && argument.Value.Kind != TypedConstantKind.Error
-                && !(argument.Value.Value is ITypeSymbol type && HasMissingType(type)))
+                && !(argument.Value.Value is ITypeSymbol type && TypeNames.HasMissingType(type)))
             {
                 return argument.Value;
             }
@@ -164,19 +138,6 @@ internal sealed record DeclaredSettings(
 
         return null;
     }
-
-    /// <summary>Whether the type is, or is built from, a type that does not exist, e.g. <c>List&lt;Missing[]&gt;</c>.</summary>
-    private static bool HasMissingType(ITypeSymbol type) => type switch
-    {
-        { TypeKind: TypeKind.Error } => true,
-        IArrayTypeSymbol array => HasMissingType(array.ElementType),
-        IPointerTypeSymbol pointer => HasMissingType(pointer.PointedAtType),
-
-        // The omitted type arguments of List<> are error types too, but nothing is missing.
-        INamedTypeSymbol { IsUnboundGenericType: false } named =>
-            named.TypeArguments.Any(HasMissingType) || (named.ContainingType is { } containing && HasMissingType(containing)),
-        _ => false,
-    };
 }
 
 /// <summary>An attribute argument with a value its setting cannot have. Not for a pipeline model, since it holds a <see cref="Microsoft.CodeAnalysis.Location"/>.</summary>

@@ -1,6 +1,7 @@
 using DreamBig.Entities.Generator;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Text;
 
 namespace DreamBig.Entities.Tests;
@@ -879,6 +880,299 @@ public sealed class EntitiesGeneratorTests
     }
 
     /// <summary>
+    /// The Consumer's own members win: they are not generated again, one warning on the Entity lists them, and the
+    /// interfaces reach them.
+    /// </summary>
+    [Fact]
+    public void Reports_DBENT007_once_on_an_Entity_that_already_has_generated_members_and_skips_them()
+    {
+        const string Source = """
+            /// <summary>An Entity with members of its own.</summary>
+            [global::DreamBig.Entities.Entity]
+            public partial class Target
+            {
+                /// <summary>The Consumer's own identifier.</summary>
+                public global::System.Guid Id { get; set; }
+
+                /// <summary>The Consumer's own update time.</summary>
+                public global::System.DateTimeOffset? UpdatedAt { get; set; }
+            }
+            """ + Probe;
+
+        var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(Source));
+
+        var diagnostic = Assert.Single(diagnostics);
+        AssertReported(diagnostic, "DBENT007", Source, "Target", 2, 21, DiagnosticSeverity.Warning);
+        Assert.Contains("'Id', 'UpdatedAt'", diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Equal(["CreatedAt", "CreatedBy", "UpdatedBy"], GeneratedProperties(driver));
+        Assert.Equal(Expected, GeneratorHarness.Invoke(output, "Probe", "Run"));
+    }
+
+    /// <summary>
+    /// A member of the same type stands in for the generated one whenever the Entity itself can read and set it, under
+    /// the name from the Name template, and wherever it is declared; the interface then reaches it.
+    /// </summary>
+    [Theory]
+    [InlineData("", "", "public string? CreatedBy { get; private set; }", "CreatedBy")]
+    [InlineData("", "", "private string? CreatedBy { get; set; }", "CreatedBy")]
+    [InlineData("", "", "protected internal string? CreatedBy;", "CreatedBy")]
+    [InlineData("", "", "public string CreatedBy { get; set; } = \"\";", "CreatedBy")]
+    [InlineData("", "", "\n#nullable disable\npublic string CreatedBy { get; set; }\n#nullable enable\n", "CreatedBy")]
+    [InlineData("CreatedByName = \"Author\"", "", "public string? Author { get; set; }", "Author")]
+    [InlineData("CreatedByName = \"{Entity}Author\"", "", "public string? TargetAuthor { get; set; }", "TargetAuthor")]
+    [InlineData("CreatedByName = \"event\"", "", "public string? @event { get; set; }", "@event")]
+    [InlineData("", "public string? CreatedBy { get; set; }", "", "CreatedBy")]
+    [InlineData("", "public string? CreatedBy { get; protected set; }", "", "CreatedBy")]
+    [InlineData("", "protected string? CreatedBy;", "", "CreatedBy")]
+    [InlineData("CreatedByName = \"Author\"", "public T? Author { get; set; }", "", "Author")]
+    [InlineData("", "public virtual string? CreatedBy { get; set; }", "public override string? CreatedBy { get => base.CreatedBy; }", "CreatedBy")]
+    public void A_Consumer_member_of_the_same_type_stands_in_for_the_generated_one(string settings, string inherited, string declared, string name)
+    {
+        var source = $$"""
+            #pragma warning disable CS0649, CS1591
+            public class Root<T> where T : class { {{inherited}} }
+            public class Middle : Root<string> { }
+
+            [DreamBig.Entities.Entity({{settings}})]
+            public partial class Target : Middle
+            {
+                {{declared}}
+                public string? Own => {{name}};
+            }
+
+            public static class Probe
+            {
+                public static string Run()
+                {
+                    var entity = new Target();
+                    DreamBig.Entities.IActorStamped<string?> actors = entity;
+                    actors.CreatedBy = "alice";
+                    actors.UpdatedBy = "bob";
+                    return $"{entity.Own}|{actors.CreatedBy}|{actors.UpdatedBy}";
+                }
+            }
+            """;
+
+        var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+
+        var diagnostic = Assert.Single(diagnostics);
+        Assert.Equal("DBENT007", diagnostic.Id);
+        Assert.Contains($"already has '{name.TrimStart('@')}',", diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Equal(["Id", "CreatedAt", "UpdatedAt", "UpdatedBy"], GeneratedProperties(driver));
+        Assert.Equal("alice|alice|bob", GeneratorHarness.Invoke(output, "Probe", "Run"));
+    }
+
+    /// <summary>The name that collides can come from the Entity defaults, and differ per Entity.</summary>
+    [Fact]
+    public void Collisions_are_found_under_the_names_from_the_Entity_defaults()
+    {
+        const string Source = """
+            #pragma warning disable CS1591
+            [assembly: DreamBig.Entities.EntityDefaults(IdName = "{Entity}Id", UseTimestamps = false, UseActor = false)]
+
+            [DreamBig.Entities.Entity]
+            public partial class Order
+            {
+                public System.Guid OrderId { get; set; }
+                public int Id { get; set; }
+            }
+
+            [DreamBig.Entities.Entity]
+            public partial class Line
+            {
+                public System.Guid OrderId { get; set; }
+                public string? CreatedBy { get; set; }
+            }
+            """;
+
+        var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(Source));
+
+        Assert.Equal(["DBENT007 Order"], Reported(diagnostics, Source));
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Equal(["OrderId", "CreatedBy", "LineId"], PublicProperties(output.GetTypeByMetadataName("Line")!));
+    }
+
+    /// <summary>Soft delete's two interfaces are apart, so an error on a member of one leaves the other in place.</summary>
+    [Theory]
+    [InlineData("public bool IsDeleted { get; private set; } public System.DateTimeOffset? DeletedAt; public string? DeletedBy { get; set; }", "IsDeleted, DeletedAt, DeletedBy", "DBENT007 Target")]
+    [InlineData("public bool? IsDeleted { get; set; }", "DeletedBy", "DBENT008 IsDeleted")]
+    [InlineData("public bool IsDeleted { get; set; } public System.DateTimeOffset DeletedAt { get; set; }", "DeletedBy", "DBENT007 Target", "DBENT008 DeletedAt")]
+    [InlineData("public string? DeletedBy { get; }", "IsDeleted, DeletedAt", "DBENT008 DeletedBy")]
+    public void Collisions_with_Soft_delete_members_are_found(string members, string exposed, params string[] expected)
+    {
+        var source = $$"""
+            #pragma warning disable CS1591
+            [DreamBig.Entities.Entity(UseSoftDelete = true, UseId = false, UseTimestamps = false)]
+            public partial class Target { {{members}} }
+            """;
+
+        var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+
+        Assert.Equal(expected, Reported(diagnostics, source));
+        Assert.Empty(GeneratorHarness.Problems(output));
+        var interfaceMembers = output.GetTypeByMetadataName("Target")!.AllInterfaces.SelectMany(type => type.GetMembers().OfType<IPropertySymbol>()).Select(property => property.Name);
+        Assert.Equal($"CreatedBy, UpdatedBy, {exposed}", string.Join(", ", interfaceMembers));
+    }
+
+    /// <summary>A member the Entity cannot access does not take the name, so the group is generated as usual.</summary>
+    [Fact]
+    public void A_private_member_of_a_base_class_is_not_a_collision()
+    {
+        const string Source = """
+            #pragma warning disable CS0169, CS1591
+            public class Root { private int Id; }
+            [DreamBig.Entities.Entity] public partial class Target : Root { }
+            """;
+
+        var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(Source));
+
+        Assert.Empty(diagnostics);
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Equal(5, EntityInterfaces(output, "Target").Count());
+    }
+
+    /// <summary>
+    /// A member of another type cannot implement the interface: an error on its name says what to change, that group's
+    /// interface is left out, and the rest is generated.
+    /// </summary>
+    [Theory]
+    [InlineData("", "", "public int Id { get; set; }", "Id", "int", "System.Guid")]
+    [InlineData("", "", "public System.Guid? Id { get; set; }", "Id", "System.Guid?", "System.Guid")]
+    [InlineData("", "", "private string? Id = null;", "Id", "string?", "System.Guid")]
+    [InlineData("IdName = \"{Entity}Key\"", "", "public long TargetKey { get; set; }", "TargetKey", "long", "System.Guid")]
+    [InlineData("", "protected int Id { get; set; }", "", "Id", "int", "System.Guid")]
+    public void Reports_DBENT008_on_a_Consumer_member_of_another_type(string settings, string inherited, string declared, string name, string type, string expectedType)
+    {
+        var source = $$"""
+            #pragma warning disable CS0414, CS1591
+            public class Root { {{inherited}} }
+            [DreamBig.Entities.Entity({{settings}})]
+            public partial class Target : Root { {{declared}} }
+            """;
+
+        var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+
+        var diagnostic = Assert.Single(diagnostics);
+        var line = declared.Length > 0 ? 3 : 1;
+        AssertReported(diagnostic, "DBENT008", source, name, line, source.Split('\n')[line].IndexOf(name, StringComparison.Ordinal));
+        Assert.Equal(
+            $"The Entity 'Target' already has a member '{name}' of type '{type}', but the generated member of that name has type '{expectedType}'; change the type of either one so they match, or use a Name template to give the generated member another name",
+            diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Equal(["CreatedAt", "UpdatedAt", "CreatedBy", "UpdatedBy"], GeneratedProperties(driver));
+        Assert.Equal(["CreatedAt", "UpdatedAt", "CreatedBy", "UpdatedBy"], EntityInterfaces(output, "Target"));
+    }
+
+    /// <summary>A member that the interface could not read and set is an error too, whatever its type.</summary>
+    [Theory]
+    [InlineData("partial class Target { public System.Guid Id { get; } }")]
+    [InlineData("partial class Target { public System.Guid Id { get; init; } }")]
+    [InlineData("partial class Target { public readonly System.Guid Id; }")]
+    [InlineData("partial class Target { public static System.Guid Id { get; set; } }")]
+    [InlineData("partial class Target { public void Id() { } public void Id(int value) { } }")]
+    [InlineData("partial class Target { public event System.Action? Id { add { } remove { } } }")]
+    [InlineData("partial class Target { public sealed class Id { } }")]
+    [InlineData("partial record Target(System.Guid Id);")]
+    [InlineData("partial class Target : Root { } public class Root { public System.Guid Id { get; private set; } }")]
+    public void Reports_DBENT008_on_a_Consumer_member_that_cannot_be_read_and_set(string declaration)
+    {
+        var source = "#pragma warning disable CS1591\n[DreamBig.Entities.Entity] public " + declaration;
+
+        var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+
+        Assert.Equal(["DBENT008 Id"], Reported(diagnostics, source));
+        Assert.Equal(
+            "The Entity 'Target' already has a member 'Id', but it cannot take the place of the generated member of that name because the Entity cannot both read and set it; make it a property with get and set accessors, or use a Name template to give the generated member another name",
+            Assert.Single(diagnostics).GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Equal(["CreatedAt", "UpdatedAt", "CreatedBy", "UpdatedBy"], EntityInterfaces(output, "Target"));
+    }
+
+    /// <summary>
+    /// With one member of a group in error, its other members are still there, renamed ones too, so code that uses them
+    /// gets no errors of its own; only the interface is missing. Every collision is reported at once.
+    /// </summary>
+    [Fact]
+    public void An_error_on_one_member_leaves_out_only_the_interface_of_its_group()
+    {
+        const string Source = """
+            /// <summary>An Entity.</summary>
+            [DreamBig.Entities.Entity(UpdatedAtName = "Changed")]
+            public partial class Target
+            {
+                /// <summary>Same type.</summary>
+                public System.Guid Id { get; set; }
+                /// <summary>Another type.</summary>
+                public string? CreatedAt { get; set; }
+                /// <summary>Another type.</summary>
+                public int CreatedBy { get; set; }
+                /// <summary>Same type.</summary>
+                public string? UpdatedBy { get; set; }
+            }
+            """;
+
+        var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(Source));
+
+        Assert.Equal(["DBENT007 Target", "DBENT008 CreatedAt", "DBENT008 CreatedBy"], Reported(diagnostics, Source));
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Equal(["Changed"], GeneratedProperties(driver));
+        Assert.Equal(["Id"], EntityInterfaces(output, "Target"));
+        Assert.DoesNotContain("ITimestamped", Assert.Single(driver.GetRunResult().GeneratedTrees).ToString(), StringComparison.Ordinal);
+    }
+
+    /// <summary>A member from a referenced assembly has no source to point at, so the error is on the Entity's name.</summary>
+    [Fact]
+    public void Reports_DBENT008_on_the_Entity_for_a_member_of_a_base_class_in_another_assembly()
+    {
+        const string Source = """
+            /// <summary>An Entity.</summary>
+            [DreamBig.Entities.Entity(IdName = "Message", UseTimestamps = false, UseActor = false)]
+            public partial class Target : System.Exception;
+            """;
+
+        var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(Source));
+
+        Assert.Equal(["DBENT008 Target"], Reported(diagnostics, Source));
+        Assert.Empty(GeneratorHarness.Problems(output));
+    }
+
+    [Fact]
+    public void A_Consumer_member_whose_type_does_not_exist_is_reported_only_by_the_compiler()
+    {
+        const string Source = """
+            /// <summary>An Entity.</summary>
+            [DreamBig.Entities.Entity]
+            public partial class Target
+            {
+                /// <summary>A member with a missing type.</summary>
+                public Missing Id { get; set; }
+            }
+            """;
+
+        var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(Source));
+
+        Assert.Empty(diagnostics);
+        Assert.Equal("CS0246", Assert.Single(GeneratorHarness.Problems(output)).Id);
+    }
+
+    /// <summary>Entity hierarchies are no collision with Consumer members, so a base Entity's own member is not reported on the derived one.</summary>
+    [Fact]
+    public void A_member_of_a_base_class_that_is_an_Entity_is_not_reported_as_a_collision()
+    {
+        const string Source = """
+            [DreamBig.Entities.Entity] public partial class Animal { public int Id { get; set; } }
+            [DreamBig.Entities.Entity] public partial class Dog : Animal { }
+            """;
+
+        var (_, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(Source));
+
+        Assert.Equal(["DBENT008 Id"], Reported(diagnostics, Source));
+        Assert.Contains("'Animal'", Assert.Single(diagnostics).GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// Every problem the Consumer has to fix is reported at once, except that a struct is not an Entity at all. The
     /// last three cases are also compiler errors, and still must not make the generator throw (CS8785).
     /// </summary>
@@ -945,6 +1239,7 @@ public sealed class EntitiesGeneratorTests
     [InlineData("[global::DreamBig.Entities.Entity(IdName = \"{Entity}Id\", UpdatedByName = \"Editor\")] public partial class Target { }")]
     [InlineData("[global::DreamBig.Entities.Entity(UseSoftDelete = true, DeletedAtName = \"{Entity}Deleted\")] public partial class Target { }")]
     [InlineData("[global::DreamBig.Entities.Entity(IdName = \"{Entity\")] public partial class Target { }")]
+    [InlineData("public class Root { public System.Guid Id { get; set; } } [global::DreamBig.Entities.Entity] public partial class Target : Root { public int CreatedBy; public string? Name { get; set; } }")]
     public void An_unrelated_edit_leaves_the_Entity_model_cached(string declaration)
     {
         var source = "namespace Consumer;\n\n" + declaration;
@@ -957,9 +1252,28 @@ public sealed class EntitiesGeneratorTests
         var edited = CSharpSyntaxTree.ParseText(source + "\n\ninternal sealed class Unrelated;\n", GeneratorHarness.ConsumerParseOptions, tree.FilePath, cancellationToken: TestContext.Current.CancellationToken);
         driver = driver.RunGenerators(compilation.ReplaceSyntaxTree(tree, edited), TestContext.Current.CancellationToken);
 
-        var outputs = driver.GetRunResult().Results.Single().TrackedSteps[EntitiesGenerator.EntitiesStep].SelectMany(step => step.Outputs).ToList();
-        Assert.NotEmpty(outputs);
+        var steps = driver.GetRunResult().Results.Single().TrackedSteps;
+        var outputs = steps[EntitiesGenerator.EntitiesStep].Concat(steps[EntitiesGenerator.EntityPartsStep]).SelectMany(step => step.Outputs).ToList();
+        Assert.Equal(2, outputs.Count);
         Assert.All(outputs, output => Assert.Contains(output.Reason, new[] { IncrementalStepRunReason.Cached, IncrementalStepRunReason.Unchanged }));
+    }
+
+    /// <summary>An edit that moves the Entity and its members changes their locations, but nothing the Entity gets.</summary>
+    [Theory]
+    [InlineData("public int Number { get; set; }", false)]
+    [InlineData("public int Id { get; set; }", true)]
+    public void An_edit_that_moves_an_Entity_regenerates_it_only_when_a_diagnostic_moves_too(string member, bool regenerates)
+    {
+        var source = "[DreamBig.Entities.Entity] public partial class Target { " + member + " }";
+        var compilation = GeneratorHarness.Compile(source);
+        var driver = GeneratorHarness.Driver().RunGenerators(compilation, TestContext.Current.CancellationToken);
+
+        var tree = compilation.SyntaxTrees.Single();
+        var edited = CSharpSyntaxTree.ParseText("internal sealed class Unrelated;\n\n" + source, GeneratorHarness.ConsumerParseOptions, tree.FilePath, cancellationToken: TestContext.Current.CancellationToken);
+        driver = driver.RunGenerators(compilation.ReplaceSyntaxTree(tree, edited), TestContext.Current.CancellationToken);
+
+        var outputs = driver.GetRunResult().Results.Single().TrackedSteps[EntitiesGenerator.EntityPartsStep].SelectMany(step => step.Outputs);
+        Assert.Equal(regenerates ? IncrementalStepRunReason.Modified : IncrementalStepRunReason.Unchanged, Assert.Single(outputs).Reason);
     }
 
     /// <summary>
@@ -1013,10 +1327,10 @@ public sealed class EntitiesGeneratorTests
     }
 
     /// <summary>Asserts the diagnostic's ID, its help page, and that it covers the first <paramref name="text"/> in the source, at the given line and column.</summary>
-    private static void AssertReported(Diagnostic diagnostic, string id, string source, string text, int line, int column)
+    private static void AssertReported(Diagnostic diagnostic, string id, string source, string text, int line, int column, DiagnosticSeverity severity = DiagnosticSeverity.Error)
     {
         Assert.Equal(id, diagnostic.Id);
-        Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
+        Assert.Equal(severity, diagnostic.Severity);
         Assert.Equal(new(source.IndexOf(text, StringComparison.Ordinal), text.Length), diagnostic.Location.SourceSpan);
         var lineSpan = diagnostic.Location.GetLineSpan();
         Assert.Equal("Source0.cs", lineSpan.Path);
@@ -1030,6 +1344,14 @@ public sealed class EntitiesGeneratorTests
         diagnostics
             .Select(diagnostic => $"{diagnostic.Id} {source.Substring(diagnostic.Location.SourceSpan.Start, diagnostic.Location.SourceSpan.Length)}")
             .Order(StringComparer.Ordinal);
+
+    /// <summary>The names of the public properties in the one generated file, in the order they are emitted.</summary>
+    private static IEnumerable<string> GeneratedProperties(GeneratorDriver driver) =>
+        Assert.Single(driver.GetRunResult().GeneratedTrees).GetRoot(TestContext.Current.CancellationToken)
+            .DescendantNodes()
+            .OfType<PropertyDeclarationSyntax>()
+            .Where(property => property.ExplicitInterfaceSpecifier is null)
+            .Select(property => property.Identifier.ValueText);
 
     private static string RepoRoot([System.Runtime.CompilerServices.CallerFilePath] string path = "") =>
         Path.GetFullPath(Path.Combine(Path.GetDirectoryName(path)!, "..", ".."));

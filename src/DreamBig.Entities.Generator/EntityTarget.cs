@@ -7,12 +7,15 @@ namespace DreamBig.Entities.Generator;
 
 /// <summary>
 /// Pipeline model for one type marked with <c>[Entity]</c>. Holds only value-equatable data, never symbols, syntax
-/// nodes, or a <see cref="Location"/>, so an unchanged Entity stays cached across edits.
+/// nodes, or a <see cref="Location"/>, so an unchanged Entity stays cached across edits that do not move it.
 /// </summary>
 /// <param name="Namespace">Containing namespace as declared (keywords keep their <c>@</c>), or <see langword="null"/> for the global namespace.</param>
 /// <param name="ContainingTypes">Declarations of the containing types, outermost first, e.g. <c>class Outer&lt;TKey&gt;</c>.</param>
 /// <param name="Declaration">Declaration of the Entity itself, e.g. <c>class Order&lt;T&gt;</c> or <c>record Order</c>.</param>
 /// <param name="Name">The Entity's own name, without type parameters or keyword escaping, for the Name templates.</param>
+/// <param name="DisplayName">The Entity's name as a message shows it, with its namespace and containing types.</param>
+/// <param name="Location">The Entity's name in the Consumer's code.</param>
+/// <param name="ConsumerMembers">The members the Entity already has, which the generated ones must not collide with.</param>
 /// <param name="Settings">The settings written on <c>[Entity]</c> itself, without the Entity defaults.</param>
 /// <param name="HintName">Generated file name: the namespace-qualified metadata name, then <c>.ENT.g.cs</c>.</param>
 /// <param name="Problems">Why the generator cannot extend the Entity; when any, it reports them and generates nothing.</param>
@@ -21,6 +24,9 @@ internal sealed record EntityTarget(
     EquatableArray<TypeDeclaration> ContainingTypes,
     TypeDeclaration Declaration,
     string Name,
+    string DisplayName,
+    LocationInfo Location,
+    EquatableArray<ConsumerMember> ConsumerMembers,
     DeclaredSettings Settings,
     string HintName,
     EquatableArray<EntityProblem> Problems)
@@ -81,6 +87,9 @@ internal sealed record EntityTarget(
             new([.. containing.Select(DeclarationOf)]),
             DeclarationOf(symbol),
             symbol.Name,
+            entityName,
+            LocationInfo.From(syntax.Identifier.GetLocation()),
+            ConsumerMember.FindAll(symbol, context.Attributes[0].AttributeClass!, context.SemanticModel.Compilation, cancellationToken),
             DeclaredSettings.From(context.Attributes[0]),
             $"{namespacePrefix}{metadataName}.ENT.g.cs",
             new(problems.ToImmutable()));
