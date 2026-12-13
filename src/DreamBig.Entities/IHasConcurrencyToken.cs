@@ -16,7 +16,8 @@ public interface IHasConcurrencyToken<TToken>
 {
     /// <summary>
     /// Gets or sets the Concurrency token of the Entity. The Entity's own member is called <c>RowVersion</c>, unless
-    /// <see cref="EntityAttribute.ConcurrencyTokenName"/> renames it.
+    /// <see cref="EntityAttribute.ConcurrencyTokenName"/>, or <see cref="EntityDefaultsAttribute.ConcurrencyTokenName"/>
+    /// when the Entity does not set it, renames it.
     /// </summary>
     TToken ConcurrencyToken { get; set; }
 }

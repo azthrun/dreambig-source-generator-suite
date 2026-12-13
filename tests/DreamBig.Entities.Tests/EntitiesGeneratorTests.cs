@@ -329,8 +329,8 @@ public sealed class EntitiesGeneratorTests
             Assert.Empty(diagnostics);
             Assert.Empty(GeneratorHarness.Problems(output));
             Assert.Equal("True|True\n2|True\n1", GeneratorHarness.Invoke(output, "Consumer.Probe", "Run"));
-            Assert.Equal(["Id", "CreatedAt", "UpdatedAt", "CreatedBy", "UpdatedBy", "RowVersion"], PublicProperties(output.GetTypeByMetadataName("Consumer.Target")!));
-            Assert.Equal(["Id", "CreatedAt", "UpdatedAt", "CreatedBy", "UpdatedBy"], PublicProperties(output.GetTypeByMetadataName("Consumer.Other")!));
+            Assert.Equal(["Id", "CreatedAt", "UpdatedAt", "CreatedBy", "UpdatedBy", "RowVersion"], PublicPropertyNames(output.GetTypeByMetadataName("Consumer.Target")!));
+            Assert.Equal(["Id", "CreatedAt", "UpdatedAt", "CreatedBy", "UpdatedBy"], PublicPropertyNames(output.GetTypeByMetadataName("Consumer.Other")!));
             Assert.Equal(["IHasId<Guid>", "ITimestamped<DateTimeOffset>", "IActorStamped<string?>"], output.GetTypeByMetadataName("Consumer.Other")!.Interfaces.Select(ShortName));
         }
     }
@@ -350,7 +350,7 @@ public sealed class EntitiesGeneratorTests
         var type = CompileEntity($"UseId = false, UseTimestamps = false, UseActor = false, UseConcurrencyToken = true, ConcurrencyTokenType = typeof({tokenType})");
 
         Assert.Equal($"IHasConcurrencyToken<{expected}>", ShortName(Assert.Single(type.Interfaces)));
-        Assert.Equal($"{expected} RowVersion", Assert.Single(type.GetMembers().OfType<IPropertySymbol>().Where(property => property.DeclaredAccessibility == Accessibility.Public).Select(property => $"{ShortName(property.Type)} {property.Name}")));
+        Assert.Equal($"{expected} RowVersion", Assert.Single(PublicProperties(type).Select(property => $"{ShortName(property.Type)} {property.Name}")));
     }
 
     /// <summary>
@@ -389,7 +389,7 @@ public sealed class EntitiesGeneratorTests
         Assert.Empty(diagnostics);
         Assert.Empty(GeneratorHarness.Problems(output));
         Assert.Equal("7|8", GeneratorHarness.Invoke(output, "Probe", "Run"));
-        Assert.Equal(["Id", "CreatedAt", "UpdatedAt", "CreatedBy", "UpdatedBy", member.TrimStart('@')], PublicProperties(output.GetTypeByMetadataName("Target")!));
+        Assert.Equal(["Id", "CreatedAt", "UpdatedAt", "CreatedBy", "UpdatedBy", member.TrimStart('@')], PublicPropertyNames(output.GetTypeByMetadataName("Target")!));
     }
 
     /// <summary>
@@ -410,7 +410,7 @@ public sealed class EntitiesGeneratorTests
         var type = CompileEntity(settings);
 
         Assert.Equal(3, type.Interfaces.Length);
-        Assert.Equal(members, string.Join(", ", PublicProperties(type)));
+        Assert.Equal(members, string.Join(", ", PublicPropertyNames(type)));
     }
 
     [Theory]
@@ -428,7 +428,7 @@ public sealed class EntitiesGeneratorTests
 
         Assert.Empty(diagnostics);
         Assert.Empty(GeneratorHarness.Problems(output));
-        Assert.Contains(name + "Id", PublicProperties(output.GetTypeByMetadataName(metadataName)!));
+        Assert.Contains(name + "Id", PublicPropertyNames(output.GetTypeByMetadataName(metadataName)!));
     }
 
     /// <summary>
@@ -575,8 +575,7 @@ public sealed class EntitiesGeneratorTests
     {
         var type = CompileEntity(settings, $"[assembly: DreamBig.Entities.EntityDefaults({defaults})]");
 
-        var properties = type.GetMembers().OfType<IPropertySymbol>().Where(property => property.DeclaredAccessibility == Accessibility.Public);
-        Assert.Equal(members, string.Join(", ", properties.Select(property => $"{property.Name}: {ShortName(property.Type)}")));
+        Assert.Equal(members, string.Join(", ", PublicProperties(type).Select(property => $"{property.Name}: {ShortName(property.Type)}")));
     }
 
     /// <summary>A Name template on the Entity defaults is expanded for each Entity; each template is overridden on its own.</summary>
@@ -599,8 +598,8 @@ public sealed class EntitiesGeneratorTests
 
         Assert.Empty(diagnostics);
         Assert.Empty(GeneratorHarness.Problems(output));
-        Assert.Equal(["OrderId", "Created", "Updated", "OrderAuthor", "Editor"], PublicProperties(output.GetTypeByMetadataName("Order")!));
-        Assert.Equal(["Id", "Created", "Updated", "InvoiceCreator", "Editor"], PublicProperties(output.GetTypeByMetadataName("Invoice")!));
+        Assert.Equal(["OrderId", "Created", "Updated", "OrderAuthor", "Editor"], PublicPropertyNames(output.GetTypeByMetadataName("Order")!));
+        Assert.Equal(["Id", "Created", "Updated", "InvoiceCreator", "Editor"], PublicPropertyNames(output.GetTypeByMetadataName("Invoice")!));
     }
 
     [Fact]
@@ -1191,8 +1190,11 @@ public sealed class EntitiesGeneratorTests
         type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat.AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier));
 
     /// <summary>The names of the type's public properties, which leaves out explicit interface implementations.</summary>
-    private static IEnumerable<string> PublicProperties(INamedTypeSymbol type) =>
-        type.GetMembers().OfType<IPropertySymbol>().Where(property => property.DeclaredAccessibility == Accessibility.Public).Select(property => property.Name);
+    private static IEnumerable<string> PublicPropertyNames(INamedTypeSymbol type) => PublicProperties(type).Select(property => property.Name);
+
+    /// <summary>The type's public properties, which leaves out explicit interface implementations.</summary>
+    private static IEnumerable<IPropertySymbol> PublicProperties(INamedTypeSymbol type) =>
+        type.GetMembers().OfType<IPropertySymbol>().Where(property => property.DeclaredAccessibility == Accessibility.Public);
 
     /// <summary>The Entity's properties declared by the generator's interfaces, as found on the compiled type.</summary>
     private static IEnumerable<string> EntityInterfaces(Compilation compilation, string metadataName)

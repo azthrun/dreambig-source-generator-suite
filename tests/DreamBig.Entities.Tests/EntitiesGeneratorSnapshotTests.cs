@@ -14,11 +14,17 @@ public sealed class EntitiesGeneratorSnapshotTests
 
     /// <summary>Snapshot 1: a default Entity.</summary>
     [Fact]
-    public Task A_default_Entity()
-    {
-        const string Source = "namespace Consumer;\n\n[global::DreamBig.Entities.Entity]\npublic partial class Order;\n";
+    public Task A_default_Entity() =>
+        VerifyGenerated("namespace Consumer;\n\n[global::DreamBig.Entities.Entity]\npublic partial class Order;\n");
 
-        var (_, _, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(Source));
+    /// <summary>Snapshot 3: an Entity with Soft delete and a Concurrency token.</summary>
+    [Fact]
+    public Task An_Entity_with_Soft_delete_and_a_Concurrency_token() =>
+        VerifyGenerated("namespace Consumer;\n\n[global::DreamBig.Entities.Entity(UseSoftDelete = true, UseConcurrencyToken = true)]\npublic partial class Order;\n");
+
+    private static Task VerifyGenerated(string source)
+    {
+        var (_, _, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
         var generated = Assert.Single(driver.GetRunResult().GeneratedTrees);
 
         return Verify(generated.GetText(TestContext.Current.CancellationToken).ToString(), extension: "cs")
