@@ -8,7 +8,7 @@
 
 ## Cause
 
-An `[Entity]` or the `[assembly: EntityDefaults]` sets a Name template (`IdName`, `CreatedAtName`, `UpdatedAtName`, `CreatedByName`, `UpdatedByName`, `IsDeletedName`, `DeletedAtName` or `DeletedByName`) that is malformed or does not give a valid C# identifier. The error is on that argument.
+An `[Entity]` or the `[assembly: EntityDefaults]` sets a Name template (`IdName`, `CreatedAtName`, `UpdatedAtName`, `CreatedByName`, `UpdatedByName`, `IsDeletedName`, `DeletedAtName`, `DeletedByName` or `ConcurrencyTokenName`) that is malformed or does not give a valid C# identifier. The error is on that argument.
 
 The message names where the template is:
 

@@ -12,22 +12,26 @@ namespace DreamBig.Entities.Generator;
 /// <param name="UseTimestamps">Whether the Entity gets the Timestamps Member group.</param>
 /// <param name="UseActor">Whether the Entity gets the Actor Member group.</param>
 /// <param name="UseSoftDelete">Whether the Entity gets the Soft delete Member group.</param>
+/// <param name="UseConcurrencyToken">Whether the Entity gets the Concurrency token Member group.</param>
 /// <param name="IdType">The type of <c>Id</c>, as the generated code writes it.</param>
 /// <param name="TimestampType">The type of <c>CreatedAt</c>, and of <c>UpdatedAt</c> and <c>DeletedAt</c> without its nullable mark, as the generated code writes it.</param>
 /// <param name="ActorType">The type of <c>CreatedBy</c>, <c>UpdatedBy</c> and <c>DeletedBy</c>, as the generated code writes it, already nullable.</param>
+/// <param name="ConcurrencyTokenType">The type of the Concurrency token, as the generated code writes it, already nullable if it is a reference type.</param>
 /// <param name="NameTemplates">The Name templates that are set, at most one per setting.</param>
 internal sealed record DeclaredSettings(
     bool? UseId,
     bool? UseTimestamps,
     bool? UseActor,
     bool? UseSoftDelete,
+    bool? UseConcurrencyToken,
     string? IdType,
     string? TimestampType,
     string? ActorType,
+    string? ConcurrencyTokenType,
     EquatableArray<NameTemplate> NameTemplates)
 {
     /// <summary>Nothing set, as when the assembly has no Entity defaults.</summary>
-    public static DeclaredSettings None { get; } = new(null, null, null, null, null, null, null, default);
+    public static DeclaredSettings None { get; } = new(null, null, null, null, null, null, null, null, null, default);
 
     // The names of the attributes' arguments, which the generator cannot take from the attributes: it does not
     // reference the attributes library.
@@ -40,12 +44,15 @@ internal sealed record DeclaredSettings(
     public const string IsDeletedNameSetting = "IsDeletedName";
     public const string DeletedAtNameSetting = "DeletedAtName";
     public const string DeletedByNameSetting = "DeletedByName";
+    public const string ConcurrencyTokenNameSetting = "ConcurrencyTokenName";
     private const string UseIdSetting = "UseId";
     private const string UseTimestampsSetting = "UseTimestamps";
     private const string UseActorSetting = "UseActor";
     private const string UseSoftDeleteSetting = "UseSoftDelete";
+    private const string UseConcurrencyTokenSetting = "UseConcurrencyToken";
     private const string IdTypeSetting = "IdType";
     private const string ActorTypeSetting = "ActorType";
+    private const string ConcurrencyTokenTypeSetting = "ConcurrencyTokenType";
 
     /// <summary>The settings that hold a Name template, in the order their members are emitted.</summary>
     private static readonly string[] NameSettings =
@@ -58,6 +65,7 @@ internal sealed record DeclaredSettings(
         IsDeletedNameSetting,
         DeletedAtNameSetting,
         DeletedByNameSetting,
+        ConcurrencyTokenNameSetting,
     ];
 
     /// <summary>
@@ -72,14 +80,11 @@ internal sealed record DeclaredSettings(
         Argument(attribute, UseTimestampsSetting) as bool?,
         Argument(attribute, UseActorSetting) as bool?,
         Argument(attribute, UseSoftDeleteSetting) as bool?,
-
-        // A new Entity has no Id yet and the generated members have no initialiser, so an Id of a reference type has
-        // to be nullable. A value type has its own default and stays as the Consumer wrote it.
-        Argument(attribute, IdTypeSetting) is ITypeSymbol idType
-            ? idType.IsReferenceType ? Nullable(idType) : Display(idType)
-            : null,
+        Argument(attribute, UseConcurrencyTokenSetting) as bool?,
+        Argument(attribute, IdTypeSetting) is ITypeSymbol idType ? Uninitialised(idType) : null,
         Argument(attribute, TimestampTypeSetting) is ITypeSymbol timestampType ? Display(timestampType) : null,
         Argument(attribute, ActorTypeSetting) is ITypeSymbol actorType ? Nullable(actorType) : null,
+        Argument(attribute, ConcurrencyTokenTypeSetting) is ITypeSymbol tokenType ? Uninitialised(tokenType) : null,
         new([.. NameSettings
             .Select(setting => (Setting: setting, Pattern: Argument(attribute, setting) as string))
             .Where(template => template.Pattern is not null)
@@ -136,6 +141,12 @@ internal sealed record DeclaredSettings(
             (SymbolDisplayPartKind.Keyword, "nuint") => "global::System.UIntPtr",
             var (_, text) => text,
         }));
+
+    /// <summary>
+    /// The type of a member that a new Entity has no value for yet. The generated members have no initialiser, so a
+    /// reference type has to be nullable; a value type has its own default and stays as the Consumer wrote it.
+    /// </summary>
+    private static string Uninitialised(ITypeSymbol type) => type.IsReferenceType ? Nullable(type) : Display(type);
 
     /// <summary>The nullable form of a type; a <see cref="System.Nullable{T}"/> already is one.</summary>
     private static string Nullable(ITypeSymbol type)

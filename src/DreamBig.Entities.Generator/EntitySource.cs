@@ -171,6 +171,22 @@ internal static class EntitySource
                         settings.DeletedByName),
                 ]);
         }
+
+        if (settings.ConcurrencyTokenType is { } token)
+        {
+            yield return new(
+                "global::DreamBig.Entities.IHasConcurrencyToken",
+                "TToken",
+                token,
+                [
+                    new(
+                        "Gets or sets the Concurrency token of this Entity: a value that changes every time the Entity is saved, so that a save based on outdated data can be detected.",
+                        "Your code or your database assigns it; DreamBig.Entities only declares it.",
+                        token,
+                        "ConcurrencyToken",
+                        settings.ConcurrencyTokenName),
+                ]);
+        }
     }
 
     /// <summary>

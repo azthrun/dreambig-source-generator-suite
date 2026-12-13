@@ -22,14 +22,19 @@ namespace DreamBig.Entities;
 /// Actor group, <c>DeletedBy</c> (<see cref="string"/>?), through <see cref="IDeletionActorStamped{TActor}"/>.
 /// </para>
 /// <para>
+/// With <see cref="UseConcurrencyToken"/> it also gets a Concurrency token: <c>RowVersion</c> (<see cref="byte"/>[]?),
+/// through <see cref="IHasConcurrencyToken{TToken}"/>.
+/// </para>
+/// <para>
 /// Switch a Member group off with <see cref="UseId"/>, <see cref="UseTimestamps"/> or <see cref="UseActor"/>, and
-/// change its type with <see cref="IdType"/>, <see cref="TimestampType"/> or <see cref="ActorType"/>.
+/// change its type with <see cref="IdType"/>, <see cref="TimestampType"/>, <see cref="ActorType"/> or
+/// <see cref="ConcurrencyTokenType"/>.
 /// </para>
 /// <para>
 /// Rename a member with its Name template: <see cref="IdName"/>, <see cref="CreatedAtName"/>,
 /// <see cref="UpdatedAtName"/>, <see cref="CreatedByName"/>, <see cref="UpdatedByName"/>, <see cref="IsDeletedName"/>,
-/// <see cref="DeletedAtName"/> or <see cref="DeletedByName"/>. The interfaces keep their own names and reach the renamed
-/// members, so code written against them does not change.
+/// <see cref="DeletedAtName"/>, <see cref="DeletedByName"/> or <see cref="ConcurrencyTokenName"/>. The interfaces keep
+/// their own names and reach the renamed members, so code written against them does not change.
 /// </para>
 /// <para>
 /// To change a setting for every Entity in the assembly, set it once on
@@ -97,6 +102,17 @@ public sealed class EntityAttribute : Attribute
     public bool UseSoftDelete { get; set; }
 
     /// <summary>
+    /// Gets or sets whether the Entity gets the Concurrency token Member group: <c>RowVersion</c> and
+    /// <see cref="IHasConcurrencyToken{TToken}"/>. <see langword="false"/> by default; set it to <see langword="true"/>
+    /// for an Entity that several people or processes may save at the same time.
+    /// </summary>
+    /// <remarks>
+    /// DreamBig.Entities only declares the member and adds no mapping attribute, so configure it as the concurrency
+    /// token or row version in your ORM, or compare it in your own SQL.
+    /// </remarks>
+    public bool UseConcurrencyToken { get; set; }
+
+    /// <summary>
     /// Gets or sets the type of <c>Id</c>, such as <c>typeof(long)</c>: any type a public property of the
     /// Entity can have, <see cref="Guid"/> by default.
     /// </summary>
@@ -127,6 +143,19 @@ public sealed class EntityAttribute : Attribute
     /// <see cref="IDeletionActorStamped{TActor}"/> likewise when it has <c>DeletedBy</c>.
     /// </remarks>
     public Type ActorType { get; set; } = typeof(string);
+
+    /// <summary>
+    /// Gets or sets the type of <c>RowVersion</c>, such as <c>typeof(uint)</c> for PostgreSQL's <c>xmin</c> or
+    /// <c>typeof(long)</c> for a version number: any type a public property of the Entity can have,
+    /// <see cref="byte"/>[] by default, which fits SQL Server's <c>rowversion</c>.
+    /// </summary>
+    /// <remarks>
+    /// The Entity implements <see cref="IHasConcurrencyToken{TToken}"/> with the same type. A reference type gives a
+    /// nullable member (<c>byte[]?</c>, <c>IHasConcurrencyToken&lt;byte[]?&gt;</c>), since a new Entity has no token
+    /// until your code or your database assigns one. It has no effect while <see cref="UseConcurrencyToken"/> is
+    /// <see langword="false"/>.
+    /// </remarks>
+    public Type ConcurrencyTokenType { get; set; } = typeof(byte[]);
 
     /// <summary>
     /// Gets or sets the Name template of <c>Id</c>: the name to generate it under, where <c>{Entity}</c> stands for
@@ -187,4 +216,13 @@ public sealed class EntityAttribute : Attribute
     /// </summary>
     /// <remarks><see cref="IDeletionActorStamped{TActor}.DeletedBy"/> keeps its name and reads and sets the renamed member.</remarks>
     public string DeletedByName { get; set; } = "DeletedBy";
+
+    /// <summary>
+    /// Gets or sets the Name template of the Concurrency token, with the same rules as <see cref="IdName"/>.
+    /// <c>"RowVersion"</c> by default.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="IHasConcurrencyToken{TToken}.ConcurrencyToken"/> reads and sets the member whatever its name.
+    /// </remarks>
+    public string ConcurrencyTokenName { get; set; } = "RowVersion";
 }

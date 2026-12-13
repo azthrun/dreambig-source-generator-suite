@@ -284,6 +284,115 @@ public sealed class EntitiesGeneratorTests
     }
 
     /// <summary>
+    /// The interface's member has another name than the generated one, so it is forwarded to even without a Name
+    /// template. A token of a reference type is nullable, since a new Entity has none until it is first saved.
+    /// </summary>
+    [Fact]
+    public void A_Concurrency_token_is_opt_in_and_its_interface_forwards_to_RowVersion()
+    {
+        const string Source = """
+            using DreamBig.Entities;
+
+            namespace Consumer
+            {
+                /// <summary>An Entity with a Concurrency token.</summary>
+                [Entity(UseConcurrencyToken = true)]
+                public partial class Target { }
+
+                /// <summary>An Entity that does not opt in.</summary>
+                [Entity]
+                public partial class Other { }
+
+                internal static class Probe
+                {
+                    public static string Run()
+                    {
+                        var entity = new Target();
+                        IHasConcurrencyToken<byte[]?> token = entity;
+                        var fresh = $"{entity.RowVersion is null}|{token.ConcurrencyToken is null}";
+
+                        token.ConcurrencyToken = new byte[] { 1, 2 };
+                        var stamped = $"{entity.RowVersion?.Length}|{ReferenceEquals(entity.RowVersion, token.ConcurrencyToken)}";
+
+                        entity.RowVersion = new byte[] { 3 };
+                        return $"{fresh}\n{stamped}\n{token.ConcurrencyToken?.Length}";
+                    }
+                }
+            }
+            """;
+
+        foreach (var version in new[] { LanguageVersion.CSharp8, LanguageVersion.Latest })
+        {
+            var options = GeneratorHarness.ConsumerParseOptions.WithLanguageVersion(version);
+            var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(options, Source));
+
+            Assert.Empty(diagnostics);
+            Assert.Empty(GeneratorHarness.Problems(output));
+            Assert.Equal("True|True\n2|True\n1", GeneratorHarness.Invoke(output, "Consumer.Probe", "Run"));
+            Assert.Equal(["Id", "CreatedAt", "UpdatedAt", "CreatedBy", "UpdatedBy", "RowVersion"], PublicProperties(output.GetTypeByMetadataName("Consumer.Target")!));
+            Assert.Equal(["Id", "CreatedAt", "UpdatedAt", "CreatedBy", "UpdatedBy"], PublicProperties(output.GetTypeByMetadataName("Consumer.Other")!));
+            Assert.Equal(["IHasId<Guid>", "ITimestamped<DateTimeOffset>", "IActorStamped<string?>"], output.GetTypeByMetadataName("Consumer.Other")!.Interfaces.Select(ShortName));
+        }
+    }
+
+    /// <summary>A value type is used as the Consumer wrote it, since it has a default; a reference type becomes nullable.</summary>
+    [Theory]
+    [InlineData("long", "long")]
+    [InlineData("uint", "uint")]
+    [InlineData("Guid", "Guid")]
+    [InlineData("long?", "long?")]
+    [InlineData("string", "string?")]
+    [InlineData("byte[]", "byte[]?")]
+    [InlineData("List<string?>", "List<string?>?")]
+    [InlineData("@class.@event", "@event")]
+    public void ConcurrencyTokenType_changes_the_member_and_the_interface(string tokenType, string expected)
+    {
+        var type = CompileEntity($"UseId = false, UseTimestamps = false, UseActor = false, UseConcurrencyToken = true, ConcurrencyTokenType = typeof({tokenType})");
+
+        Assert.Equal($"IHasConcurrencyToken<{expected}>", ShortName(Assert.Single(type.Interfaces)));
+        Assert.Equal($"{expected} RowVersion", Assert.Single(type.GetMembers().OfType<IPropertySymbol>().Where(property => property.DeclaredAccessibility == Accessibility.Public).Select(property => $"{ShortName(property.Type)} {property.Name}")));
+    }
+
+    /// <summary>
+    /// Whatever the member is called, also by the interface's own name, the token is reached through the interface.
+    /// </summary>
+    [Theory]
+    [InlineData("xmin", "xmin")]
+    [InlineData("{Entity}Version", "TargetVersion")]
+    [InlineData("ConcurrencyToken", "ConcurrencyToken")]
+    [InlineData("event", "@event")]
+    public void ConcurrencyTokenName_renames_the_member_and_the_interface_still_reaches_it(string template, string member)
+    {
+        var source = $$"""
+            using DreamBig.Entities;
+
+            /// <summary>An Entity with a renamed Concurrency token.</summary>
+            [Entity(UseConcurrencyToken = true, ConcurrencyTokenType = typeof(uint), ConcurrencyTokenName = "{{template}}")]
+            public partial class Target { }
+
+            internal static class Probe
+            {
+                public static string Run()
+                {
+                    var entity = new Target();
+                    IHasConcurrencyToken<uint> token = entity;
+                    token.ConcurrencyToken = 7;
+                    var stamped = entity.{{member}};
+                    entity.{{member}} = 8;
+                    return $"{stamped}|{token.ConcurrencyToken}";
+                }
+            }
+            """;
+
+        var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+
+        Assert.Empty(diagnostics);
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Equal("7|8", GeneratorHarness.Invoke(output, "Probe", "Run"));
+        Assert.Equal(["Id", "CreatedAt", "UpdatedAt", "CreatedBy", "UpdatedBy", member.TrimStart('@')], PublicProperties(output.GetTypeByMetadataName("Target")!));
+    }
+
+    /// <summary>
     /// <c>{Entity}</c> is the Entity's own name: no type parameters, no containing types and no <c>@</c>. A name that is
     /// a C# keyword is escaped in the generated code, so it needs no care from the Consumer.
     /// </summary>
@@ -455,6 +564,12 @@ public sealed class EntitiesGeneratorTests
     [InlineData("UseId = false, UseTimestamps = false, UseActor = false, UseSoftDelete = true", "UseSoftDelete = false", "")]
     [InlineData("UseId = false, UseTimestamps = false, UseActor = false, UseSoftDelete = false", "UseSoftDelete = true", "IsDeleted: bool, DeletedAt: DateTimeOffset?")]
     [InlineData("UseId = false, UseTimestamps = false, UseSoftDelete = true, IsDeletedName = \"Gone\", DeletedAtName = \"{Entity}Gone\", DeletedByName = \"Remover\"", "UseActor = true, IsDeletedName = \"IsDeleted\"", "CreatedBy: string?, UpdatedBy: string?, IsDeleted: bool, TargetGone: DateTimeOffset?, Remover: string?")]
+    [InlineData("UseId = false, UseTimestamps = false, UseActor = false, UseConcurrencyToken = true", "", "RowVersion: byte[]?")]
+    [InlineData("UseId = false, UseTimestamps = false, UseActor = false, UseConcurrencyToken = true", "UseConcurrencyToken = false", "")]
+    [InlineData("UseId = false, UseTimestamps = false, UseActor = false, UseConcurrencyToken = false", "UseConcurrencyToken = true", "RowVersion: byte[]?")]
+    [InlineData("UseId = false, UseTimestamps = false, UseActor = false, ConcurrencyTokenType = typeof(long), ConcurrencyTokenName = \"{Entity}Version\"", "", "")]
+    [InlineData("UseId = false, UseTimestamps = false, UseActor = false, ConcurrencyTokenType = typeof(long), ConcurrencyTokenName = \"{Entity}Version\"", "UseConcurrencyToken = true", "TargetVersion: long")]
+    [InlineData("UseId = false, UseTimestamps = false, UseActor = false, UseConcurrencyToken = true, ConcurrencyTokenType = typeof(long), ConcurrencyTokenName = \"Version\"", "ConcurrencyTokenType = typeof(byte[]), ConcurrencyTokenName = \"RowVersion\"", "RowVersion: byte[]?")]
     [InlineData("", "", "Id: Guid, CreatedAt: DateTimeOffset, UpdatedAt: DateTimeOffset?, CreatedBy: string?, UpdatedBy: string?")]
     public void Entity_defaults_apply_to_the_settings_an_Entity_does_not_set(string defaults, string settings, string members)
     {
@@ -837,6 +952,7 @@ public sealed class EntitiesGeneratorTests
     [InlineData("IdType = typeof(Missing)")]
     [InlineData("TimestampType = typeof(Missing)")]
     [InlineData("ActorType = typeof(Missing)")]
+    [InlineData("UseConcurrencyToken = true, ConcurrencyTokenType = typeof(Missing)")]
     [InlineData("IdType = typeof(List<Missing>)")]
     [InlineData("IdType = typeof(Dictionary<int, List<Missing[]>>)")]
     [InlineData("IdType = typeof(List<Missing>.Enumerator)")]
@@ -890,6 +1006,7 @@ public sealed class EntitiesGeneratorTests
     [InlineData("[global::DreamBig.Entities.Entity(UseTimestamps = false, TimestampType = typeof(int))] file class Target { }", "DBENT001 Target", "DBENT004 Target", "DBENT005 TimestampType = typeof(int)")]
     [InlineData("[global::DreamBig.Entities.Entity(UseId = false, IdName = \"\", UpdatedByName = \"{x}\", TimestampType = typeof(int))] public class Target { }", "DBENT001 Target", "DBENT005 TimestampType = typeof(int)", "DBENT006 IdName = \"\"", "DBENT006 UpdatedByName = \"{x}\"")]
     [InlineData("[global::DreamBig.Entities.Entity(IsDeletedName = \"\", DeletedAtName = \"a b\", DeletedByName = \"{x}\")] public partial class Target { }", "DBENT006 DeletedAtName = \"a b\"", "DBENT006 DeletedByName = \"{x}\"", "DBENT006 IsDeletedName = \"\"")]
+    [InlineData("[global::DreamBig.Entities.Entity(ConcurrencyTokenName = \"{x}\")] public partial class Target { }", "DBENT006 ConcurrencyTokenName = \"{x}\"")]
     [InlineData("[global::DreamBig.Entities.Entity(IdName = \"\")] public partial struct Target { }", "DBENT002 Target")]
     [InlineData("file partial class Outer { [global::DreamBig.Entities.Entity] public partial struct Target { } }", "DBENT002 Target")]
     [InlineData("public partial class Outer { [global::DreamBig.Entities.Entity] file partial class Target { } }", "DBENT004 Target")]
@@ -945,6 +1062,7 @@ public sealed class EntitiesGeneratorTests
     [InlineData("[global::DreamBig.Entities.Entity(IdName = \"{Entity}Id\", UpdatedByName = \"Editor\")] public partial class Target { }")]
     [InlineData("[global::DreamBig.Entities.Entity(UseSoftDelete = true, DeletedAtName = \"{Entity}Deleted\")] public partial class Target { }")]
     [InlineData("[global::DreamBig.Entities.Entity(IdName = \"{Entity\")] public partial class Target { }")]
+    [InlineData("[global::DreamBig.Entities.Entity(UseConcurrencyToken = true, ConcurrencyTokenType = typeof(long), ConcurrencyTokenName = \"Version\")] public partial class Target { }")]
     public void An_unrelated_edit_leaves_the_Entity_model_cached(string declaration)
     {
         var source = "namespace Consumer;\n\n" + declaration;
@@ -974,6 +1092,7 @@ public sealed class EntitiesGeneratorTests
     [InlineData("[assembly: DreamBig.Entities.EntityDefaults(IdName = \"{Entity}Id\", UpdatedByName = \"Editor\")]", 0)]
     [InlineData("[assembly: DreamBig.Entities.EntityDefaults(UseSoftDelete = true, DeletedAtName = \"{Entity}Deleted\")]", 0)]
     [InlineData("[assembly: DreamBig.Entities.EntityDefaults(IdName = \"{Entity\")]", 0)]
+    [InlineData("[assembly: DreamBig.Entities.EntityDefaults(UseConcurrencyToken = true, ConcurrencyTokenType = typeof(long), ConcurrencyTokenName = \"Version\")]", 0)]
     [InlineData("internal sealed class NoDefaults;", 0)]
     public void An_unrelated_edit_leaves_the_Entity_defaults_cached(string defaults, int editedFile)
     {

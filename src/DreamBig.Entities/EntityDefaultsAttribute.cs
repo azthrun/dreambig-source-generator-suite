@@ -62,6 +62,13 @@ public sealed class EntityDefaultsAttribute : Attribute
     public bool UseSoftDelete { get; set; }
 
     /// <summary>
+    /// Gets or sets whether Entities get the Concurrency token Member group: <c>RowVersion</c> and
+    /// <see cref="IHasConcurrencyToken{TToken}"/>. The built-in default is <see langword="false"/>. An Entity overrides
+    /// it with <see cref="EntityAttribute.UseConcurrencyToken"/>.
+    /// </summary>
+    public bool UseConcurrencyToken { get; set; }
+
+    /// <summary>
     /// Gets or sets the type of <c>Id</c>, such as <c>typeof(long)</c>: any type a public property of the Entities can
     /// have. The built-in default is <see cref="Guid"/>. An Entity overrides it with <see cref="EntityAttribute.IdType"/>.
     /// </summary>
@@ -82,6 +89,17 @@ public sealed class EntityDefaultsAttribute : Attribute
     /// </summary>
     /// <remarks>These members are nullable, as on <c>[Entity]</c>.</remarks>
     public Type ActorType { get; set; } = typeof(string);
+
+    /// <summary>
+    /// Gets or sets the type of <c>RowVersion</c>, such as <c>typeof(uint)</c> or <c>typeof(long)</c>: any type a public
+    /// property of the Entities can have. The built-in default is <see cref="byte"/>[]. An Entity overrides it with
+    /// <see cref="EntityAttribute.ConcurrencyTokenType"/>.
+    /// </summary>
+    /// <remarks>
+    /// A reference type gives a nullable member, as on <c>[Entity]</c>. Setting the type does not switch the group on;
+    /// <see cref="UseConcurrencyToken"/> does.
+    /// </remarks>
+    public Type ConcurrencyTokenType { get; set; } = typeof(byte[]);
 
     /// <summary>
     /// Gets or sets the Name template of <c>Id</c>: the name to generate it under, where <c>{Entity}</c> stands for
@@ -136,4 +154,11 @@ public sealed class EntityDefaultsAttribute : Attribute
     /// default is <c>"DeletedBy"</c>. An Entity overrides it with <see cref="EntityAttribute.DeletedByName"/>.
     /// </summary>
     public string DeletedByName { get; set; } = "DeletedBy";
+
+    /// <summary>
+    /// Gets or sets the Name template of the Concurrency token, with the same rules as <see cref="IdName"/>. The
+    /// built-in default is <c>"RowVersion"</c>. An Entity overrides it with
+    /// <see cref="EntityAttribute.ConcurrencyTokenName"/>.
+    /// </summary>
+    public string ConcurrencyTokenName { get; set; } = "RowVersion";
 }

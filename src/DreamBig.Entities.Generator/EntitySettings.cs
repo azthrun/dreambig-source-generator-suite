@@ -9,6 +9,7 @@ namespace DreamBig.Entities.Generator;
 /// <param name="ActorType">The type of <c>CreatedBy</c> and <c>UpdatedBy</c>, already nullable.</param>
 /// <param name="DeletionTimestampType">The type that <c>DeletedAt</c> is the nullable form of; set whenever the Entity has Soft delete.</param>
 /// <param name="DeletionActorType">The type of <c>DeletedBy</c>, already nullable; set when the Entity has both Soft delete and Actor.</param>
+/// <param name="ConcurrencyTokenType">The type of the Concurrency token, already nullable if it is a reference type.</param>
 /// <param name="IdName">The name of the <c>Id</c> member, as the generated code writes it; the other names likewise.</param>
 /// <param name="CreatedAtName">The name of the <c>CreatedAt</c> member.</param>
 /// <param name="UpdatedAtName">The name of the <c>UpdatedAt</c> member.</param>
@@ -17,12 +18,14 @@ namespace DreamBig.Entities.Generator;
 /// <param name="IsDeletedName">The name of the <c>IsDeleted</c> member.</param>
 /// <param name="DeletedAtName">The name of the <c>DeletedAt</c> member.</param>
 /// <param name="DeletedByName">The name of the <c>DeletedBy</c> member.</param>
+/// <param name="ConcurrencyTokenName">The name of the Concurrency token member.</param>
 internal sealed record EntitySettings(
     string? IdType,
     string? TimestampType,
     string? ActorType,
     string? DeletionTimestampType,
     string? DeletionActorType,
+    string? ConcurrencyTokenType,
     string IdName,
     string CreatedAtName,
     string UpdatedAtName,
@@ -30,7 +33,8 @@ internal sealed record EntitySettings(
     string UpdatedByName,
     string IsDeletedName,
     string DeletedAtName,
-    string DeletedByName)
+    string DeletedByName,
+    string ConcurrencyTokenName)
 {
     /// <summary>Takes each setting from the Entity, else from the Entity defaults, else the built-in default.</summary>
     /// <param name="entityName">The Entity's own name, which <c>{Entity}</c> in a Name template stands for.</param>
@@ -49,6 +53,7 @@ internal sealed record EntitySettings(
             actorType,
             useSoftDelete ? timestampType : null,
             useSoftDelete ? actorType : null,
+            (entity.UseConcurrencyToken ?? defaults.UseConcurrencyToken ?? false) ? entity.ConcurrencyTokenType ?? defaults.ConcurrencyTokenType ?? "byte[]?" : null,
             Name(DeclaredSettings.IdNameSetting, "Id"),
             Name(DeclaredSettings.CreatedAtNameSetting, "CreatedAt"),
             Name(DeclaredSettings.UpdatedAtNameSetting, "UpdatedAt"),
@@ -56,7 +61,8 @@ internal sealed record EntitySettings(
             Name(DeclaredSettings.UpdatedByNameSetting, "UpdatedBy"),
             Name(DeclaredSettings.IsDeletedNameSetting, "IsDeleted"),
             Name(DeclaredSettings.DeletedAtNameSetting, "DeletedAt"),
-            Name(DeclaredSettings.DeletedByNameSetting, "DeletedBy"));
+            Name(DeclaredSettings.DeletedByNameSetting, "DeletedBy"),
+            Name(DeclaredSettings.ConcurrencyTokenNameSetting, "RowVersion"));
 
         string Name(string setting, string builtIn) =>
             NameTemplate.Expand(entity.NamePattern(setting) ?? defaults.NamePattern(setting) ?? builtIn, entityName);

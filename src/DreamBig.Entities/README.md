@@ -1,6 +1,6 @@
 # DreamBig.Entities
 
-A C# source generator that writes the members every database entity repeats: an `Id`, when it was created and updated, and who created and updated it. Mark a `partial` class or record class with `[Entity]` and those members are generated into the other part of the type, so you keep your Entity's single base-class slot for your own hierarchy, and records work too.
+A C# source generator that writes the members every database entity repeats: an `Id`, when it was created and updated, and who created and updated it, plus soft-delete members and a concurrency token if you ask for them. Mark a `partial` class or record class with `[Entity]` and those members are generated into the other part of the type, so you keep your Entity's single base-class slot for your own hierarchy, and records work too.
 
 DreamBig.Entities only declares the members. It never sets their values, adds ORM mapping attributes, or depends on an ORM, so it works the same with EF Core, NHibernate, Dapper, or plain SQL. Each group of members comes with a small interface, so you set the values once, in one hook written against the interfaces, for every Entity that has the group with the same type.
 
@@ -70,7 +70,7 @@ namespace Shop
 | Timestamps | `DateTimeOffset CreatedAt`, `DateTimeOffset? UpdatedAt` | `ITimestamped<DateTimeOffset>` |
 | Actor | `string? CreatedBy`, `string? UpdatedBy` | `IActorStamped<string?>` |
 
-Soft delete is a fourth Member group, off by default: see [Soft delete](#soft-delete).
+Two more Member groups are off by default: [Soft delete](#soft-delete) and the [Concurrency token](#concurrency-token).
 
 The members have public `get` and `set` accessors and no initial values: a new `Order` has an empty `Id`, a default `CreatedAt`, and `null` for the rest. Generating keys and reading the clock stay with your code or your database.
 
@@ -84,9 +84,11 @@ Every setting is an optional argument of `[Entity]`, where it applies to that En
 | `UseTimestamps` | `true` | `false` leaves out `CreatedAt`, `UpdatedAt` and `ITimestamped<TTimestamp>`. |
 | `UseActor` | `true` | `false` leaves out `CreatedBy`, `UpdatedBy` and `IActorStamped<TActor>`, and with Soft delete also `DeletedBy` and `IDeletionActorStamped<TActor>`. |
 | `UseSoftDelete` | `false` | `true` adds [Soft delete](#soft-delete): `IsDeleted`, `DeletedAt` and `ISoftDeletable<TTimestamp>`, and with Actor also `DeletedBy` and `IDeletionActorStamped<TActor>`. |
+| `UseConcurrencyToken` | `false` | `true` adds `RowVersion` and `IHasConcurrencyToken<TToken>`. |
 | `IdType` | `typeof(Guid)` | The type of `Id`: any type a public property of the Entity can have. |
 | `TimestampType` | `typeof(DateTimeOffset)` | The type of `CreatedAt`, and of `UpdatedAt` and `DeletedAt` as its nullable form: `DateTimeOffset` or `DateTime`. |
 | `ActorType` | `typeof(string)` | The type of `CreatedBy`, `UpdatedBy` and `DeletedBy`, always nullable: any type a public property of the Entity can have. |
+| `ConcurrencyTokenType` | `typeof(byte[])` | The type of `RowVersion`: any type a public property of the Entity can have. |
 | `IdName` | `"Id"` | The [Name template](#name-templates) of `Id`. |
 | `CreatedAtName` | `"CreatedAt"` | The Name template of `CreatedAt`. |
 | `UpdatedAtName` | `"UpdatedAt"` | The Name template of `UpdatedAt`. |
@@ -95,6 +97,7 @@ Every setting is an optional argument of `[Entity]`, where it applies to that En
 | `IsDeletedName` | `"IsDeleted"` | The Name template of `IsDeleted`. |
 | `DeletedAtName` | `"DeletedAt"` | The Name template of `DeletedAt`. |
 | `DeletedByName` | `"DeletedBy"` | The Name template of `DeletedBy`. |
+| `ConcurrencyTokenName` | `"RowVersion"` | The Name template of the concurrency token. |
 
 ```csharp
 [Entity(IdType = typeof(long), TimestampType = typeof(DateTime), ActorType = typeof(Guid))]
@@ -153,6 +156,37 @@ void MarkDeleted(object entity, DateTimeOffset now, string? user)
     }
 }
 ```
+
+## Concurrency token
+
+A concurrency token changes every time an Entity is saved, so a save based on outdated data can be detected. It is off by default; opt in with `UseConcurrencyToken`:
+
+```csharp
+[Entity(UseConcurrencyToken = true)]
+public partial class Account;
+```
+
+`Account` also gets `RowVersion` and `IHasConcurrencyToken<byte[]?>`, whose member `ConcurrencyToken` forwards to it (XML docs and `[GeneratedCode]` left out here):
+
+```csharp
+public byte[]? RowVersion { get; set; }
+
+byte[]? global::DreamBig.Entities.IHasConcurrencyToken<byte[]?>.ConcurrencyToken { get => this.RowVersion; set => this.RowVersion = value; }
+```
+
+The default fits SQL Server's `rowversion`. Set the type and the name to match another database, for example PostgreSQL's `xmin` or a version number you count up yourself:
+
+```csharp
+// uint xmin, IHasConcurrencyToken<uint>
+[Entity(UseConcurrencyToken = true, ConcurrencyTokenType = typeof(uint), ConcurrencyTokenName = "xmin")]
+public partial class Shipment;
+
+// long Version, IHasConcurrencyToken<long>
+[Entity(UseConcurrencyToken = true, ConcurrencyTokenType = typeof(long), ConcurrencyTokenName = "Version")]
+public partial class Contract;
+```
+
+As with `Id`, a token of a reference type is nullable, because a new Entity has no token yet. DreamBig.Entities adds no mapping attributes such as `[Timestamp]` or `[ConcurrencyCheck]`, so tell your ORM in its own configuration that the member is the concurrency token.
 
 ## Name templates
 
