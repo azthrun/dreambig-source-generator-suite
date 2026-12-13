@@ -41,10 +41,11 @@ namespace DreamBig.Entities;
 /// <see cref="SetterAccess"/>. The interfaces can always set them.
 /// </para>
 /// <para>
-/// A member the Entity already has under the name of one of these, its own or inherited from a base class that is not
-/// an Entity, is kept. One of the same type that the Entity can read and set takes the generated member's place, with a
-/// warning (DBENT008), and the interface reaches it. Any other is an error (DBENT009), and the Entity does not get the
-/// interface of that Member group, unless it implements that interface member explicitly itself.
+/// A member the Entity already has under the name of one of these, its own or inherited from a base class, is kept. One
+/// of the same type that the Entity can read and set takes the generated member's place, and the interface reaches it.
+/// That gives a warning (DBENT008), unless the member is inherited from or through a base class that is an Entity. Any
+/// other is an error (DBENT009), and the Entity does not get the interface of that Member group, unless it implements
+/// that interface member explicitly itself.
 /// </para>
 /// <para>
 /// An Entity can derive from another Entity, also one in another assembly. It then gets only the Member groups that its

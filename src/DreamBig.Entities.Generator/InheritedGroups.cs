@@ -6,29 +6,39 @@ namespace DreamBig.Entities.Generator;
 /// </summary>
 internal sealed class InheritedGroups
 {
-    private readonly EntityDefaults _defaults;
+    private readonly DeclaredSettings _defaults;
 
     /// <summary>Each group's interface with the base Entity that has the group's members, the root of the hierarchy first.</summary>
     private readonly List<(string Interface, BaseEntity Owner)> _groups = [];
+
+    /// <summary>The members generated for the base Entities in the same project.</summary>
     private readonly List<ConsumerMember> _members = [];
 
-    private InheritedGroups(EntityDefaults defaults) => _defaults = defaults;
+    private InheritedGroups(DeclaredSettings defaults) => _defaults = defaults;
 
     /// <summary>The effective settings of the nearest base Entity, or <see langword="null"/> when there is none.</summary>
     public EntitySettings? Settings { get; private set; }
 
     /// <param name="bases">The base Entities, the root of the hierarchy first.</param>
     /// <param name="defaults">The Entity defaults of the project being compiled.</param>
-    public static InheritedGroups From(EquatableArray<BaseEntity> bases, EntityDefaults defaults)
+    public static InheritedGroups From(EquatableArray<BaseEntity> bases, DeclaredSettings defaults)
     {
         var inherited = new InheritedGroups(defaults);
         foreach (var entity in bases)
         {
-            var settings = EntitySettings.Resolve(entity.Name, isSealed: false, entity.Settings, entity.AssemblyDefaults ?? defaults.Settings, inherited.Settings);
+            var settings = EntitySettings.Resolve(entity.Name, isSealed: false, entity.Settings, entity.AssemblyDefaults ?? defaults, inherited.Settings);
             foreach (var group in MemberGroup.From(settings).Where(group => !inherited.Contains(group)))
             {
                 inherited._groups.Add((group.Interface, entity));
-                inherited._members.AddRange(group.Members.Select(member => ConsumerMember.Generated(member, settings.SetterAccess)));
+
+                // Those of a referenced assembly are among the members the derived Entity already has. In the same project,
+                // a member that the derived Entity cannot access took the place of the generated one.
+                if (entity.AssemblyDefaults is null)
+                {
+                    inherited._members.AddRange(group.Members
+                        .Select(member => ConsumerMember.Generated(member, settings.SetterAccess))
+                        .Where(member => !entity.InaccessibleMembers.Contains(member.Name)));
+                }
             }
 
             inherited.Settings = settings;
@@ -39,7 +49,7 @@ internal sealed class InheritedGroups
 
     public bool Contains(MemberGroup group) => OwnerOf(group.Interface) is not null;
 
-    /// <summary>The generated member of a base Entity with the given name, or <see langword="null"/>.</summary>
+    /// <summary>The member of the given name generated for a base Entity in the same project, or <see langword="null"/>.</summary>
     public ConsumerMember? FindMember(string name) => _members.FirstOrDefault(member => member.Name == name);
 
     /// <summary>
@@ -83,9 +93,9 @@ internal sealed class InheritedGroups
                 ? new(Diagnostics.OptOutHasNoEffect, LocationOf(setting), target.DisplayName, setting, owner.DisplayName)
                 : null;
 
-        EntityProblem? Type(string setting, string? type, string? inheritedType, params string[] groups) =>
-            type is not null && inheritedType is not null && !TypeNames.AreSame(type, inheritedType)
-                ? Conflict(setting, TypeNames.ForMessage(type), TypeNames.ForMessage(inheritedType), groups)
+        EntityProblem? Type(string setting, SettingType? type, SettingType? inheritedType, params string[] groups) =>
+            type is not null && inheritedType is not null && type.Identity != inheritedType.Identity
+                ? Conflict(setting, TypeNames.ForMessage(type.Name), TypeNames.ForMessage(inheritedType.Name), groups)
                 : null;
 
         EntityProblem? Name(string setting, string inheritedName, string group) =>
@@ -93,9 +103,9 @@ internal sealed class InheritedGroups
                 ? Conflict(setting, name.TrimStart('@'), inheritedName.TrimStart('@'), group)
                 : null;
 
-        // A base Entity's value that is itself an error is reported there, and gives nothing to conflict with.
+        // A base Entity's value that is itself an error, or the compiler's, gives nothing to conflict with.
         EntityProblem? Conflict(string setting, string given, string existing, params string[] groups) =>
-            OwnerOf(groups) is { } owner && !HasInvalid(owner, setting)
+            OwnerOf(groups) is { } owner && !HasUnusable(owner, setting)
                 ? new(Diagnostics.ConflictsWithBaseEntity, LocationOf(setting), target.DisplayName, setting, given, owner.DisplayName, existing)
                 : null;
 
@@ -105,7 +115,8 @@ internal sealed class InheritedGroups
     /// <summary>The base Entity that has the first of the given groups in the hierarchy, or <see langword="null"/> when none has one.</summary>
     private BaseEntity? OwnerOf(params string[] interfaces) => _groups.FirstOrDefault(group => interfaces.Contains(group.Interface)).Owner;
 
-    private bool HasInvalid(BaseEntity entity, string setting) =>
-        entity.InvalidSettings.Contains(setting)
-        || (entity.AssemblyDefaults is null && !entity.Settings.Sets(setting) && _defaults.Problems.Any(invalid => invalid.Setting == setting));
+    /// <summary>Whether the base Entity's value for the setting, its own or from the Entity defaults it has, counts as not set.</summary>
+    private bool HasUnusable(BaseEntity entity, string setting) =>
+        entity.Settings.Unusable.Contains(setting)
+        || (!entity.Settings.Sets(setting) && (entity.AssemblyDefaults ?? _defaults).Unusable.Contains(setting));
 }

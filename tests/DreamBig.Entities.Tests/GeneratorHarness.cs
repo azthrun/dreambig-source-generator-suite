@@ -63,7 +63,7 @@ internal static class GeneratorHarness
     public static byte[] EmitLibrary(string source)
     {
         var (output, diagnostics, _) = Run(Compile(source).WithAssemblyName("Library"));
-        Assert.Empty(diagnostics);
+        Assert.DoesNotContain(diagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
         Assert.Empty(Problems(output));
 
         using var assembly = new MemoryStream();

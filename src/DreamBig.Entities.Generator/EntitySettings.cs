@@ -23,12 +23,12 @@ namespace DreamBig.Entities.Generator;
 /// <param name="Virtual">Whether the members are virtual; never on a sealed Entity, where C# does not allow it (CS0549).</param>
 /// <param name="SetterAccess">Who can set the members; never <see cref="SetterAccess.Protected"/> on a sealed Entity, where it means the same as private and the compiler warns about it (CS0628).</param>
 internal sealed record EntitySettings(
-    string? IdType,
-    string? TimestampType,
-    string? ActorType,
-    string? DeletionTimestampType,
-    string? DeletionActorType,
-    string? ConcurrencyTokenType,
+    SettingType? IdType,
+    SettingType? TimestampType,
+    SettingType? ActorType,
+    SettingType? DeletionTimestampType,
+    SettingType? DeletionActorType,
+    SettingType? ConcurrencyTokenType,
     string IdName,
     string CreatedAtName,
     string UpdatedAtName,
@@ -41,6 +41,11 @@ internal sealed record EntitySettings(
     bool Virtual,
     SetterAccess SetterAccess)
 {
+    private static readonly SettingType DefaultIdType = new("global::System.Guid", "System.Guid");
+    private static readonly SettingType DefaultTimestampType = new("global::System.DateTimeOffset", "System.DateTimeOffset");
+    private static readonly SettingType DefaultActorType = new("string?", "System.String");
+    private static readonly SettingType DefaultConcurrencyTokenType = new("byte[]?", "System.Byte[]");
+
     /// <summary>
     /// Takes each setting from the Entity, else from the Entity defaults, else the built-in default. A Member group the
     /// base Entity has stays as it is there, whatever the Entity sets.
@@ -53,17 +58,17 @@ internal sealed record EntitySettings(
     public static EntitySettings Resolve(string name, bool isSealed, DeclaredSettings entity, DeclaredSettings defaults, EntitySettings? inherited)
     {
         // Soft delete shares the types of Timestamps and Actor, but needs only Actor to be on, and only for DeletedBy.
-        var timestampType = inherited?.TimestampType ?? inherited?.DeletionTimestampType ?? entity.TimestampType ?? defaults.TimestampType ?? "global::System.DateTimeOffset";
-        var actorType = inherited?.ActorType ?? ((entity.UseActor ?? defaults.UseActor ?? true) ? entity.ActorType ?? defaults.ActorType ?? "string?" : null);
+        var timestampType = inherited?.TimestampType ?? inherited?.DeletionTimestampType ?? entity.TimestampType ?? defaults.TimestampType ?? DefaultTimestampType;
+        var actorType = inherited?.ActorType ?? ((entity.UseActor ?? defaults.UseActor ?? true) ? entity.ActorType ?? defaults.ActorType ?? DefaultActorType : null);
         var useSoftDelete = inherited?.DeletionTimestampType is not null || (entity.UseSoftDelete ?? defaults.UseSoftDelete ?? false);
         var setterAccess = entity.SetterAccess ?? defaults.SetterAccess ?? SetterAccess.Public;
         return new(
-            inherited?.IdType ?? ((entity.UseId ?? defaults.UseId ?? true) ? entity.IdType ?? defaults.IdType ?? "global::System.Guid" : null),
+            inherited?.IdType ?? ((entity.UseId ?? defaults.UseId ?? true) ? entity.IdType ?? defaults.IdType ?? DefaultIdType : null),
             inherited?.TimestampType is not null || (entity.UseTimestamps ?? defaults.UseTimestamps ?? true) ? timestampType : null,
             actorType,
             useSoftDelete ? timestampType : null,
             useSoftDelete ? actorType : null,
-            inherited?.ConcurrencyTokenType ?? ((entity.UseConcurrencyToken ?? defaults.UseConcurrencyToken ?? false) ? entity.ConcurrencyTokenType ?? defaults.ConcurrencyTokenType ?? "byte[]?" : null),
+            inherited?.ConcurrencyTokenType ?? ((entity.UseConcurrencyToken ?? defaults.UseConcurrencyToken ?? false) ? entity.ConcurrencyTokenType ?? defaults.ConcurrencyTokenType ?? DefaultConcurrencyTokenType : null),
             Name(DeclaredSettings.IdNameSetting, "Id", inherited?.IdType is null ? null : inherited.IdName),
             Name(DeclaredSettings.CreatedAtNameSetting, "CreatedAt", inherited?.TimestampType is null ? null : inherited.CreatedAtName),
             Name(DeclaredSettings.UpdatedAtNameSetting, "UpdatedAt", inherited?.TimestampType is null ? null : inherited.UpdatedAtName),

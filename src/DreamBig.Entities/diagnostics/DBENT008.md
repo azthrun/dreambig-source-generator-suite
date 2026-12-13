@@ -8,7 +8,7 @@
 
 ## Cause
 
-An Entity declares a member with the same name and type as one DreamBig.Entities would generate, or inherits one from a base class that is not an Entity. The type does not matter when the Entity implements the interface's member explicitly itself. The warning is on the Entity's name, once per Entity, and lists every such member: "The Entity 'Order' already has 'Id', 'CreatedBy', which DreamBig.Entities therefore does not generate; remove your own declaration to get the generated member, or use a Name template to give the generated member another name".
+An Entity declares a member with the same name and type as one DreamBig.Entities would generate, or inherits one without a base class that is an Entity in between. The type does not matter when the Entity implements the interface's member explicitly itself. The warning is on the Entity's name, once per Entity, and lists every such member: "The Entity 'Order' already has 'Id', 'CreatedBy', which DreamBig.Entities therefore does not generate; remove your own declaration to get the generated member, or use a Name template to give the generated member another name".
 
 ## Rule description
 
@@ -29,7 +29,7 @@ public partial class Order
 - If your member is `[Obsolete]`, using it through the interface gives no warning.
 - If the Entity has its own explicit implementation of the interface's member, such as `Guid IHasId<Guid>.Id { get; set; }`, the interface uses that one. Your member `Id` is then kept whatever its type, and is listed here too.
 
-A member that the Entity inherits from a base class that is itself an Entity takes the generated member's place in the same way, but without this warning.
+A member that the Entity inherits from or through a base class that is itself an Entity, so also one declared on a plain class further up, takes the generated member's place in the same way, but without this warning.
 
 Otherwise, a member of another type, or one that cannot be set, is an error instead ([DBENT009](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT009.md)).
 

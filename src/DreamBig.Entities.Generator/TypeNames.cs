@@ -41,12 +41,10 @@ internal static class TypeNames
     public static string ForMessage(string type) => type.Replace("global::", string.Empty);
 
     /// <summary>
-    /// Whether two types written by this class are the same, whatever the nullable annotations inside them: an
-    /// attribute in a referenced assembly does not have those, so <c>List&lt;string?&gt;</c> is <c>List&lt;string&gt;</c> there.
+    /// The type without what an attribute in a referenced assembly does not have: the nullable annotations of reference
+    /// types and the names of tuple elements. <c>List&lt;int?&gt;</c> and <c>List&lt;int&gt;</c> stay different types.
     /// </summary>
-    public static bool AreSame(string type, string other) =>
-        type.EndsWith("?", StringComparison.Ordinal) == other.EndsWith("?", StringComparison.Ordinal)
-        && type.Replace("?", string.Empty) == other.Replace("?", string.Empty);
+    public static string Identity(ITypeSymbol type) => DocumentationCommentId.CreateReferenceId(type);
 
     /// <summary>Whether the type is, or is built from, a type that does not exist, e.g. <c>List&lt;Missing[]&gt;</c>.</summary>
     public static bool HasMissingType(ITypeSymbol type) => type switch

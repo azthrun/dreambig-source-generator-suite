@@ -36,7 +36,7 @@ internal sealed record EntityPart(
             return Create(settings: null, groups: default, target.Problems);
         }
 
-        var inherited = InheritedGroups.From(target.Bases, defaults);
+        var inherited = InheritedGroups.From(target.Bases, defaults.Settings);
         var settings = EntitySettings.Resolve(target.Name, target.IsSealed, target.Settings, defaults.Settings, inherited.Settings);
         var groups = ImmutableArray.CreateBuilder<MemberGroup>();
         var kept = new List<string>();

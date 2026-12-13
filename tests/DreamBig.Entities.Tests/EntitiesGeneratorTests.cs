@@ -1997,12 +1997,57 @@ public sealed class EntitiesGeneratorTests
     }
 
     /// <summary>
+    /// A member of the base Entity's own that only it can use took the place of a generated one there. The derived Entity
+    /// cannot see it, so it gets its own, and Entities further down get that one.
+    /// </summary>
+    [Theory]
+    [InlineData("[Entity(CreatedByName = \"Person\")] public partial class Animal { private string? Person { get; set; } }", "Animal")]
+    [InlineData("[Entity(CreatedByName = \"Person\")] public partial class Animal<T> { private string? Person { get; set; } }", "Animal<int>")]
+    [InlineData("public partial class Zoo { private string? Person { get; set; } [Entity(CreatedByName = \"Person\")] public partial class Animal : Zoo; }", "Zoo.Animal")]
+    [InlineData("public class Living { internal string? Person { get; set; } } [Entity(CreatedByName = \"Person\")] public partial class Animal : Living;", "Animal", true)]
+    public void A_member_of_the_base_Entity_that_the_derived_one_cannot_access_does_not_stand_in(string baseEntity, string baseName, bool onlyInLibrary = false)
+    {
+        const string Usings = "#pragma warning disable CS1591\nusing DreamBig.Entities;\n";
+        var derived = $$"""
+
+            [Entity(UseSoftDelete = true, DeletedByName = "Person")] public partial class Dog : {{baseName}};
+            [Entity(UseConcurrencyToken = true, ConcurrencyTokenType = typeof(string), ConcurrencyTokenName = "Person")] public partial class Puppy : Dog;
+            internal static class Probe
+            {
+                public static string Run()
+                {
+                    var puppy = new Puppy();
+                    ((IActorStamped<string?>)puppy).CreatedBy = "alice";
+                    ((IDeletionActorStamped<string?>)puppy).DeletedBy = "bob";
+                    return $"{((IActorStamped<string?>)puppy).CreatedBy}|{puppy.Person}|{((IHasConcurrencyToken<string?>)puppy).ConcurrencyToken}";
+                }
+            }
+            """;
+
+        foreach (var split in onlyInLibrary ? new[] { true } : [false, true])
+        {
+            byte[][] libraries = split ? [GeneratorHarness.EmitLibrary(Usings + baseEntity)] : [];
+            var compilation = GeneratorHarness.Compile(Usings + (split ? string.Empty : baseEntity) + derived)
+                .AddReferences(libraries.Select(library => MetadataReference.CreateFromImage(library)));
+
+            var (output, diagnostics, _) = GeneratorHarness.Run(compilation);
+
+            Assert.DoesNotContain(diagnostics, diagnostic => diagnostic.Id != "DBENT008");
+            Assert.Empty(GeneratorHarness.Problems(output));
+            Assert.Equal(["IsDeleted", "DeletedAt", "Person"], PublicPropertyNames(output.GetTypeByMetadataName("Dog")!));
+            Assert.Empty(PublicPropertyNames(output.GetTypeByMetadataName("Puppy")!));
+            Assert.Equal("alice|bob|bob", GeneratorHarness.Invoke(output, "Probe", "Run", libraries));
+        }
+    }
+
+    /// <summary>
     /// The base Entity's group stays as it is, and the groups it lacks are generated anyway, with its types, so that
     /// code using them gets no errors of its own.
     /// </summary>
     [Theory]
     [InlineData("", "", "IdType = typeof(long)", "long", "System.Guid")]
     [InlineData("", "IdType = typeof(int?)", "IdType = typeof(int)", "int", "int?")]
+    [InlineData("", "IdType = typeof(System.Collections.Generic.List<int>)", "IdType = typeof(System.Collections.Generic.List<int?>)", "System.Collections.Generic.List<int?>?", "System.Collections.Generic.List<int>?")]
     [InlineData("IdType = typeof(long)", "", "IdType = typeof(System.Guid)", "System.Guid", "long")]
     [InlineData("", "", "TimestampType = typeof(System.DateTime)", "System.DateTime", "System.DateTimeOffset")]
     [InlineData("", "UseTimestamps = false, UseSoftDelete = true", "TimestampType = typeof(System.DateTime)", "System.DateTime", "System.DateTimeOffset")]
@@ -2082,6 +2127,9 @@ public sealed class EntitiesGeneratorTests
     [Theory]
     [InlineData("", "UseId = true, IdType = typeof(System.Guid), IdName = \"Id\", TimestampType = typeof(System.DateTimeOffset), ActorType = typeof(string)")]
     [InlineData("IdType = typeof(System.Collections.Generic.List<string?>)", "IdType = typeof(System.Collections.Generic.List<string?>)")]
+    [InlineData("IdType = typeof((int a, int b))", "IdType = typeof((int a, int b))")]
+    [InlineData("IdType = typeof((int a, int b))", "IdType = typeof((int, int))")]
+    [InlineData("IdType = typeof(System.Collections.Generic.Dictionary<nint, int?[]>.KeyCollection)", "IdType = typeof(System.Collections.Generic.Dictionary<nint, int?[]>.KeyCollection)")]
     [InlineData("IdName = \"{Entity}Id\"", "IdName = \"AnimalId\"")]
     [InlineData("", "UseSoftDelete = false, IsDeletedName = \"Gone\", UseConcurrencyToken = false, ConcurrencyTokenType = typeof(long)")]
     [InlineData("SetterAccess = SetterAccess.Private", "SetterAccess = SetterAccess.Init, Virtual = true")]
@@ -2118,17 +2166,60 @@ public sealed class EntitiesGeneratorTests
         Assert.Empty(GeneratorHarness.Problems(output));
     }
 
-    /// <summary>A setting of the base Entity that is itself an error gives nothing to conflict with.</summary>
+    /// <summary>
+    /// A setting of the base Entity that is itself an error counts as not set and gives nothing to conflict with. The
+    /// base Entity is not generated, but the derived one gets the Member groups it adds.
+    /// </summary>
     [Theory]
     [InlineData("", "TimestampType = typeof(int)", "TimestampType = typeof(System.DateTime)", "DBENT005 TimestampType = typeof(int)")]
+    [InlineData("", "TimestampType = typeof(string)", "", "DBENT005 TimestampType = typeof(string)")]
+    [InlineData("TimestampType = typeof(string)", "", "TimestampType = typeof(System.DateTime)", "DBENT005 TimestampType = typeof(string)")]
     [InlineData("IdName = \"{x}\"", "", "IdName = \"Key\"", "DBENT006 IdName = \"{x}\"")]
     public void Only_the_invalid_setting_of_a_base_Entity_is_reported(string defaults, string animal, string dog, string expected)
     {
-        var source = $"using DreamBig.Entities;\n[assembly: EntityDefaults({defaults})]\n[Entity({animal})] public partial class Animal;\n[Entity({dog})] public partial class Dog : Animal;";
+        var dogSettings = string.Join(", ", new[] { dog, "UseSoftDelete = true" }.Where(setting => setting.Length > 0));
+        var source = $"#pragma warning disable CS1591\nusing DreamBig.Entities;\n[assembly: EntityDefaults({defaults})]\n[Entity({animal})] public partial class Animal;\n[Entity({dogSettings})] public partial class Dog : Animal;";
 
-        var (_, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+        var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
 
         Assert.Equal([expected], Reported(diagnostics, source));
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Empty(PublicPropertyNames(output.GetTypeByMetadataName("Animal")!));
+        Assert.Equal(
+            ["bool IsDeleted", "DateTimeOffset? DeletedAt", "string? DeletedBy"],
+            PublicProperties(output.GetTypeByMetadataName("Dog")!).Select(property => $"{ShortName(property.Type)} {property.Name}"));
+    }
+
+    /// <summary>A type that does not exist is the compiler's to report; what the base Entity would have is not known.</summary>
+    [Theory]
+    [InlineData("", "IdType = typeof(Missing)", "IdType = typeof(long)")]
+    [InlineData("", "IdType = typeof(System.Collections.Generic.List<Missing>)", "IdType = typeof(long)")]
+    [InlineData("", "TimestampType = typeof(Missing)", "TimestampType = typeof(System.DateTime)")]
+    [InlineData("", "ActorType = typeof(Missing)", "ActorType = typeof(long)")]
+    [InlineData("", "UseConcurrencyToken = true, ConcurrencyTokenType = typeof(Missing)", "ConcurrencyTokenType = typeof(long)")]
+    [InlineData("IdType = typeof(Missing)", "", "IdType = typeof(long)")]
+    [InlineData("IdType = typeof(long)", "IdType = typeof(Missing)", "IdType = typeof(int)")]
+    public void A_setting_of_a_base_Entity_with_a_missing_type_is_no_conflict(string defaults, string animal, string dog)
+    {
+        var source = $"#pragma warning disable CS1591\nusing DreamBig.Entities;\n[assembly: EntityDefaults({defaults})]\n[Entity({animal})] public partial class Animal;\n[Entity({dog})] public partial class Dog : Animal;";
+
+        var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+
+        Assert.Empty(diagnostics);
+        Assert.Equal("CS0246", Assert.Single(GeneratorHarness.Problems(output)).Id);
+        Assert.Empty(PublicPropertyNames(output.GetTypeByMetadataName("Dog")!));
+    }
+
+    /// <summary>The base Entity sets the type itself, so a missing type on the Entity defaults does not excuse the conflict.</summary>
+    [Fact]
+    public void A_missing_type_on_the_Entity_defaults_does_not_hide_a_conflict_with_the_base_Entity()
+    {
+        const string Source = "#pragma warning disable CS1591\nusing DreamBig.Entities;\n[assembly: EntityDefaults(IdType = typeof(Missing))]\n[Entity(IdType = typeof(int))] public partial class Animal;\n[Entity(IdType = typeof(long))] public partial class Dog : Animal;";
+
+        var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(Source));
+
+        Assert.Equal(["DBENT010 IdType = typeof(long)"], Reported(diagnostics, Source));
+        Assert.Equal("CS0246", Assert.Single(GeneratorHarness.Problems(output)).Id);
     }
 
     [Fact]

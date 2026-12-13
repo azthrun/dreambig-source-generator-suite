@@ -7,9 +7,9 @@ namespace DreamBig.Entities.Generator;
 /// <param name="Name">See <see cref="EntityTarget"/>; likewise the next two.</param>
 /// <param name="DisplayName">The base Entity's name as a message shows it.</param>
 /// <param name="Settings">The settings written on the base Entity's <c>[Entity]</c>.</param>
-/// <param name="InvalidSettings">The names of those settings with a value they cannot have, which is reported on the base Entity.</param>
+/// <param name="InaccessibleMembers">The names of the members the base Entity has without the generator, its own or inherited, that the derived Entity cannot access; only for one in the same project, since the compiler does not load all of them from a referenced assembly.</param>
 /// <param name="AssemblyDefaults">The Entity defaults of the referenced assembly the base Entity is in, or <see langword="null"/> when it is in the same project as the derived Entity.</param>
-internal sealed record BaseEntity(string Name, string DisplayName, DeclaredSettings Settings, EquatableArray<string> InvalidSettings, DeclaredSettings? AssemblyDefaults)
+internal sealed record BaseEntity(string Name, string DisplayName, DeclaredSettings Settings, EquatableArray<string> InaccessibleMembers, DeclaredSettings? AssemblyDefaults)
 {
     /// <summary>
     /// Every base class that is an Entity, the root of the hierarchy first. Only the attributes are read, not the
@@ -28,9 +28,7 @@ internal sealed record BaseEntity(string Name, string DisplayName, DeclaredSetti
                     type.Name,
                     type.OriginalDefinition.ToDisplayString(),
                     DeclaredSettings.From(attribute),
-
-                    // A referenced assembly compiled, so its settings are valid.
-                    sameProject ? new([.. DeclaredSettings.FindInvalid(attribute, compilation, cancellationToken).Select(invalid => invalid.Setting)]) : default,
+                    sameProject ? new([.. FindInaccessibleMembers(type, entity, compilation, cancellationToken)]) : default,
                     sameProject ? null : DefaultsOf(type.ContainingAssembly, entityAttribute)));
             }
         }
@@ -41,6 +39,24 @@ internal sealed record BaseEntity(string Name, string DisplayName, DeclaredSetti
     /// <summary>The type's own <c>[Entity]</c>, or <see langword="null"/> when it is not an Entity.</summary>
     public static AttributeData? FindAttribute(INamedTypeSymbol type, INamedTypeSymbol entityAttribute) =>
         type.GetAttributes().FirstOrDefault(attribute => SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, entityAttribute));
+
+    private static IEnumerable<string> FindInaccessibleMembers(INamedTypeSymbol baseEntity, INamedTypeSymbol entity, Compilation compilation, CancellationToken cancellationToken)
+    {
+        for (var type = baseEntity; type is not null; type = type.BaseType)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            foreach (var member in type.GetMembers())
+            {
+                if (member.CanBeReferencedByName && IsAccessibleWithin(member, baseEntity) && !IsAccessibleWithin(member, entity))
+                {
+                    yield return member.Name;
+                }
+            }
+        }
+
+        bool IsAccessibleWithin(ISymbol member, INamedTypeSymbol within) =>
+            compilation.IsSymbolAccessibleWithin(member, within, throughType: member.IsStatic ? null : within);
+    }
 
     private static DeclaredSettings DefaultsOf(IAssemblySymbol assembly, INamedTypeSymbol entityAttribute)
     {

@@ -21,22 +21,24 @@ namespace DreamBig.Entities.Generator;
 /// <param name="Virtual">Whether the generated members are virtual.</param>
 /// <param name="SetterAccess">Who can set the generated members.</param>
 /// <param name="NameTemplates">The Name templates that are set, at most one per setting.</param>
+/// <param name="Unusable">The names of the arguments that are written but count as not set, because the value does not compile or is a type or Name template the setting cannot have.</param>
 internal sealed record DeclaredSettings(
     bool? UseId,
     bool? UseTimestamps,
     bool? UseActor,
     bool? UseSoftDelete,
     bool? UseConcurrencyToken,
-    string? IdType,
-    string? TimestampType,
-    string? ActorType,
-    string? ConcurrencyTokenType,
+    SettingType? IdType,
+    SettingType? TimestampType,
+    SettingType? ActorType,
+    SettingType? ConcurrencyTokenType,
     bool? Virtual,
     SetterAccess? SetterAccess,
-    EquatableArray<NameTemplate> NameTemplates)
+    EquatableArray<NameTemplate> NameTemplates,
+    EquatableArray<string> Unusable)
 {
     /// <summary>Nothing set, as when the assembly has no Entity defaults.</summary>
-    public static DeclaredSettings None { get; } = new(null, null, null, null, null, null, null, null, null, null, null, default);
+    public static DeclaredSettings None { get; } = new(null, null, null, null, null, null, null, null, null, null, null, default, default);
 
     // The names of the attributes' arguments, which the generator cannot take from the attributes: it does not
     // reference the attributes library.
@@ -83,10 +85,10 @@ internal sealed record DeclaredSettings(
         Argument(attribute, UseActorSetting) as bool?,
         Argument(attribute, UseSoftDeleteSetting) as bool?,
         Argument(attribute, UseConcurrencyTokenSetting) as bool?,
-        Argument(attribute, IdTypeSetting) is ITypeSymbol idType ? TypeNames.Uninitialised(idType) : null,
-        Argument(attribute, TimestampTypeSetting) is ITypeSymbol timestampType ? TypeNames.Display(timestampType) : null,
-        Argument(attribute, ActorTypeSetting) is ITypeSymbol actorType ? TypeNames.Nullable(actorType) : null,
-        Argument(attribute, ConcurrencyTokenTypeSetting) is ITypeSymbol tokenType ? TypeNames.Uninitialised(tokenType) : null,
+        TypeArgument(attribute, IdTypeSetting, TypeNames.Uninitialised),
+        TypeArgument(attribute, TimestampTypeSetting, TypeNames.Display),
+        TypeArgument(attribute, ActorTypeSetting, TypeNames.Nullable),
+        TypeArgument(attribute, ConcurrencyTokenTypeSetting, TypeNames.Uninitialised),
         Argument(attribute, VirtualSetting) as bool?,
 
         // A number cast to the enum that is none of its choices counts as not set.
@@ -94,7 +96,10 @@ internal sealed record DeclaredSettings(
         new([.. NameSettings
             .Select(setting => (Setting: setting, Pattern: Argument(attribute, setting) as string))
             .Where(template => template.Pattern is not null)
-            .Select(template => new NameTemplate(template.Setting, template.Pattern!))]));
+            .Select(template => new NameTemplate(template.Setting, template.Pattern!))]),
+        new([.. attribute.NamedArguments
+            .Select(argument => argument.Key)
+            .Where(setting => Find(attribute, setting) is not { } value || !IsSupported(setting, value))]));
 
     /// <summary>The Name template of one setting, or <see langword="null"/> when it is not set.</summary>
     public string? NamePattern(string setting) => NameTemplates.FirstOrDefault(template => template.Setting == setting)?.Pattern;
@@ -102,10 +107,13 @@ internal sealed record DeclaredSettings(
     /// <summary>Whether the setting holds a Name template.</summary>
     public static bool IsNameSetting(string setting) => NameSettings.Contains(setting);
 
-    /// <summary>Whether the attribute itself sets the given setting, one that can be invalid, rather than leaving it to a default.</summary>
+    /// <summary>Whether the attribute itself sets the given type, Name template or <c>SetterAccess</c>, rather than leaving it to a default.</summary>
     public bool Sets(string setting) => setting switch
     {
+        IdTypeSetting => IdType is not null,
         TimestampTypeSetting => TimestampType is not null,
+        ActorTypeSetting => ActorType is not null,
+        ConcurrencyTokenTypeSetting => ConcurrencyTokenType is not null,
         SetterAccessSetting => SetterAccess is not null,
         _ => NamePattern(setting) is not null,
     };
@@ -117,7 +125,7 @@ internal sealed record DeclaredSettings(
     /// </summary>
     public static IEnumerable<InvalidSetting> FindInvalid(AttributeData attribute, Compilation compilation, CancellationToken cancellationToken)
     {
-        if (Find(attribute, TimestampTypeSetting) is { } timestampType && !IsTimestamp(timestampType.Value as ITypeSymbol))
+        if (Find(attribute, TimestampTypeSetting) is { } timestampType && !IsSupported(TimestampTypeSetting, timestampType))
         {
             yield return new(TimestampTypeSetting, (timestampType.Value as ITypeSymbol)?.ToDisplayString() ?? "null", LocationOf(attribute, TimestampTypeSetting, cancellationToken));
         }
@@ -130,7 +138,7 @@ internal sealed record DeclaredSettings(
 
         foreach (var setting in NameSettings)
         {
-            if (Find(attribute, setting) is { } template && !(template.Value is string pattern && NameTemplate.IsValid(pattern)))
+            if (Find(attribute, setting) is { } template && !IsSupported(setting, template))
             {
                 yield return new(setting, template.Value as string ?? "null", LocationOf(attribute, setting, cancellationToken));
             }
@@ -182,16 +190,29 @@ internal sealed record DeclaredSettings(
         return syntax.ArgumentList!.Arguments.First(argument => argument.NameEquals?.Name.Identifier.ValueText == setting).GetLocation();
     }
 
+    /// <summary>Whether the setting can have the value, as far as the value alone tells: <c>Init</c> also depends on the project.</summary>
+    private static bool IsSupported(string setting, TypedConstant value) => setting switch
+    {
+        TimestampTypeSetting => IsTimestamp(value.Value as ITypeSymbol),
+        _ when IsNameSetting(setting) => value.Value is string pattern && NameTemplate.IsValid(pattern),
+        _ => true,
+    };
+
     private static bool IsTimestamp(ITypeSymbol? type) =>
         type is { SpecialType: SpecialType.System_DateTime }
             or { Name: "DateTimeOffset", ContainingType: null, ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } };
 
-    /// <summary>
-    /// The value of a named argument, or <see langword="null"/> when it is not set. An argument that does not compile
-    /// counts as not set, so the Consumer sees only the compiler's own error for it.
-    /// </summary>
-    private static object? Argument(AttributeData attribute, string name) => Find(attribute, name)?.Value;
+    /// <summary>The value of a named argument, or <see langword="null"/> when it is not set or cannot be used.</summary>
+    private static object? Argument(AttributeData attribute, string name) =>
+        Find(attribute, name) is { } value && IsSupported(name, value) ? value.Value : null;
 
+    private static SettingType? TypeArgument(AttributeData attribute, string name, Func<ITypeSymbol, string> write) =>
+        Argument(attribute, name) is ITypeSymbol type ? new(write(type), TypeNames.Identity(type)) : null;
+
+    /// <summary>
+    /// A named argument. One that does not compile counts as not set, so the Consumer sees only the compiler's own error
+    /// for it.
+    /// </summary>
     private static TypedConstant? Find(AttributeData attribute, string name)
     {
         foreach (var argument in attribute.NamedArguments)
@@ -207,6 +228,11 @@ internal sealed record DeclaredSettings(
         return null;
     }
 }
+
+/// <summary>A type that a setting gives, or its built-in default.</summary>
+/// <param name="Name">The type of the member, as the generated code writes it.</param>
+/// <param name="Identity">What tells whether two settings give the same type; see <see cref="TypeNames.Identity"/>.</param>
+internal sealed record SettingType(string Name, string Identity);
 
 /// <summary>The place in the Consumer's code of one argument of <c>[Entity]</c>.</summary>
 /// <param name="Setting">The argument's name.</param>

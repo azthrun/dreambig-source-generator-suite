@@ -27,7 +27,7 @@ internal sealed record MemberGroup(string Interface, string TypeParameter, strin
     /// </summary>
     public static IEnumerable<MemberGroup> From(EntitySettings settings)
     {
-        if (settings.IdType is { } id)
+        if (settings.IdType is { Name: var id })
         {
             yield return new(
                 Identity,
@@ -43,7 +43,7 @@ internal sealed record MemberGroup(string Interface, string TypeParameter, strin
                 ]));
         }
 
-        if (settings.TimestampType is { } timestamp)
+        if (settings.TimestampType is { Name: var timestamp })
         {
             yield return new(
                 Timestamps,
@@ -65,7 +65,7 @@ internal sealed record MemberGroup(string Interface, string TypeParameter, strin
                 ]));
         }
 
-        if (settings.ActorType is { } actor)
+        if (settings.ActorType is { Name: var actor })
         {
             yield return new(
                 Actor,
@@ -87,7 +87,7 @@ internal sealed record MemberGroup(string Interface, string TypeParameter, strin
                 ]));
         }
 
-        if (settings.DeletionTimestampType is { } deletionTimestamp)
+        if (settings.DeletionTimestampType is { Name: var deletionTimestamp })
         {
             yield return new(
                 SoftDelete,
@@ -109,7 +109,7 @@ internal sealed record MemberGroup(string Interface, string TypeParameter, strin
                 ]));
         }
 
-        if (settings.DeletionActorType is { } deletionActor)
+        if (settings.DeletionActorType is { Name: var deletionActor })
         {
             yield return new(
                 DeletionActor,
@@ -125,7 +125,7 @@ internal sealed record MemberGroup(string Interface, string TypeParameter, strin
                 ]));
         }
 
-        if (settings.ConcurrencyTokenType is { } token)
+        if (settings.ConcurrencyTokenType is { Name: var token })
         {
             yield return new(
                 ConcurrencyToken,
