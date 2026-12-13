@@ -11,7 +11,7 @@ internal sealed record EntitySettings(string? IdType, string? TimestampType, str
 {
     /// <summary>Takes each setting from the Entity, else from the Entity defaults, else the built-in default.</summary>
     public static EntitySettings Resolve(DeclaredSettings entity, DeclaredSettings defaults) => new(
-        entity.UseId ?? defaults.UseId ?? true ? entity.IdType ?? defaults.IdType ?? "global::System.Guid" : null,
-        entity.UseTimestamps ?? defaults.UseTimestamps ?? true ? entity.TimestampType ?? defaults.TimestampType ?? "global::System.DateTimeOffset" : null,
-        entity.UseActor ?? defaults.UseActor ?? true ? entity.ActorType ?? defaults.ActorType ?? "string?" : null);
+        (entity.UseId ?? defaults.UseId ?? true) ? entity.IdType ?? defaults.IdType ?? "global::System.Guid" : null,
+        (entity.UseTimestamps ?? defaults.UseTimestamps ?? true) ? entity.TimestampType ?? defaults.TimestampType ?? "global::System.DateTimeOffset" : null,
+        (entity.UseActor ?? defaults.UseActor ?? true) ? entity.ActorType ?? defaults.ActorType ?? "string?" : null);
 }

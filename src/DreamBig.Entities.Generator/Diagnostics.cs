@@ -11,9 +11,10 @@ internal static class Diagnostics
 {
     private const string HelpLinkBase = "https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/";
 
-    // DBENT001 and DBENT004 each have two descriptors, one message for the Entity and one for a containing type, and so does
-    // DBENT005, with one for the Entity and one for the Entity defaults; everything else the two share comes from these consts so they cannot drift apart. (Release tracking needs each descriptor created
-    // with constant arguments in place, so a shared factory method would hide the rule from it.)
+    // DBENT001, DBENT004 and DBENT005 each have two descriptors that differ only in their message: DBENT001 and DBENT004
+    // one for the Entity and one for a containing type, DBENT005 one for the Entity and one for the Entity defaults.
+    // Everything else the two share comes from these consts, so they cannot drift apart. (Release tracking needs each
+    // descriptor created with constant arguments in place, so a shared factory method would hide the rule from it.)
     private const string PartialId = "DBENT001";
     private const string PartialTitle = "An Entity and its containing types must be partial";
     private const string PartialCategory = "Usage";

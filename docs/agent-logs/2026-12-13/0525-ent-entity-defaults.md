@@ -11,6 +11,7 @@ Implement #15: let a Consumer set any `[Entity]` setting once for the whole asse
 - The Entity defaults are read by `ForAttributeWithMetadataName` on the compilation unit, in two tracked steps of their own (each declaration, then the assembly's one set).
 - DBENT005 also covers the Entity defaults, with a message of its own.
 - Tests through the existing harness; README section, XML docs, DBENT005 page.
+- F1 (review fixes): the interface docs say that the Entity overrides the Entity defaults, comments corrected, and the regeneration test also asserts clean output.
 
 ## Decisions
 

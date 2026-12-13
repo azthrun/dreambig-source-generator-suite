@@ -696,13 +696,15 @@ public sealed class EntitiesGeneratorTests
     [Fact]
     public void An_edit_to_the_Entity_defaults_regenerates_the_Entities()
     {
-        const string Entity = "[DreamBig.Entities.Entity] public partial class Target;";
+        const string Entity = "/// <summary>An Entity.</summary>\n[DreamBig.Entities.Entity] public partial class Target { }";
         var compilation = GeneratorHarness.Compile("[assembly: DreamBig.Entities.EntityDefaults(UseActor = false)]", Entity);
         var driver = GeneratorHarness.Driver().RunGenerators(compilation, TestContext.Current.CancellationToken);
 
         var edited = GeneratorHarness.Compile("[assembly: DreamBig.Entities.EntityDefaults(UseId = false)]", Entity);
-        driver.RunGeneratorsAndUpdateCompilation(compilation.ReplaceSyntaxTree(compilation.SyntaxTrees[0], edited.SyntaxTrees[0]), out var output, out _, TestContext.Current.CancellationToken);
+        driver.RunGeneratorsAndUpdateCompilation(compilation.ReplaceSyntaxTree(compilation.SyntaxTrees[0], edited.SyntaxTrees[0]), out var output, out var diagnostics, TestContext.Current.CancellationToken);
 
+        Assert.Empty(diagnostics);
+        Assert.Empty(GeneratorHarness.Problems(output));
         Assert.Equal(["CreatedAt", "UpdatedAt", "CreatedBy", "UpdatedBy"], EntityInterfaces(output, "Target"));
     }
 

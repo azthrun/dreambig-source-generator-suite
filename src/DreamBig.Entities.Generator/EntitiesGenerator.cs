@@ -71,7 +71,8 @@ public sealed class EntitiesGenerator : IIncrementalGenerator
             return;
         }
 
-        // The Entity would get the unsupported type, which is already reported on the Entity defaults.
+        // The Entity relies on the Entity defaults for its TimestampType, and theirs is unsupported, which is already
+        // reported there. As with an unsupported type on [Entity], nothing is generated even if UseTimestamps is false.
         if (defaults.TimestampTypeProblem is not null && entity.Settings.TimestampType is null)
         {
             return;
