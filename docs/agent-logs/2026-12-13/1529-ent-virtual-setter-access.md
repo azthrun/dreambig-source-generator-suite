@@ -11,6 +11,7 @@ Implement #19: let a Consumer make every generated member `virtual` and choose t
 - DBENT007, with a help page: `Init` in a project below C# 9 or without a usable `IsExternalInit`, reported on the argument, for an Entity or for the Entity defaults. One message names everything that is missing.
 - Verify snapshot 2, tests through the existing harness (written test-first), README sections and XML docs.
 - F1, fixes from the first review: two libraries that each have a public `IsExternalInit` now give DBENT007 instead of CS8356 in the generated code; the failing cases assert the location and that nothing is generated; `InvalidSetting.Value` is now `Detail`; the help page covers two libraries and types added by another source generator.
+- Rebased onto `feat/entities` after Soft delete (#17) and the Concurrency token (#18) landed there; both options apply to their members too, which a test checks for every setter style.
 
 ## Decisions
 
@@ -25,4 +26,5 @@ Implement #19: let a Consumer make every generated member `virtual` and choose t
 
 ## Open follow-ups
 
-- #17, #18 and #20 were worked on in parallel from the same commit, so this branch, `feat/ent-setter-access`, will conflict with theirs in the settings and diagnostics files. #20 also adds diagnostics: whichever merges second renumbers.
+- #20 is still on a branch of its own and will conflict with this in the settings and diagnostics files. #20 also took DBENT007; the maintainer decided that #19 keeps it, so #20 renumbers its diagnostics from DBENT008.
+- `IsExternalInit` can still be misjudged on an older framework when the only usable one is behind an extern alias or marked `[Embedded]`. Declaring the type in the project should get around it. Not worth more code.

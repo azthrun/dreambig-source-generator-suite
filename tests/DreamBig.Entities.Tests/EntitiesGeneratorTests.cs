@@ -744,6 +744,54 @@ public sealed class EntitiesGeneratorTests
         }
     }
 
+    /// <summary><c>Virtual</c> and <c>SetterAccess</c> apply to the members of the opt-in Member groups too, and Stamping still reaches them.</summary>
+    [Theory]
+    [InlineData("Public", Accessibility.Public, false)]
+    [InlineData("Protected", Accessibility.Protected, false)]
+    [InlineData("Private", Accessibility.Private, false)]
+    [InlineData("Init", Accessibility.Public, true)]
+    public void Opt_in_members_follow_Virtual_and_SetterAccess(string access, Accessibility setter, bool isInit)
+    {
+        var source = $$"""
+            using System;
+            using DreamBig.Entities;
+
+            namespace Consumer
+            {
+                /// <summary>An Entity with Soft delete, one of its members renamed, and a Concurrency token.</summary>
+                [Entity(UseSoftDelete = true, DeletedAtName = "Removed", UseConcurrencyToken = true, ConcurrencyTokenType = typeof(long), Virtual = true, SetterAccess = SetterAccess.{{access}})]
+                public partial class Order { }
+
+                internal static class Probe
+                {
+                    public static string Run()
+                    {
+                        var entity = new Order();
+                        ((ISoftDeletable<DateTimeOffset>)entity).IsDeleted = true;
+                        ((ISoftDeletable<DateTimeOffset>)entity).DeletedAt = new DateTimeOffset(2026, 6, 7, 0, 0, 0, TimeSpan.Zero);
+                        ((IDeletionActorStamped<string?>)entity).DeletedBy = "alice";
+                        ((IHasConcurrencyToken<long>)entity).ConcurrencyToken = 42;
+                        return $"{entity.IsDeleted}|{entity.Removed:yyyy-MM-dd}|{entity.DeletedBy}|{entity.RowVersion}";
+                    }
+                }
+            }
+            """;
+
+        var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+
+        Assert.Empty(diagnostics);
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Equal("True|2026-06-07|alice|42", GeneratorHarness.Invoke(output, "Consumer.Probe", "Run"));
+        var type = output.GetTypeByMetadataName("Consumer.Order")!;
+        Assert.All(["IsDeleted", "Removed", "DeletedBy", "RowVersion"], name =>
+        {
+            var member = type.GetMembers(name).OfType<IPropertySymbol>().Single();
+            Assert.True(member.IsVirtual);
+            Assert.Equal(setter, member.SetMethod!.DeclaredAccessibility);
+            Assert.Equal(isInit, member.SetMethod.IsInitOnly);
+        });
+    }
+
     /// <summary>
     /// Each setting comes from <c>[Entity]</c> if set there, else from the Entity defaults, else it is the built-in
     /// default, also when the value set on <c>[Entity]</c> is the built-in one.
