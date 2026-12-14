@@ -1606,11 +1606,68 @@ public sealed class EntitiesGeneratorTests
                 }
                 """;
 
-            var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+            // netstandard2.0 has no IsExternalInit, which SetterAccess.Init needs.
+            const string IsExternalInit = "namespace System.Runtime.CompilerServices { internal static class IsExternalInit { } }";
+            foreach (var project in new[] { GeneratorHarness.Compile(source), GeneratorHarness.OnNetStandard20(GeneratorHarness.Compile(source, IsExternalInit)) })
+            {
+                var (output, diagnostics, _) = GeneratorHarness.Run(project);
 
-            Assert.Empty(diagnostics);
-            Assert.Empty(GeneratorHarness.Problems(output));
-            Assert.Equal("True True", GeneratorHarness.Invoke(output, "Probe", "Run"));
+                Assert.Empty(diagnostics);
+                Assert.Empty(GeneratorHarness.Problems(output));
+                Assert.Equal("True True", GeneratorHarness.Invoke(output, "Probe", "Run"));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Id equality reads the Id with the nullability the Entity has the interface with, in whichever way it has it. On
+    /// netstandard2.0, <c>EqualityComparer</c> has no nullable annotations, so it takes no <see langword="null"/> there.
+    /// </summary>
+    [Theory]
+    [InlineData("string", " : IHasId<string>", "", "\"x\"")]
+    [InlineData("string", " : IMine", "", "\"x\"")]
+    [InlineData("string", "", "string IHasId<string>.Id { get; set; } = null!;", "\"x\"")]
+    [InlineData("string", " : IHasId<string>", "string IHasId<string>.Id { get; set; } = null!;", "\"x\"")]
+    [InlineData("string", " : IHasId<string>", "public string Id { get; set; } = null!;", "\"x\"", "DBENT008 Target")]
+    [InlineData("string", " : IHasId<string?>", "", "\"x\"")]
+    [InlineData("List<string>", " : IHasId<List<string?>>", "", "new List<string?>()")]
+    [InlineData("List<string>", " : IHasId<List<string?>?>", "", "new List<string?>()")]
+    [InlineData("KeyValuePair<string, string>", " : IHasId<KeyValuePair<string, string?>>", "", "new KeyValuePair<string, string?>(\"x\", null)")]
+    public void Id_equality_follows_the_nullability_of_a_listed_interface(string idType, string interfaces, string member, string value, params string[] expected)
+    {
+        var listed = interfaces.Length > 0 ? interfaces[" : ".Length..] : "IHasId<string>";
+        var source = $$"""
+            #pragma warning disable CS1591
+            using System.Collections.Generic;
+            using DreamBig.Entities;
+            public interface IMine : IHasId<string> { }
+            [Entity(IdType = typeof({{idType}}), UseIdEquality = true)] public partial class Target{{interfaces}} { {{member}} }
+            public static class Probe
+            {
+                public static string Run()
+                {
+                    var (left, right) = (new Target(), new Target());
+                    var unsaved = left == right;
+                    var value = {{value}};
+                    (({{listed}})left).Id = value;
+                    var halfSaved = left == right;
+                    (({{listed}})right).Id = value;
+                    return $"{unsaved} {halfSaved} {left == right} {left.GetHashCode() == right.GetHashCode()}";
+                }
+            }
+            """;
+
+        foreach (var version in new[] { LanguageVersion.CSharp8, LanguageVersion.Latest })
+        {
+            var compilation = GeneratorHarness.Compile(GeneratorHarness.ConsumerParseOptions.WithLanguageVersion(version), source);
+            foreach (var project in new[] { compilation, GeneratorHarness.OnNetStandard20(compilation) })
+            {
+                var (output, diagnostics, _) = GeneratorHarness.Run(project);
+
+                Assert.Equal(expected, Reported(diagnostics, source));
+                Assert.Empty(GeneratorHarness.Problems(output));
+                Assert.Equal("False False True True", GeneratorHarness.Invoke(output, "Probe", "Run"));
+            }
         }
     }
 

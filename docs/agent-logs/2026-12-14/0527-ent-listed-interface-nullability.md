@@ -8,6 +8,7 @@ Implement #29, which also covers #31: an Entity that lists a generated interface
 
 - The generated part follows the nullability with which the Entity already has an interface: listed directly, through an interface of the Consumer's own, or only named by an explicit implementation. Where the interface's type then differs from the member's, an explicit implementation forwards with `!`.
 - The same for `IEquatable` with Id equality, and for nullability inside a type argument (`IActorStamped<List<string?>>`).
+- Id equality compares with `default!` when the listed nullability differs from the generated one. On netstandard2.0, `EqualityComparer<string>.Default.Equals(id, default)` gave CS8625: its `Equals` has no nullable annotations there.
 - README: what such an interface exposes, and that it can return `null`.
 
 ## Decisions

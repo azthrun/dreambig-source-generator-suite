@@ -156,6 +156,9 @@ internal static class EntitySource
         var (entity, idType, idInterface) = (equality.EntityType, equality.IdType, equality.IdInterface);
         var comparer = $"global::System.Collections.Generic.EqualityComparer<{idType}>.Default";
 
+        // Where the framework has no nullable annotations, such as netstandard2.0, Equals takes no null for a type without "?".
+        var defaultId = equality.IgnoresNullability ? "default!" : "default";
+
         Line(source, depth, "/// <summary>Determines whether the given Entity is this one, or has the same Id.</summary>");
         Line(source, depth, "/// <remarks>An Entity whose Id is still the default value, as before it is first saved, is equal only to itself.</remarks>");
         Line(source, depth, "/// <param name=\"other\">The Entity to compare with; it may be of a subclass, such as a lazy-loading proxy.</param>");
@@ -174,7 +177,7 @@ internal static class EntitySource
         Line(source, depth + 1, "}");
         source.Append('\n');
         Line(source, depth + 1, $"{idType} id = (({idInterface})this).Id;");
-        Line(source, depth + 1, $"return !{comparer}.Equals(id, default) && {comparer}.Equals(id, (({idInterface})other).Id);");
+        Line(source, depth + 1, $"return !{comparer}.Equals(id, {defaultId}) && {comparer}.Equals(id, (({idInterface})other).Id);");
         Line(source, depth, "}");
         source.Append('\n');
 
@@ -193,7 +196,7 @@ internal static class EntitySource
         Line(source, depth, "public override int GetHashCode()");
         Line(source, depth, "{");
         Line(source, depth + 1, $"{idType} id = (({idInterface})this).Id;");
-        Line(source, depth + 1, $"return {comparer}.Equals(id, default) ? global::System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(this) : {comparer}.GetHashCode(id!);");
+        Line(source, depth + 1, $"return {comparer}.Equals(id, {defaultId}) ? global::System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(this) : {comparer}.GetHashCode(id!);");
         Line(source, depth, "}");
         source.Append('\n');
 

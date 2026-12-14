@@ -14,6 +14,9 @@ internal sealed record IdEquality(string EntityType, string IdType, string IdInt
 {
     private const string Equatable = "global::System.IEquatable";
 
+    /// <summary>Whether <see cref="IdType"/> has the nullability of an interface the Entity lists itself, so that it may not allow the default value.</summary>
+    public bool IgnoresNullability { get; init; }
+
     /// <summary>What a message can list as the Entity's own equality, in the order it does.</summary>
     private static readonly string[] Names = ["Equals", "GetHashCode", "==", "!="];
 
@@ -66,7 +69,10 @@ internal sealed record IdEquality(string EntityType, string IdType, string IdInt
         }
 
         var equatable = target.FindListed($"{Equatable}<{target.TypeName}>")?.TypeArgument ?? target.TypeName;
-        return new(target.TypeName, identity.TypeArgument, identity.ImplementedInterface, $"{Equatable}<{equatable}>");
+        return new(target.TypeName, identity.TypeArgument, identity.ImplementedInterface, $"{Equatable}<{equatable}>")
+        {
+            IgnoresNullability = identity.TypeArgument != settings.IdType?.Name,
+        };
     }
 
     /// <summary>
