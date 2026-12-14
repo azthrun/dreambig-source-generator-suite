@@ -20,6 +20,7 @@ namespace DreamBig.Entities.Generator;
 /// <param name="DeletedAtName">The name of the <c>DeletedAt</c> member.</param>
 /// <param name="DeletedByName">The name of the <c>DeletedBy</c> member.</param>
 /// <param name="ConcurrencyTokenName">The name of the Concurrency token member.</param>
+/// <param name="UseIdEquality">Whether the Entity has Id equality, as the root of its hierarchy sets it; the Entity may still turn out unable to have it.</param>
 /// <param name="Virtual">Whether the members are virtual; never on a sealed Entity, where C# does not allow it (CS0549).</param>
 /// <param name="SetterAccess">Who can set the members; never <see cref="SetterAccess.Protected"/> on a sealed Entity, where it means the same as private and the compiler warns about it (CS0628).</param>
 internal sealed record EntitySettings(
@@ -38,6 +39,7 @@ internal sealed record EntitySettings(
     string DeletedAtName,
     string DeletedByName,
     string ConcurrencyTokenName,
+    bool UseIdEquality,
     bool Virtual,
     SetterAccess SetterAccess)
 {
@@ -48,7 +50,7 @@ internal sealed record EntitySettings(
 
     /// <summary>
     /// Takes each setting from the Entity, else from the Entity defaults, else the built-in default. A Member group the
-    /// base Entity has stays as it is there, whatever the Entity sets.
+    /// base Entity has stays as it is there, whatever the Entity sets, and so does Id equality, whether on or off.
     /// </summary>
     /// <param name="name">The Entity's name, for the Name templates.</param>
     /// <param name="isSealed">Whether the Entity is sealed.</param>
@@ -78,6 +80,7 @@ internal sealed record EntitySettings(
             Name(DeclaredSettings.DeletedAtNameSetting, "DeletedAt", inherited?.DeletionTimestampType is null ? null : inherited.DeletedAtName),
             Name(DeclaredSettings.DeletedByNameSetting, "DeletedBy", inherited?.DeletionActorType is null ? null : inherited.DeletedByName),
             Name(DeclaredSettings.ConcurrencyTokenNameSetting, "RowVersion", inherited?.ConcurrencyTokenType is null ? null : inherited.ConcurrencyTokenName),
+            inherited?.UseIdEquality ?? entity.UseIdEquality ?? defaults.UseIdEquality ?? false,
             !isSealed && (entity.Virtual ?? defaults.Virtual ?? false),
             isSealed && setterAccess == SetterAccess.Protected ? SetterAccess.Private : setterAccess);
 

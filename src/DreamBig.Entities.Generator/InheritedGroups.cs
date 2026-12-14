@@ -54,7 +54,7 @@ internal sealed class InheritedGroups
 
     /// <summary>
     /// The settings on the Entity's own <c>[Entity]</c> that the inherited groups do not allow: another type or name is
-    /// an error, switching a group off a warning. The Entity defaults are no problem; they only do not reach these groups.
+    /// an error, switching a group off a warning, and so is another choice on Id equality than the root's. The Entity defaults are no problem; they only do not reach these groups.
     /// </summary>
     public IEnumerable<EntityProblem> FindProblems(EntityTarget target)
     {
@@ -71,6 +71,7 @@ internal sealed class InheritedGroups
             OptOut(DeclaredSettings.UseActorSetting, own.UseActor, MemberGroup.Actor),
             OptOut(DeclaredSettings.UseSoftDeleteSetting, own.UseSoftDelete, MemberGroup.SoftDelete),
             OptOut(DeclaredSettings.UseConcurrencyTokenSetting, own.UseConcurrencyToken, MemberGroup.ConcurrencyToken),
+            IdEquality(),
             Type(DeclaredSettings.IdTypeSetting, own.IdType, inherited.IdType, MemberGroup.Identity),
 
             // Timestamps and Soft delete share this type, and either can be the one that is inherited.
@@ -91,6 +92,12 @@ internal sealed class InheritedGroups
         EntityProblem? OptOut(string setting, bool? use, string group) =>
             use is false && OwnerOf(group) is { } owner
                 ? new(Diagnostics.OptOutHasNoEffect, LocationOf(setting), target.DisplayName, setting, owner.DisplayName)
+                : null;
+
+        // A record cannot have Id equality at all, which is reported instead.
+        EntityProblem? IdEquality() =>
+            own.UseIdEquality is { } use && use != inherited.UseIdEquality && !target.IsRecord
+                ? new(Diagnostics.IdEqualityHasNoEffect, LocationOf(DeclaredSettings.UseIdEqualitySetting), target.DisplayName, use ? "true" : "false", target.Bases.First().DisplayName)
                 : null;
 
         EntityProblem? Type(string setting, SettingType? type, SettingType? inheritedType, params string[] groups) =>

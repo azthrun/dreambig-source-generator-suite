@@ -14,6 +14,7 @@ namespace DreamBig.Entities.Generator;
 /// <param name="UseActor">Whether the Entity gets the Actor Member group.</param>
 /// <param name="UseSoftDelete">Whether the Entity gets the Soft delete Member group.</param>
 /// <param name="UseConcurrencyToken">Whether the Entity gets the Concurrency token Member group.</param>
+/// <param name="UseIdEquality">Whether the Entity gets Id equality.</param>
 /// <param name="IdType">The type of <c>Id</c>, as the generated code writes it.</param>
 /// <param name="TimestampType">The type of <c>CreatedAt</c>, and of <c>UpdatedAt</c> and <c>DeletedAt</c> without its nullable mark, as the generated code writes it.</param>
 /// <param name="ActorType">The type of <c>CreatedBy</c>, <c>UpdatedBy</c> and <c>DeletedBy</c>, as the generated code writes it, already nullable.</param>
@@ -28,6 +29,7 @@ internal sealed record DeclaredSettings(
     bool? UseActor,
     bool? UseSoftDelete,
     bool? UseConcurrencyToken,
+    bool? UseIdEquality,
     SettingType? IdType,
     SettingType? TimestampType,
     SettingType? ActorType,
@@ -38,7 +40,7 @@ internal sealed record DeclaredSettings(
     EquatableArray<string> Unusable)
 {
     /// <summary>Nothing set, as when the assembly has no Entity defaults.</summary>
-    public static DeclaredSettings None { get; } = new(null, null, null, null, null, null, null, null, null, null, null, default, default);
+    public static DeclaredSettings None { get; } = new(null, null, null, null, null, null, null, null, null, null, null, null, default, default);
 
     // The names of the attributes' arguments, which the generator cannot take from the attributes: it does not
     // reference the attributes library.
@@ -58,6 +60,7 @@ internal sealed record DeclaredSettings(
     public const string UseActorSetting = "UseActor";
     public const string UseSoftDeleteSetting = "UseSoftDelete";
     public const string UseConcurrencyTokenSetting = "UseConcurrencyToken";
+    public const string UseIdEqualitySetting = "UseIdEquality";
     public const string IdTypeSetting = "IdType";
     public const string ActorTypeSetting = "ActorType";
     public const string ConcurrencyTokenTypeSetting = "ConcurrencyTokenType";
@@ -91,6 +94,7 @@ internal sealed record DeclaredSettings(
         Argument(attribute, UseActorSetting) as bool?,
         Argument(attribute, UseSoftDeleteSetting) as bool?,
         Argument(attribute, UseConcurrencyTokenSetting) as bool?,
+        Argument(attribute, UseIdEqualitySetting) as bool?,
         TypeArgument(attribute, IdTypeSetting, TypeNames.Uninitialised, TypeNames.ComparisonKey, isReferenced),
         TypeArgument(attribute, TimestampTypeSetting, TypeNames.Display, TypeNames.ComparisonKey, isReferenced),
         TypeArgument(attribute, ActorTypeSetting, TypeNames.Nullable, TypeNames.NullableComparisonKey, isReferenced),

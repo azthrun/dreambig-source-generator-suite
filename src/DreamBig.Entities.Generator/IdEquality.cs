@@ -1,0 +1,132 @@
+using Microsoft.CodeAnalysis;
+
+namespace DreamBig.Entities.Generator;
+
+/// <summary>The Id equality generated for an Entity: <c>IEquatable</c>, <c>Equals</c>, <c>GetHashCode</c>, <c>==</c> and <c>!=</c>.</summary>
+/// <param name="EntityType">The Entity's type, as the generated code refers to it.</param>
+/// <param name="IdType">The type of its Id, likewise.</param>
+/// <param name="IdInterface">
+/// The interface the Id is read through, likewise. Unlike the member, it is there when the Entity implements the
+/// interface itself, and reading it gives no warning when the Consumer's own <c>Id</c> is obsolete.
+/// </param>
+internal sealed record IdEquality(string EntityType, string IdType, string IdInterface)
+{
+    /// <summary>What a message can list as the Entity's own equality, in the order it does.</summary>
+    private static readonly string[] Names = ["Equals", "GetHashCode", "==", "!="];
+
+    /// <summary>
+    /// Decides whether the Entity gets Id equality: only the root of a hierarchy does. The settings of an Entity below it
+    /// are checked against the root's by <see cref="InheritedGroups.FindProblems"/>.
+    /// </summary>
+    /// <param name="target">The Entity.</param>
+    /// <param name="settings">Its effective settings.</param>
+    /// <param name="identity">Its Identity Member group, or <see langword="null"/> when that is off or inherited.</param>
+    /// <param name="problems">Gets what to report when the Entity asks for an equality it cannot have.</param>
+    public static IdEquality? Resolve(EntityTarget target, EntitySettings settings, MemberGroup? identity, ICollection<EntityProblem> problems)
+    {
+        var isRoot = target.Bases.IsEmpty;
+
+        // Below a root, only the Entity's own setting is at fault: the root is where the Entity defaults are reported.
+        var isOn = isRoot ? settings.UseIdEquality : target.IsRecord && target.Settings.UseIdEquality is true;
+        if (!isOn)
+        {
+            return null;
+        }
+
+        // The Entity's name when the setting comes from the Entity defaults, which are fine for other Entities.
+        var location = target.SettingLocations.FirstOrDefault(candidate => candidate.Setting == DeclaredSettings.UseIdEqualitySetting)?.Location ?? target.Location;
+        if (target.IsRecord)
+        {
+            problems.Add(new(Diagnostics.IdEqualityOnRecord, location, target.DisplayName));
+        }
+
+        if (isRoot && settings.IdType is null)
+        {
+            problems.Add(new(Diagnostics.IdEqualityWithoutIdentity, location, target.DisplayName));
+        }
+
+        if (target.IsRecord || identity is null)
+        {
+            return null;
+        }
+
+        if (!target.OwnEquality.IsEmpty)
+        {
+            problems.Add(new(Diagnostics.EqualityAlreadyDeclared, location, target.DisplayName, string.Join(", ", target.OwnEquality.Select(name => $"'{name}'"))));
+            return null;
+        }
+
+        // Without the interface the Id itself is an error, which is already reported.
+        return identity.ImplementsInterface ? new(target.TypeName, identity.TypeArgument, identity.ImplementedInterface) : null;
+    }
+
+    /// <summary>
+    /// The equality the Entity has without the generator, its own or inherited, which the generated one would collide with
+    /// or replace: each of <c>Equals</c>, <c>GetHashCode</c>, <c>==</c> and <c>!=</c> that is there. An overload with
+    /// other parameters does not count, nor does an abstract method of a base class, which has no code to keep.
+    /// </summary>
+    public static IEnumerable<string> FindOwn(INamedTypeSymbol entity, Compilation compilation, CancellationToken cancellationToken)
+    {
+        var found = new HashSet<string>(StringComparer.Ordinal);
+        var abstractMethods = new HashSet<string>(StringComparer.Ordinal);
+        for (var type = entity; type is not null && type.SpecialType != SpecialType.System_Object; type = type.BaseType)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var isEntity = SymbolEqualityComparer.Default.Equals(type, entity);
+            foreach (var member in type.GetMembers())
+            {
+                if (NameOf(member, entity) is not { } name
+                    || !(isEntity || IsExplicit(member) || compilation.IsSymbolAccessibleWithin(member, entity, throughType: member.IsStatic ? null : entity)))
+                {
+                    continue;
+                }
+
+                // What an abstract override hides further up cannot be reached, so it is no code to keep either.
+                var isOverride = member is IMethodSymbol { IsOverride: true };
+                if (!isEntity && isOverride && member.IsAbstract)
+                {
+                    abstractMethods.Add(name);
+                }
+                else if (!isOverride || !abstractMethods.Contains(name))
+                {
+                    found.Add(name);
+                }
+            }
+        }
+
+        return Names.Where(found.Contains);
+    }
+
+    /// <summary>What a message calls the member if it is in the way of a generated one, else <see langword="null"/>.</summary>
+    private static string? NameOf(ISymbol member, INamedTypeSymbol entity)
+    {
+        if (member is not IMethodSymbol method)
+        {
+            // A property, field or type of that name leaves no room for the method.
+            return member.Name is "Equals" or "GetHashCode" ? member.Name : null;
+        }
+
+        if (IsExplicit(method))
+        {
+            return method.ExplicitInterfaceImplementations.Any(IsEquatableOfEntity) ? "Equals" : null;
+        }
+
+        return method switch
+        {
+            { Name: "GetHashCode", Arity: 0, Parameters.Length: 0 } => "GetHashCode",
+            { Name: "Equals", Arity: 0, Parameters.Length: 1 }
+                when method.Parameters[0] is { RefKind: RefKind.None, Type: var type } && (type.SpecialType == SpecialType.System_Object || type.TypeKind == TypeKind.Dynamic || IsEntity(type)) => "Equals",
+            { Name: WellKnownMemberNames.EqualityOperatorName } when method.Parameters.All(parameter => IsEntity(parameter.Type)) => "==",
+            { Name: WellKnownMemberNames.InequalityOperatorName } when method.Parameters.All(parameter => IsEntity(parameter.Type)) => "!=",
+            _ => null,
+        };
+
+        bool IsEntity(ITypeSymbol type) => SymbolEqualityComparer.Default.Equals(type, entity);
+
+        bool IsEquatableOfEntity(IMethodSymbol implemented) =>
+            implemented.ContainingType is { Name: "IEquatable", TypeArguments.Length: 1, ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } }
+            && IsEntity(implemented.ContainingType.TypeArguments[0]);
+    }
+
+    private static bool IsExplicit(ISymbol member) => member is IMethodSymbol { MethodKind: MethodKind.ExplicitInterfaceImplementation };
+}

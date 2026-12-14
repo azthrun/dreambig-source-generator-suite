@@ -11,11 +11,19 @@ internal static class Diagnostics
 {
     private const string HelpLinkBase = "https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/";
 
-    // DBENT001, DBENT004 to DBENT007 and DBENT009 each have two descriptors that differ only in their message: DBENT001 and
+    // DBENT001, DBENT004 to DBENT007, DBENT009 and DBENT011 each have two descriptors that differ only in their message: DBENT001 and
     // DBENT004 one for the Entity and one for a containing type, DBENT005 to DBENT007 one for the Entity and one for the
-    // Entity defaults, DBENT009 one for a member of another type and one for a member that cannot be set.
+    // Entity defaults, DBENT009 one for a member of another type and one for a member that cannot be set,
+    // DBENT011 one for a Member group and one for Id equality.
     // Everything else the two share comes from these consts, so they cannot drift apart. (Release tracking needs each
     // descriptor created with constant arguments in place, so a shared factory method would hide the rule from it.)
+    private const string NoEffectId = "DBENT011";
+    private const string NoEffectTitle = "A setting on a derived Entity has no effect";
+    private const string NoEffectCategory = "Usage";
+    private const DiagnosticSeverity NoEffectSeverity = DiagnosticSeverity.Warning;
+    private const string NoEffectDescription = "An Entity that derives from another Entity inherits all its Member groups, so switching one of them off on the derived Entity does nothing. Whether a hierarchy has Id equality is decided by its topmost Entity alone.";
+    private const string NoEffectHelpLink = HelpLinkBase + NoEffectId + ".md";
+
     private const string PartialId = "DBENT001";
     private const string PartialTitle = "An Entity and its containing types must be partial";
     private const string PartialCategory = "Usage";
@@ -226,18 +234,59 @@ internal static class Diagnostics
         helpLinkUri: HelpLinkBase + "DBENT010.md");
 
     public static readonly DiagnosticDescriptor OptOutHasNoEffect = new(
-        id: "DBENT011",
-        title: "A derived Entity cannot switch off a Member group of its base Entity",
+        id: NoEffectId,
+        title: NoEffectTitle,
         messageFormat: "The Entity '{0}' sets {1} to false, which has no effect because its base Entity '{2}' has that Member group; remove {1} from '{0}', or set it to false on '{2}' instead",
+        category: NoEffectCategory,
+        defaultSeverity: NoEffectSeverity,
+        isEnabledByDefault: true,
+        description: NoEffectDescription,
+        helpLinkUri: NoEffectHelpLink);
+
+    /// <summary>DBENT011 for Id equality, which a derived Entity can switch neither on nor off.</summary>
+    public static readonly DiagnosticDescriptor IdEqualityHasNoEffect = new(
+        id: NoEffectId,
+        title: NoEffectTitle,
+        messageFormat: "The Entity '{0}' sets UseIdEquality to {1}, which has no effect because the topmost Entity '{2}' decides it for the whole hierarchy; remove UseIdEquality from '{0}', or set it to {1} on '{2}' instead",
+        category: NoEffectCategory,
+        defaultSeverity: NoEffectSeverity,
+        isEnabledByDefault: true,
+        description: NoEffectDescription,
+        helpLinkUri: NoEffectHelpLink);
+
+    public static readonly DiagnosticDescriptor IdEqualityOnRecord = new(
+        id: "DBENT012",
+        title: "A record cannot have Id equality",
+        messageFormat: "The Entity '{0}' is a record, so it cannot have Id equality; set UseIdEquality to false for it, or declare it as a class",
+        category: "Usage",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "A record has value equality: two records are equal when all their values are. Id equality would silently replace that, so DreamBig.Entities does not generate it on a record.",
+        helpLinkUri: HelpLinkBase + "DBENT012.md");
+
+    public static readonly DiagnosticDescriptor IdEqualityWithoutIdentity = new(
+        id: "DBENT013",
+        title: "Id equality needs the Identity Member group",
+        messageFormat: "The Entity '{0}' has Id equality but no Id to compare; set UseId to true for it, or UseIdEquality to false",
+        category: "Usage",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "Id equality compares two Entities by the Id from the Identity Member group, so an Entity that switches Identity off cannot have it.",
+        helpLinkUri: HelpLinkBase + "DBENT013.md");
+
+    public static readonly DiagnosticDescriptor EqualityAlreadyDeclared = new(
+        id: "DBENT014",
+        title: "The Entity already has an equality of its own",
+        messageFormat: "The Entity '{0}' already has {1}, so DreamBig.Entities generates no Id equality for it; remove your own equality to get the generated one, or set UseIdEquality to false",
         category: "Usage",
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
-        description: "An Entity that derives from another Entity inherits all its Member groups, so switching one of them off on the derived Entity does nothing.",
-        helpLinkUri: HelpLinkBase + "DBENT011.md");
+        description: "An Equals, GetHashCode, == or != that the Entity declares, or an Equals or GetHashCode it inherits from a base class, is kept. DreamBig.Entities then generates no part of Id equality, because a mix of the two would not be consistent.",
+        helpLinkUri: HelpLinkBase + "DBENT014.md");
 
     /// <summary>
     /// Every descriptor, for a problem stored as data in a pipeline model: it holds a descriptor's index here, not its
-    /// ID, since DBENT001, DBENT004 to DBENT007 and DBENT009 each have two messages.
+    /// ID, since DBENT001, DBENT004 to DBENT007, DBENT009 and DBENT011 each have two messages.
     /// </summary>
     public static ImmutableArray<DiagnosticDescriptor> All { get; } =
     [
@@ -258,5 +307,9 @@ internal static class Diagnostics
         MemberCannotBeSet,
         ConflictsWithBaseEntity,
         OptOutHasNoEffect,
+        IdEqualityHasNoEffect,
+        IdEqualityOnRecord,
+        IdEqualityWithoutIdentity,
+        EqualityAlreadyDeclared,
     ];
 }

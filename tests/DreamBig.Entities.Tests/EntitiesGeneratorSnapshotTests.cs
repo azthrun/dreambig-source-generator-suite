@@ -45,6 +45,11 @@ public sealed class EntitiesGeneratorSnapshotTests
     public Task An_Entity_with_Soft_delete_and_a_Concurrency_token() =>
         VerifyGenerated("namespace Consumer;\n\n[global::DreamBig.Entities.Entity(UseSoftDelete = true, UseConcurrencyToken = true)]\npublic partial class Order;\n");
 
+    /// <summary>Snapshot 4: an Entity with Id equality, and no other Member groups than the Identity it needs.</summary>
+    [Fact]
+    public Task An_Entity_with_Id_equality() =>
+        VerifyGenerated("namespace Consumer;\n\n[global::DreamBig.Entities.Entity(UseIdEquality = true, UseTimestamps = false, UseActor = false)]\npublic partial class Order;\n");
+
     /// <summary>Snapshot 5: an Entity hierarchy, in which the derived Entity gets only the group its base lacks.</summary>
     [Fact]
     public Task A_derived_Entity_in_an_Entity_hierarchy() =>

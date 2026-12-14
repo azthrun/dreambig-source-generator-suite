@@ -70,6 +70,23 @@ public sealed class EntityDefaultsAttribute : Attribute
     public bool UseConcurrencyToken { get; set; }
 
     /// <summary>
+    /// Gets or sets whether two instances of an Entity with the same Id are equal: Entities then get
+    /// <see cref="IEquatable{T}"/>, <c>Equals</c>, <c>GetHashCode</c>, <c>==</c> and <c>!=</c> based on their Id. The
+    /// built-in default is <see langword="false"/>. An Entity overrides it with <see cref="EntityAttribute.UseIdEquality"/>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>The hash code changes when an unsaved Entity gets its Id</b>, so add an Entity to a hashed collection only once
+    /// it has its Id.
+    /// </para>
+    /// <para>
+    /// An Entity that is a record (DBENT012) or has no Id (DBENT013) cannot have this equality, so it is an error there
+    /// unless the Entity sets <see cref="EntityAttribute.UseIdEquality"/> to <see langword="false"/>.
+    /// </para>
+    /// </remarks>
+    public bool UseIdEquality { get; set; }
+
+    /// <summary>
     /// Gets or sets the type of <c>Id</c>, such as <c>typeof(long)</c>: any type a public property of the Entities can
     /// have. The built-in default is <see cref="Guid"/>. An Entity overrides it with <see cref="EntityAttribute.IdType"/>.
     /// </summary>

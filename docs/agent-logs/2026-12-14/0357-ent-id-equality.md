@@ -1,0 +1,26 @@
+# Id equality for DreamBig.Entities
+
+## Goal
+
+Implement #22: an opt-in `UseIdEquality` that gives the root Entity of a hierarchy `IEquatable<T>`, `Equals`, `GetHashCode`, `==` and `!=` based on its Id.
+
+## Done
+
+- The setting on both attributes; `IdEquality` decides whether an Entity gets the equality, and `EntitySource` writes it.
+- DBENT012 (error, on a record), DBENT013 (error, without Identity) and DBENT014 (warning, the Entity has its own equality), each with a help page. DBENT011 has a second message for Id equality.
+- Tests through the existing harness, written first; snapshot 4; README section; `GLOSSARY.md` defines Id equality.
+
+## Decisions
+
+- The Id is read through `IHasId<T>`, not through the member. The interface is the one path that always reaches the Id that Stamping sets: also when the Entity implements it explicitly itself, and without a warning when the Consumer's own `Id` is obsolete.
+- `Equals(T)` is `virtual` when `Virtual` is on. NHibernate's proxy validation refuses a type with a public method that is not virtual.
+- An unsaved Entity's hash code is `RuntimeHelpers.GetHashCode`, not `base.GetHashCode()`, which may be abstract or not by reference.
+- `UseIdEquality` from the Entity defaults is also an error on a record or without Identity, so nothing silently lacks the equality the assembly asked for. The way out is `UseIdEquality = false` on that Entity. Loosening this later breaks no Consumer; tightening it would.
+- After DBENT012 to DBENT014 the Member groups are still generated, as after DBENT010.
+- The ticket does not say what happens when a derived Entity sets `UseIdEquality` differently from its root. Staying silent would hide that it does nothing, so it is DBENT011, whose meaning (unshipped) is now "a setting on a derived Entity has no effect". A derived record gets DBENT012 instead, since the DBENT011 advice would only move the error to the root.
+- "Already defines equality" goes by what the generated members would collide with or replace: overloads with other parameters do not count; `==` and `!=`, an explicit `IEquatable<T>.Equals`, and concrete overrides inherited from a base class do. An abstract override in a base class does not: the generated one implements it.
+- All or nothing: a Consumer who wrote only `GetHashCode` gets no generated `Equals`, since the two might disagree.
+
+## Open follow-ups
+
+- None.

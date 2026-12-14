@@ -15,6 +15,7 @@ namespace DreamBig.Entities.Generator;
 /// <param name="Virtual">Whether the generated members are virtual.</param>
 /// <param name="SetterAccess">Who can set the generated members. Neither this nor <paramref name="Virtual"/> changes a member the Entity already has.</param>
 /// <param name="Groups">The Member groups the Entity gets.</param>
+/// <param name="IdEquality">The Id equality the Entity gets, or <see langword="null"/>.</param>
 /// <param name="Problems">What to report on the Entity.</param>
 internal sealed record EntityPart(
     string? Namespace,
@@ -25,6 +26,7 @@ internal sealed record EntityPart(
     bool Virtual,
     SetterAccess SetterAccess,
     EquatableArray<MemberGroup> Groups,
+    IdEquality? IdEquality,
     EquatableArray<EntityProblem> Problems)
 {
     public static EntityPart Resolve(EntityTarget target, EntityDefaults defaults)
@@ -33,7 +35,7 @@ internal sealed record EntityPart(
         // As with an invalid setting on [Entity], nothing is generated even if the setting's Member group is off.
         if (!target.Problems.IsEmpty || defaults.Problems.Any(invalid => !target.Settings.Sets(invalid.Setting)))
         {
-            return Create(settings: null, groups: default, target.Problems);
+            return Create(settings: null, groups: default, idEquality: null, target.Problems);
         }
 
         var inherited = InheritedGroups.From(target.Bases, defaults.Settings);
@@ -87,12 +89,13 @@ internal sealed record EntityPart(
             groups.Add(group with { Members = new(members.ToImmutable()), ImplementsInterface = implementsInterface });
         }
 
+        var idEquality = IdEquality.Resolve(target, settings, groups.FirstOrDefault(group => group.Interface == MemberGroup.Identity), problems);
         if (kept.Count > 0)
         {
             problems.Insert(0, new(Diagnostics.MembersAlreadyDeclared, target.Location, target.DisplayName, string.Join(", ", kept.Select(name => $"'{name}'"))));
         }
 
-        return Create(settings, new(groups.ToImmutable()), new(problems.ToImmutable()));
+        return Create(settings, new(groups.ToImmutable()), idEquality, new(problems.ToImmutable()));
 
         void Keep(ConsumerMember existing)
         {
@@ -102,8 +105,8 @@ internal sealed record EntityPart(
             }
         }
 
-        EntityPart Create(EntitySettings? settings, EquatableArray<MemberGroup> groups, EquatableArray<EntityProblem> problems) =>
-            new(target.Namespace, target.ContainingTypes, target.Declaration, target.HintName, settings is not null, settings?.Virtual ?? false, settings?.SetterAccess ?? SetterAccess.Public, groups, problems);
+        EntityPart Create(EntitySettings? settings, EquatableArray<MemberGroup> groups, IdEquality? idEquality, EquatableArray<EntityProblem> problems) =>
+            new(target.Namespace, target.ContainingTypes, target.Declaration, target.HintName, settings is not null, settings?.Virtual ?? false, settings?.SetterAccess ?? SetterAccess.Public, groups, idEquality, problems);
     }
 
     private static EntityProblem CannotStandIn(EntityTarget target, ConsumerMember existing, MemberSpec member)

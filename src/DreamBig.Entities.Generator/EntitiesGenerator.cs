@@ -8,7 +8,7 @@ namespace DreamBig.Entities.Generator;
 /// <summary>
 /// The DreamBig.Entities source generator: gives each <see langword="partial"/> class or record class marked with
 /// <c>[Entity]</c> the Identity, Timestamps, Actor, Soft delete and Concurrency token members its settings and the Entity
-/// defaults ask for and implements their interfaces.
+/// defaults ask for, implements their interfaces, and gives it Id equality if they ask for that.
 /// </summary>
 [Generator(LanguageNames.CSharp)]
 public sealed class EntitiesGenerator : IIncrementalGenerator

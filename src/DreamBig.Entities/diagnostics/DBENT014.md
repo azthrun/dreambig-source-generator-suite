@@ -1,0 +1,41 @@
+# DBENT014: The Entity already has an equality of its own
+
+| Property | Value |
+| --- | --- |
+| Severity | Warning |
+| Category | Usage |
+| Product | DreamBig.Entities |
+
+## Cause
+
+`UseIdEquality` is `true` for an Entity that already has equality members that Id equality would collide with or replace. The warning is on that argument, or on the Entity's name when the setting comes from the Entity defaults, and lists what is there: "The Entity 'Order' already has 'Equals', 'GetHashCode', so DreamBig.Entities generates no Id equality for it; remove your own equality to get the generated one, or set UseIdEquality to false".
+
+```csharp
+[Entity(UseIdEquality = true)] // DBENT014
+public partial class Order
+{
+    public override bool Equals(object? obj) => obj is Order other && other.Id == Id;
+
+    public override int GetHashCode() => Id.GetHashCode();
+}
+```
+
+## Rule description
+
+Your code wins, and no part of Id equality is generated: a mix of your members and generated ones could give two answers to the same question. The Entity's other members are still generated.
+
+These count, on an Entity `Order`:
+
+- `Equals(object)` and `GetHashCode()`, declared on the Entity or inherited from a base class. An `abstract` one in a base class has no code to keep, so it does not count, and the generated one implements it.
+- `Equals(Order)`, also as an explicit implementation of `IEquatable<Order>`.
+- The operators `==` and `!=` between two `Order`s.
+- Any other member named `Equals` or `GetHashCode` that is not a method.
+
+An overload with other parameters, such as `Equals(string)`, does not count.
+
+## How to fix
+
+Do one of these:
+
+- Remove your own equality, and use the generated one.
+- Keep yours, and set `UseIdEquality = false` on the Entity, or remove the setting if it is written there.

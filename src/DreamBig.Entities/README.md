@@ -1,6 +1,6 @@
 # DreamBig.Entities
 
-A C# source generator that writes the members every database entity repeats: an `Id`, when it was created and updated, and who created and updated it, plus soft-delete members and a concurrency token if you ask for them. Mark a `partial` class or record class with `[Entity]` and those members are generated into the other part of the type, so you keep your Entity's single base-class slot for your own hierarchy, and records work too.
+A C# source generator that writes the members every database entity repeats: an `Id`, when it was created and updated, and who created and updated it, plus soft-delete members, a concurrency token and equality by `Id` if you ask for them. Mark a `partial` class or record class with `[Entity]` and those members are generated into the other part of the type, so you keep your Entity's single base-class slot for your own hierarchy, and records work too.
 
 DreamBig.Entities only declares the members. It never sets their values, adds ORM mapping attributes, or depends on an ORM, so it works the same with EF Core, NHibernate, Dapper, or plain SQL. Each group of members comes with a small interface, so you set the values once, in one hook written against the interfaces, for every Entity that has the group with the same type.
 
@@ -85,6 +85,7 @@ Every setting is an optional argument of `[Entity]`, where it applies to that En
 | `UseActor` | `true` | `false` leaves out `CreatedBy`, `UpdatedBy` and `IActorStamped<TActor>`, and with Soft delete also `DeletedBy` and `IDeletionActorStamped<TActor>`. |
 | `UseSoftDelete` | `false` | `true` adds [Soft delete](#soft-delete): `IsDeleted`, `DeletedAt` and `ISoftDeletable<TTimestamp>`, and with Actor also `DeletedBy` and `IDeletionActorStamped<TActor>`. |
 | `UseConcurrencyToken` | `false` | `true` adds `RowVersion` and `IHasConcurrencyToken<TToken>`. |
+| `UseIdEquality` | `false` | `true` makes two instances with the same Id [equal](#id-equality): `IEquatable<T>`, `Equals`, `GetHashCode`, `==` and `!=`. |
 | `IdType` | `typeof(Guid)` | The type of `Id`: any type a public property of the Entity can have. |
 | `TimestampType` | `typeof(DateTimeOffset)` | The type of `CreatedAt`, and of `UpdatedAt` and `DeletedAt` as its nullable form: `DateTimeOffset` or `DateTime`. |
 | `ActorType` | `typeof(string)` | The type of `CreatedBy`, `UpdatedBy` and `DeletedBy`, always nullable: any type a public property of the Entity can have. |
@@ -190,6 +191,35 @@ public partial class Contract;
 
 As with `Id`, a token of a reference type is nullable, because a new Entity has no token yet. DreamBig.Entities adds no mapping attributes such as `[Timestamp]` or `[ConcurrencyCheck]`, so tell your ORM in its own configuration that the member is the concurrency token.
 
+## Id equality
+
+By default two Entity objects are equal only if they are the same object, even when both hold the same row. With `UseIdEquality`, two instances with the same Id are equal:
+
+```csharp
+[Entity(UseIdEquality = true)]
+public partial class Order;
+
+var id = Guid.NewGuid();
+var same = new Order { Id = id } == new Order { Id = id };    // true
+var unsaved = new Order() == new Order();                     // false: neither has an Id yet
+```
+
+`Order` gets `IEquatable<Order>`, `Equals(Order?)`, `Equals(object?)`, `GetHashCode()`, `==` and `!=`:
+
+- **Unsaved Entities:** while its Id is still `default`, such as `Guid.Empty`, `0` or `null`, an Entity is equal only to itself.
+- **Proxies:** an instance of a subclass is equal to an `Order` with the same Id, so an Entity equals its own lazy-loading proxy.
+- **Hierarchies:** only the topmost Entity of a [hierarchy](#entity-hierarchies) gets the equality, and the others inherit it. A `Dog` and an `Animal` with the same Id are equal.
+
+> **The hash code changes when an unsaved Entity gets its Id.** A `HashSet` or `Dictionary` that already holds the Entity then no longer finds it, so add an Entity to one only once it has its Id.
+
+Id equality is not available everywhere:
+
+- On a record it is an error ([DBENT012](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT012.md)), because a record has value equality of its own.
+- Without an Id (`UseId = false`) it is an error too ([DBENT013](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT013.md)).
+- If the Entity already has an `Equals`, `GetHashCode`, `==` or `!=` of its own, or inherits an `Equals` or `GetHashCode` from a base class, yours is kept, no equality is generated, and there is a warning ([DBENT014](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT014.md)).
+
+When you switch it on for the whole assembly with the [Entity defaults](#entity-defaults), set `UseIdEquality = false` on the records and on the Entities without an Id.
+
 ## Name templates
 
 Rename a generated member with its Name template, for example to match an existing schema. `{Entity}` stands for the Entity's name, without type parameters (`Order<T>` gives `Order`), and is the only placeholder:
@@ -223,7 +253,7 @@ public partial class Shipment
 }
 ```
 
-It has no effect on a `sealed` Entity, which cannot have subclasses.
+With [Id equality](#id-equality), the generated `Equals(Shipment?)` is `virtual` too. `Virtual` has no effect on a `sealed` Entity, which cannot have subclasses.
 
 With [another setter](#setter-access), `Protected` is the one to combine with `Virtual`: a subclass can then override the setter too, and setting a member through its interface calls the override. A `Private` setter cannot be overridden, and with `Init` the interface sets the member without calling an override.
 
@@ -322,6 +352,7 @@ The base Entity decides the types and names of its Member groups for the whole h
 
 - **Another type or name** for an inherited Member group, such as `IdType = typeof(long)` on `Dog`, is an error ([DBENT010](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT010.md)). This includes `IdName = "{Entity}Id"`, which asks for `DogId` on `Dog`; set it on `Animal`, and both have `AnimalId`.
 - **Switching off** an inherited Member group, such as `UseActor = false` on `Dog`, has no effect and gives a warning ([DBENT011](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT011.md)).
+- **Id equality** comes from the topmost Entity alone, on or off. Another `UseIdEquality` on `Dog` has no effect and gives the same warning.
 - **`Virtual` and `SetterAccess`** apply only to the members generated for the derived Entity itself.
 - **A Member group that the base Entity switches off** is generated on the derived Entity, unless the derived Entity switches it off too.
 - **Shared types** come from the base Entity: if `Animal` has `TimestampType = typeof(DateTime)`, `Dog` gets `DateTime? DeletedAt`.
@@ -370,4 +401,7 @@ An Entity with other types implements the interfaces with those types, so match 
 | [DBENT008](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT008.md) | Warning | The Entity already has a member with the name and type of a generated one, which is then not generated. The type does not matter when the Entity implements the interface's member explicitly itself. |
 | [DBENT009](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT009.md) | Error | The Entity already has a member with the name of a generated one, but of another type, or one that cannot be read and set. It is no error when the Entity implements the interface's member explicitly itself. |
 | [DBENT010](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT010.md) | Error | An Entity sets a type or a Name template that differs from what its base Entity already has for that Member group. |
-| [DBENT011](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT011.md) | Warning | An Entity switches off a Member group that its base Entity has, which has no effect. |
+| [DBENT011](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT011.md) | Warning | An Entity switches off a Member group that its base Entity has, or sets `UseIdEquality` to something else than the topmost Entity of its hierarchy has. Neither has an effect. |
+| [DBENT012](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT012.md) | Error | `UseIdEquality` is on for a record. |
+| [DBENT013](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT013.md) | Error | `UseIdEquality` is on for an Entity without the Identity Member group. |
+| [DBENT014](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT014.md) | Warning | `UseIdEquality` is on, but the Entity already has an equality of its own, which is kept; none is generated. |

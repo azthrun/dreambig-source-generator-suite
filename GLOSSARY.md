@@ -46,6 +46,10 @@ _Avoid_: parent, root (unless it is the topmost one)
 A set of related generated members on an **Entity** that is switched on or off as a unit and exposed through one interface: Identity, Timestamps, Actor, Soft delete, or Concurrency token. Soft delete has a second interface, for the member it adds only when Actor is on.
 _Avoid_: feature, mixin, trait
 
+**Id equality**:
+The opt-in equality under which two instances of an **Entity** are equal when they have the same Id. It is not a **Member group**: the topmost **Entity** of a hierarchy decides it for every **Entity** below.
+_Avoid_: value equality (what records have), identity equality
+
 **Entity defaults**:
 The assembly-wide settings that apply to every **Entity** in that assembly unless the **Entity** overrides them.
 _Avoid_: global config, conventions

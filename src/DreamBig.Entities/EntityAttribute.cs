@@ -26,6 +26,9 @@ namespace DreamBig.Entities;
 /// through <see cref="IHasConcurrencyToken{TToken}"/>.
 /// </para>
 /// <para>
+/// With <see cref="UseIdEquality"/> two instances with the same Id are equal.
+/// </para>
+/// <para>
 /// Switch a Member group off with <see cref="UseId"/>, <see cref="UseTimestamps"/> or <see cref="UseActor"/>, and
 /// change its type with <see cref="IdType"/>, <see cref="TimestampType"/>, <see cref="ActorType"/> or
 /// <see cref="ConcurrencyTokenType"/>.
@@ -127,6 +130,34 @@ public sealed class EntityAttribute : Attribute
     /// token or row version in your ORM, or compare it in your own SQL.
     /// </remarks>
     public bool UseConcurrencyToken { get; set; }
+
+    /// <summary>
+    /// Gets or sets whether two instances of the Entity with the same Id are equal: it then gets
+    /// <see cref="IEquatable{T}"/>, <c>Equals</c>, <c>GetHashCode</c>, <c>==</c> and <c>!=</c> based on its Id.
+    /// <see langword="false"/> by default.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// While its Id is still <see langword="default"/>, as before it is first saved, an Entity is equal only to itself.
+    /// An instance of a subclass, such as a lazy-loading proxy, is equal to one of the Entity with the same Id.
+    /// </para>
+    /// <para>
+    /// <b>The hash code changes when an unsaved Entity gets its Id.</b> A <see cref="HashSet{T}"/> or
+    /// <see cref="Dictionary{TKey, TValue}"/> that already holds the Entity then no longer finds it, so add it only once
+    /// it has its Id.
+    /// </para>
+    /// <para>
+    /// The Entity needs an Id (an error otherwise, DBENT013) and cannot be a record, which has value equality of its own
+    /// (DBENT012). If it already has an <c>Equals</c>, <c>GetHashCode</c>, <c>==</c> or <c>!=</c> that this would
+    /// replace, its own or an <c>Equals</c> or <c>GetHashCode</c> from a base class, that is kept, no equality is
+    /// generated, and there is a warning (DBENT014).
+    /// </para>
+    /// <para>
+    /// Only the topmost Entity of a hierarchy gets the equality, and the Entities that derive from it inherit it. Setting
+    /// something else on one of those has no effect and gives a warning (DBENT011).
+    /// </para>
+    /// </remarks>
+    public bool UseIdEquality { get; set; }
 
     /// <summary>
     /// Gets or sets the type of <c>Id</c>, such as <c>typeof(long)</c>: any type a public property of the

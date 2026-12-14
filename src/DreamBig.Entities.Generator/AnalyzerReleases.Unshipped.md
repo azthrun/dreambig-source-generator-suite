@@ -16,3 +16,6 @@ DBENT008 | Usage | Warning | Diagnostics
 DBENT009 | Usage | Error | Diagnostics
 DBENT010 | Usage | Error | Diagnostics
 DBENT011 | Usage | Warning | Diagnostics
+DBENT012 | Usage | Error | Diagnostics
+DBENT013 | Usage | Error | Diagnostics
+DBENT014 | Usage | Warning | Diagnostics

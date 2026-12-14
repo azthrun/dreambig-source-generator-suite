@@ -13,14 +13,17 @@ namespace DreamBig.Entities.Generator;
 /// <param name="ContainingTypes">Declarations of the containing types, outermost first, e.g. <c>class Outer&lt;TKey&gt;</c>.</param>
 /// <param name="Declaration">Declaration of the Entity itself, e.g. <c>class Order&lt;T&gt;</c> or <c>record Order</c>.</param>
 /// <param name="Name">The Entity's own name, without type parameters or keyword escaping, for the Name templates.</param>
+/// <param name="TypeName">The Entity's type as the generated code refers to it, e.g. <c>global::Shop.Order&lt;T&gt;</c>.</param>
 /// <param name="DisplayName">The Entity's name as a message shows it, with its namespace and containing types.</param>
 /// <param name="Location">The Entity's name in the Consumer's code.</param>
 /// <param name="ConsumerMembers">The members the Entity already has, which the generated ones must not collide with.</param>
 /// <param name="ImplementedMembers">The interface members the Entity implements explicitly, as the generated code writes them, e.g. <c>global::DreamBig.Entities.IHasId&lt;long&gt;.Id</c>.</param>
+/// <param name="OwnEquality">The equality the Entity has without the generator; see <see cref="IdEquality.FindOwn"/>.</param>
+/// <param name="IsRecord">Whether the Entity is a record.</param>
 /// <param name="IsSealed">Whether the Entity is sealed, on any of its parts, so no type can derive from it.</param>
 /// <param name="Bases">The Entities it derives from, the root of the hierarchy first.</param>
 /// <param name="Settings">The settings written on <c>[Entity]</c> itself, without the Entity defaults.</param>
-/// <param name="SettingLocations">Where each of those settings is; empty unless the Entity has a base Entity, whose groups they can conflict with.</param>
+/// <param name="SettingLocations">Where each of those settings is, for a problem that depends on the Entity defaults or a base Entity.</param>
 /// <param name="HintName">Generated file name: the namespace-qualified metadata name, then <c>.ENT.g.cs</c>.</param>
 /// <param name="Problems">Why the generator cannot extend the Entity; when any, it reports them and generates nothing.</param>
 internal sealed record EntityTarget(
@@ -28,10 +31,13 @@ internal sealed record EntityTarget(
     EquatableArray<TypeDeclaration> ContainingTypes,
     TypeDeclaration Declaration,
     string Name,
+    string TypeName,
     string DisplayName,
     LocationInfo Location,
     EquatableArray<ConsumerMember> ConsumerMembers,
     EquatableArray<string> ImplementedMembers,
+    EquatableArray<string> OwnEquality,
+    bool IsRecord,
     bool IsSealed,
     EquatableArray<BaseEntity> Bases,
     DeclaredSettings Settings,
@@ -97,14 +103,17 @@ internal sealed record EntityTarget(
             new([.. containing.Select(DeclarationOf)]),
             DeclarationOf(symbol),
             symbol.Name,
+            TypeNames.Display(symbol),
             entityName,
             LocationInfo.From(syntax.Identifier.GetLocation()),
             ConsumerMember.FindAll(symbol, context.Attributes[0].AttributeClass!, context.SemanticModel.Compilation, cancellationToken),
             new([.. FindImplementedMembers(symbol)]),
+            new([.. IdEquality.FindOwn(symbol, context.SemanticModel.Compilation, cancellationToken)]),
+            symbol.IsRecord,
             symbol.IsSealed,
             bases,
             DeclaredSettings.From(context.Attributes[0]),
-            bases.IsEmpty ? default : new([.. DeclaredSettings.FindLocations(context.Attributes[0], cancellationToken)]),
+            new([.. DeclaredSettings.FindLocations(context.Attributes[0], cancellationToken)]),
             $"{namespacePrefix}{metadataName}.ENT.g.cs",
             new(problems.ToImmutable()));
     }
