@@ -38,6 +38,10 @@ _Avoid_: changelog, session log, journal
 A **Consumer** type marked to receive the members that `DreamBig.Entities` generates.
 _Avoid_: model, table, domain object
 
+**Base Entity**:
+An **Entity** that another **Entity** derives from, directly or through other classes. It decides the types and names of the **Member groups** it has for every **Entity** below it.
+_Avoid_: parent, root (unless it is the topmost one)
+
 **Member group**:
 A set of related generated members on an **Entity** that is switched on or off as a unit and exposed through one interface: Identity, Timestamps, Actor, Soft delete, or Concurrency token. Soft delete has a second interface, for the member it adds only when Actor is on.
 _Avoid_: feature, mixin, trait
