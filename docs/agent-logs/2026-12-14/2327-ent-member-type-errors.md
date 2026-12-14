@@ -18,6 +18,13 @@ Implement #27: `IdType`, `ActorType` and `ConcurrencyTokenType` accepted any typ
 - Static classes and `ref struct`s inside another type (`List<Tools>`, `Span<int>[]`) are already a compiler error on the argument. They give DBENT015 too, because the generated file would otherwise repeat the compiler's error.
 - Accepted limit: an Entity that already has all the members of a `file` type gets no DBENT015, as the issue asks. Its generated interface still names the type, so the compiler repeats an error there. The Consumer's own member is already an error (CS9051).
 
+## F1: fixes from review R1
+
+- False DBENT015 for a `protected` type nested in a base interface: `AccessScope` followed only base classes. The compiler counts every interface too, so it now uses `AllInterfaces`. The test against the compiler has interfaces as containers and as bases.
+- An Entity that repeats the `ActorType` its base Entity decides now gets the base Entity message, still on its own argument. "Use another type" would have led to DBENT010. The help page covers this case.
+- `Nullable<>` was shown as `T?`. One helper, `TypeNames.ForMessage`, now writes types for messages, so DBENT005 is fixed too.
+- Cleanup: `WrittenName` is now `DisplayName`, the three settings are listed once (`MemberTypeSettings`), doc comments.
+
 ## Open follow-ups
 
 - An interface with static abstract members, such as `INumber<int>`, still fails in the generated file (CS8920): #37, since #27 does not list it.

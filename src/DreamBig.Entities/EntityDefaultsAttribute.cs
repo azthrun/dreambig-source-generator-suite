@@ -115,8 +115,8 @@ public sealed class EntityDefaultsAttribute : Attribute
 
     /// <summary>
     /// Gets or sets the type of <c>RowVersion</c>, such as <c>typeof(uint)</c> or <c>typeof(long)</c>: any type a public
-    /// property of the Entities can have, with the same rules as <see cref="IdType"/>. The built-in default is <see cref="byte"/>[]. An Entity overrides it with
-    /// <see cref="EntityAttribute.ConcurrencyTokenType"/>.
+    /// property of the Entities can have, with the same rules as <see cref="IdType"/>. The built-in default is
+    /// <see cref="byte"/>[]. An Entity overrides it with <see cref="EntityAttribute.ConcurrencyTokenType"/>.
     /// </summary>
     /// <remarks>
     /// A reference type gives a nullable member, as on <c>[Entity]</c>. Setting the type does not switch the group on;

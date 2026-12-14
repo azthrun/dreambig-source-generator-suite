@@ -82,14 +82,20 @@ internal sealed record DeclaredSettings(
         ConcurrencyTokenNameSetting,
     ];
 
+    /// <summary>
+    /// The settings that take any type a generated member can have, which <see cref="UnusableType"/> decides;
+    /// <c>TimestampType</c> takes only two.
+    /// </summary>
+    private static readonly string[] MemberTypeSettings = [IdTypeSetting, ActorTypeSetting, ConcurrencyTokenTypeSetting];
+
     /// <param name="attribute">The attribute to read.</param>
+    /// <param name="project">The assembly being compiled.</param>
     /// <param name="isReferenced">
     /// Whether the attribute is in a referenced assembly. A type that does not exist is then one whose assembly the
     /// project does not reference. Nothing reports that, so the type is kept, and the compiler reports it where the
     /// generated code needs it.
     /// </param>
     /// <param name="isInObsoleteCode">Whether the attribute is on obsolete code, where the compiler reports no obsolete type.</param>
-    /// <param name="project">The assembly being compiled.</param>
     public static DeclaredSettings From(AttributeData attribute, IAssemblySymbol project, bool isReferenced = false, bool isInObsoleteCode = false)
     {
         // It reports none on an attribute in a referenced assembly either, since it does not compile that one.
@@ -151,20 +157,21 @@ internal sealed record DeclaredSettings(
     /// <summary>
     /// The arguments with a value the setting cannot have: a <c>TimestampType</c> that is not a supported type, another
     /// type setting with a type that no generated member can have, a <c>SetterAccess</c> of <c>Init</c> in a project that
-    /// cannot have init accessors, and Name templates that do not give an identifier. The flags do not matter: a setting is wrong even when its Member group is off.
+    /// cannot have init accessors, and Name templates that do not give an identifier. The flags do not matter: a setting
+    /// is wrong even when its Member group is off.
     /// </summary>
     public static IEnumerable<InvalidSetting> FindInvalid(AttributeData attribute, Compilation compilation, CancellationToken cancellationToken)
     {
         if (Find(attribute, TimestampTypeSetting) is { } timestampType && !IsSupported(TimestampTypeSetting, timestampType))
         {
-            yield return new(TimestampTypeSetting, (timestampType.Value as ITypeSymbol)?.ToDisplayString() ?? "null", LocationOf(attribute, TimestampTypeSetting, cancellationToken));
+            yield return new(TimestampTypeSetting, timestampType.Value is ITypeSymbol given ? TypeNames.ForMessage(given) : "null", LocationOf(attribute, TimestampTypeSetting, cancellationToken));
         }
 
-        foreach (var setting in new[] { IdTypeSetting, ActorTypeSetting, ConcurrencyTokenTypeSetting })
+        foreach (var setting in MemberTypeSettings)
         {
             if (Find(attribute, setting)?.Value is ITypeSymbol type && UnusableType.FindReason(type) is { } reason)
             {
-                yield return new(setting, type.ToDisplayString(), LocationOf(attribute, setting, cancellationToken)) { Reason = reason };
+                yield return new(setting, TypeNames.ForMessage(type), LocationOf(attribute, setting, cancellationToken)) { Reason = reason };
             }
         }
 
@@ -232,7 +239,7 @@ internal sealed record DeclaredSettings(
     private static bool IsSupported(string setting, TypedConstant value) => setting switch
     {
         TimestampTypeSetting => IsTimestamp(value.Value as ITypeSymbol),
-        IdTypeSetting or ActorTypeSetting or ConcurrencyTokenTypeSetting => value.Value is not ITypeSymbol type || UnusableType.FindReason(type) is null,
+        _ when MemberTypeSettings.Contains(setting) => value.Value is not ITypeSymbol type || UnusableType.FindReason(type) is null,
         _ when IsNameSetting(setting) => value.Value is string pattern && NameTemplate.IsValid(pattern),
         _ => true,
     };
@@ -274,8 +281,8 @@ internal sealed record DeclaredSettings(
 /// <param name="Name">The type of the member, as the generated code writes it.</param>
 /// <param name="ComparisonKey">What tells whether two settings give the same type; see <see cref="TypeNames.ComparisonKey"/>.</param>
 /// <param name="KeyName">The same type without the nullable annotations of reference types; see <see cref="TypeNames.WithoutNullability"/>.</param>
-/// <param name="WrittenName">The type as the Consumer wrote it, as a message shows it.</param>
-internal sealed record SettingType(string Name, string ComparisonKey, string KeyName, string WrittenName)
+/// <param name="DisplayName">The type as a message shows it.</param>
+internal sealed record SettingType(string Name, string ComparisonKey, string KeyName, string DisplayName)
 {
     /// <summary>The custom IDs under which the compiler reports every use of the type; see <see cref="ObsoleteAttributes.FindCustomIds"/>.</summary>
     public EquatableArray<string> CustomIds { get; init; }
@@ -300,7 +307,7 @@ internal sealed record SettingType(string Name, string ComparisonKey, string Key
 
         // The nullable form of a value type is another type, so there the mark counts.
         var isNullableForm = !type.IsReferenceType && name.EndsWith("?", StringComparison.Ordinal) && !key.EndsWith("?", StringComparison.Ordinal);
-        return new(name, comparisonKey(type), isNullableForm ? key + "?" : key, type.ToDisplayString())
+        return new(name, comparisonKey(type), isNullableForm ? key + "?" : key, TypeNames.ForMessage(type))
         {
             CustomIds = new([.. ObsoleteAttributes.FindCustomIds(type)]),
             IsFileLocal = TypeNames.NamedTypesIn(type).Any(named => named.IsFileLocal),

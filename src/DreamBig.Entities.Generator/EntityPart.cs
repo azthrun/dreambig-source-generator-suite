@@ -155,18 +155,12 @@ internal sealed record EntityPart(
                 continue;
             }
 
-            if (target.Settings.TypeOf(setting)?.ComparisonKey == type.ComparisonKey)
-            {
-                yield return new(Diagnostics.InaccessibleMemberType, target.LocationOf(setting), target.DisplayName, setting, type.WrittenName, reason);
-            }
-            else if (inherited.TypeOwnerOf(setting) is { } owner)
-            {
-                yield return new(Diagnostics.InaccessibleInheritedMemberType, target.Location, target.DisplayName, setting, type.WrittenName, reason, owner.DisplayName);
-            }
-            else
-            {
-                yield return new(Diagnostics.InaccessibleDefaultMemberType, target.Location, target.DisplayName, setting, type.WrittenName, reason);
-            }
+            // The Entity can repeat the type that a base Entity decides, but cannot use another.
+            var isOwn = target.Settings.TypeOf(setting)?.ComparisonKey == type.ComparisonKey;
+            var location = isOwn ? target.LocationOf(setting) : target.Location;
+            yield return inherited.TypeOwnerOf(setting) is { } owner
+                ? new(Diagnostics.InaccessibleInheritedMemberType, location, target.DisplayName, setting, type.DisplayName, reason, owner.DisplayName)
+                : new(isOwn ? Diagnostics.InaccessibleMemberType : Diagnostics.InaccessibleDefaultMemberType, location, target.DisplayName, setting, type.DisplayName, reason);
         }
 
         string? FindReason(SettingType type) =>

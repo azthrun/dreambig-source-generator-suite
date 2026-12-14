@@ -51,6 +51,12 @@ internal static class TypeNames
         return type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T ? name : name + "?";
     }
 
+    /// <summary>A type as a message shows it. Roslyn writes <c>Nullable&lt;&gt;</c> as <c>T?</c>, which names nothing the Consumer wrote.</summary>
+    public static string ForMessage(ITypeSymbol type) =>
+        type is INamedTypeSymbol { IsUnboundGenericType: true, OriginalDefinition.SpecialType: SpecialType.System_Nullable_T }
+            ? "System.Nullable<>"
+            : type.ToDisplayString();
+
     /// <summary>A type from <see cref="Display(ITypeSymbol)"/> or the other methods here, as a message shows it.</summary>
     public static string ForMessage(string type) => type.Replace("global::", string.Empty);
 
@@ -86,7 +92,7 @@ internal static class TypeNames
     public static string? MissingTypes(ITypeSymbol type) =>
         string.Join(",", FindMissing(type)) is { Length: > 0 } missing ? missing : null;
 
-    /// <summary>The type itself and those it is built from: array elements, type arguments, containing types, and what a pointer points at.</summary>
+    /// <summary>The type itself and those it is built from: array elements, type arguments, containing types, what a pointer points at, and the parameter and return types of a function pointer.</summary>
     public static IEnumerable<INamedTypeSymbol> NamedTypesIn(ITypeSymbol type) => type switch
     {
         IArrayTypeSymbol array => NamedTypesIn(array.ElementType),

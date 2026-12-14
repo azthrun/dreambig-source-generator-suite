@@ -49,5 +49,5 @@ internal static class UnusableType
     private static bool IsRestricted(INamedTypeSymbol type) =>
         type.SpecialType is SpecialType.System_TypedReference or SpecialType.System_ArgIterator or SpecialType.System_RuntimeArgumentHandle;
 
-    private static string Because(ITypeSymbol type, string kind) => $"'{type.ToDisplayString()}' is {kind}";
+    private static string Because(ITypeSymbol type, string kind) => $"'{TypeNames.ForMessage(type)}' is {kind}";
 }

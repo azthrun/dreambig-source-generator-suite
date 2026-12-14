@@ -50,7 +50,8 @@ A type that does not exist is reported by the compiler, not by this rule.
 - For `dynamic`, use `object`, and for a pointer, use `nint`.
 - For a less accessible type, make it at least as accessible as the Entity, or make the Entity less accessible.
 - For a `file` type, remove the modifier and make the type at least as accessible as the Entity.
-- Or use another type. When the type comes from the Entity defaults, the Entity can set its own:
+- When the type comes from a base Entity, which the message then names, change it on the `[Entity]` of that base Entity, or on the Entity defaults if it gets the type from there. Setting another type on the derived Entity gives [DBENT010](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT010.md).
+- Otherwise, you can also use another type. When the type comes from the Entity defaults, the Entity can set its own:
 
 ```csharp
 [assembly: EntityDefaults(ActorType = typeof(StaffKey))]

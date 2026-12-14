@@ -1018,6 +1018,7 @@ public sealed class EntitiesGeneratorTests
     [InlineData("TimestampType = typeof(global::System.DateTime?)", "System.DateTime?")]
     [InlineData("TimestampType = typeof(global::Consumer.DateTime)", "Consumer.DateTime")]
     [InlineData("TimestampType = typeof(global::System.Collections.Generic.List<>)", "System.Collections.Generic.List<>")]
+    [InlineData("TimestampType = typeof(global::System.Nullable<>)", "System.Nullable<>")]
     [InlineData("TimestampType = null!", "null")]
     public void Reports_DBENT005_on_a_TimestampType_that_is_not_a_supported_type(string argument, string type)
     {
@@ -1287,6 +1288,7 @@ public sealed class EntitiesGeneratorTests
     [Theory]
     [InlineData("void", "void", "'void' is not the type of a value")]
     [InlineData("List<>", "System.Collections.Generic.List<>", "'System.Collections.Generic.List<>' is a generic type without its type arguments")]
+    [InlineData("Nullable<>", "System.Nullable<>", "'System.Nullable<>' is a generic type without its type arguments")]
     [InlineData("Box<>.Inner", "Box<>.Inner", "'Box<>.Inner' is a generic type without its type arguments")]
     [InlineData("Tools", "Tools", "'Tools' is a static class")]
     [InlineData("Tools[]", "Tools[]", "'Tools' is a static class")]
@@ -1429,7 +1431,7 @@ public sealed class EntitiesGeneratorTests
     /// <summary>The base Entity decides the type of <c>DeletedBy</c>, and can itself have it in a member that is not public.</summary>
     [Theory]
     [InlineData("[Entity(UseSoftDelete = true)]", "Target", "The Entity 'Target' has ActorType 'Secret' from its base Entity 'Animal', which its generated members cannot have because " + LessAccessible + ", or change ActorType for 'Animal'")]
-    [InlineData("[Entity(UseSoftDelete = true, ActorType = typeof(Secret))]", "ActorType = typeof(Secret)", "The Entity 'Target' has ActorType 'Secret', which its generated members cannot have because " + LessAccessible + ", or use another type")]
+    [InlineData("[Entity(UseSoftDelete = true, ActorType = typeof(Secret))]", "ActorType = typeof(Secret)", "The Entity 'Target' has ActorType 'Secret' from its base Entity 'Animal', which its generated members cannot have because " + LessAccessible + ", or change ActorType for 'Animal'")]
     public void Reports_DBENT015_on_a_type_that_the_base_Entity_decides(string attribute, string text, string message)
     {
         const string Animal = "[Entity(ActorType = typeof(Secret))] public partial class Animal { internal Secret? CreatedBy { get; set; } internal Secret? UpdatedBy { get; set; } } ";
@@ -1473,55 +1475,62 @@ public sealed class EntitiesGeneratorTests
     public void Reports_DBENT015_exactly_where_the_compiler_finds_a_property_type_less_accessible()
     {
         string[] accessibilities = ["public", "internal", "protected", "private", "protected internal", "private protected"];
-        var results = new List<bool>();
-        foreach (var outer in new[] { "public", "internal" })
+
+        string[] types = ["Family.InFamily", "IFamily.InInterface", "Outer.InOuter", "Outer.Middle.InMiddle", "List<Outer.InOuter>"];
+        string[] outerAccessibilities = ["public", "internal"];
+        bool[] places = [false, true];
+
+        // A class also inherits from the interface, but only through its base class.
+        (string Outer, string Middle)[] containers = [("class", "class"), ("interface", "interface"), ("interface", "class")];
+        var cases =
+            from container in containers
+            from outer in outerAccessibilities
+            from entity in accessibilities
+            from secret in accessibilities
+            from type in types
+            from inMiddle in places
+            select (container, outer, entity, secret, type, inMiddle);
+        var results = new List<(string Container, bool IsLessAccessible)>();
+        foreach (var (container, outer, entity, secret, type, inMiddle) in cases)
         {
-            foreach (var entity in accessibilities)
+            string Source(string attribute, string property)
             {
-                foreach (var secret in accessibilities)
-                {
-                    foreach (var type in new[] { "Family.InFamily", "Outer.InOuter", "Outer.Middle.InMiddle", "List<Outer.InOuter>" })
+                var target = $"{attribute} {entity} partial class Target {{ {property} }}";
+                return $$"""
+                    #pragma warning disable
+                    using System.Collections.Generic;
+                    public interface IFamily { {{secret}} class InInterface; }
+                    public class Family : IFamily { {{secret}} class InFamily; }
+                    {{outer}} partial {{container.Outer}} Outer : {{(container.Outer == "class" ? "Family" : "IFamily")}}
                     {
-                        foreach (var inMiddle in new[] { false, true })
-                        {
-                            string Source(string attribute, string property)
-                            {
-                                var target = $"{attribute} {entity} partial class Target {{ {property} }}";
-                                return $$"""
-                                    #pragma warning disable
-                                    using System.Collections.Generic;
-                                    public class Family { {{secret}} class InFamily; }
-                                    {{outer}} partial class Outer : Family
-                                    {
-                                        {{secret}} class InOuter;
-                                        {{(inMiddle ? string.Empty : target)}}
-                                        {{entity}} partial class Middle : Outer { {{secret}} class InMiddle; {{(inMiddle ? target : string.Empty)}} }
-                                    }
-                                    """;
-                            }
-
-                            // Where the attribute cannot name the type at all, the compiler reports that instead.
-                            var attribute = $"[DreamBig.Entities.Entity(UseTimestamps = false, UseActor = false, IdType = typeof({type}))]";
-                            if (GeneratorHarness.Problems(GeneratorHarness.Compile(Source(attribute, string.Empty))).Any())
-                            {
-                                continue;
-                            }
-
-                            var isLessAccessible = GeneratorHarness.Problems(GeneratorHarness.Compile(Source(string.Empty, $"public {type} Id {{ get; set; }}"))).Any(problem => problem.Id == "CS0053");
-                            var source = Source(attribute, string.Empty);
-                            var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
-
-                            Assert.True(isLessAccessible == diagnostics.Any(diagnostic => diagnostic.Id == "DBENT015"), source);
-                            Assert.DoesNotContain(GeneratorHarness.Problems(output), problem => problem.Severity == DiagnosticSeverity.Error);
-                            results.Add(isLessAccessible);
-                        }
+                        {{secret}} class InOuter;
+                        {{(inMiddle ? string.Empty : target)}}
+                        {{entity}} partial {{container.Middle}} Middle : Outer { {{secret}} class InMiddle; {{(inMiddle ? target : string.Empty)}} }
                     }
-                }
+                    """;
             }
+
+            // Where the attribute cannot name the type at all, the compiler reports that instead.
+            var attribute = $"[DreamBig.Entities.Entity(UseTimestamps = false, UseActor = false, IdType = typeof({type}))]";
+            if (GeneratorHarness.Problems(GeneratorHarness.Compile(Source(attribute, string.Empty))).Any())
+            {
+                continue;
+            }
+
+            var isLessAccessible = GeneratorHarness.Problems(GeneratorHarness.Compile(Source(string.Empty, $"public {type} Id {{ get; set; }}"))).Any(problem => problem.Id == "CS0053");
+            var source = Source(attribute, string.Empty);
+            var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+
+            Assert.True(isLessAccessible == diagnostics.Any(diagnostic => diagnostic.Id == "DBENT015"), source);
+            Assert.DoesNotContain(GeneratorHarness.Problems(output), problem => problem.Severity == DiagnosticSeverity.Error);
+            results.Add((container.Outer, isLessAccessible));
         }
 
-        Assert.True(results.Count(isLessAccessible => isLessAccessible) > 50, "Too few types that are less accessible.");
-        Assert.True(results.Count(isLessAccessible => !isLessAccessible) > 50, "Too few types that are accessible enough.");
+        foreach (var container in results.GroupBy(result => result.Container, result => result.IsLessAccessible))
+        {
+            Assert.True(container.Count(isLessAccessible => isLessAccessible) > 50, $"Too few types that are less accessible in a {container.Key}.");
+            Assert.True(container.Count(isLessAccessible => !isLessAccessible) > 50, $"Too few types that are accessible enough in a {container.Key}.");
+        }
     }
 
     /// <summary>An internal type of a library is accessible enough for an internal Entity only when the library lets the project use it.</summary>

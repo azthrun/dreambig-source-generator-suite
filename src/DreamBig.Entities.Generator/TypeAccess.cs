@@ -72,7 +72,7 @@ internal sealed record AccessScope(Accessibility Accessibility, EquatableArray<s
         return new(
             type.DeclaredAccessibility,
             type.DeclaredAccessibility == Accessibility.Private ? new([.. containing.Select(KeyOf)]) : default,
-            new([.. families.SelectMany(SelfAndBases).Select(KeyOf).Distinct(StringComparer.Ordinal)]));
+            new([.. families.SelectMany(SelfAndInherited).Select(KeyOf).Distinct(StringComparer.Ordinal)]));
     }
 
     private static IEnumerable<INamedTypeSymbol> SelfAndContaining(INamedTypeSymbol type)
@@ -83,8 +83,14 @@ internal sealed record AccessScope(Accessibility Accessibility, EquatableArray<s
         }
     }
 
-    private static IEnumerable<INamedTypeSymbol> SelfAndBases(INamedTypeSymbol type)
+    /// <summary>The type and all it inherits from. The protected members of an interface are for the types that implement it too.</summary>
+    private static IEnumerable<INamedTypeSymbol> SelfAndInherited(INamedTypeSymbol type)
     {
+        foreach (var implemented in type.AllInterfaces)
+        {
+            yield return implemented;
+        }
+
         for (var current = type; current is not null; current = current.BaseType)
         {
             yield return current;
