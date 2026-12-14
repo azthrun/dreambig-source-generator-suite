@@ -207,6 +207,7 @@ var unsaved = new Order() == new Order();                     // false: neither 
 `Order` gets `IEquatable<Order>`, `Equals(Order?)`, `Equals(object?)`, `GetHashCode()`, `==` and `!=`:
 
 - **Unsaved Entities:** while its Id is still `default`, such as `Guid.Empty`, `0` or `null`, an Entity is equal only to itself.
+- **The same Id** means equal by the Id type's own equality (`EqualityComparer<T>.Default`). Arrays compare by reference, so with `IdType = typeof(byte[])` two instances whose Ids are different arrays with the same bytes are not equal.
 - **Proxies:** an instance of a subclass is equal to an `Order` with the same Id, so an Entity equals its own lazy-loading proxy.
 - **Hierarchies:** only the topmost Entity of a [hierarchy](#entity-hierarchies) gets the equality, and the others inherit it. A `Dog` and an `Animal` with the same Id are equal.
 

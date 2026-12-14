@@ -197,13 +197,14 @@ internal static class EntitySource
         Line(source, depth, "}");
         source.Append('\n');
 
-        Operator("==", "are the same or have the same Id", "equal", "left is null ? right is null : left.Equals(right)");
+        Operator("==", "are the same or have the same Id", "An Entity whose Id is still the default value, as before it is first saved, is equal only to itself.", "equal", "left is null ? right is null : left.Equals(right)");
         source.Append('\n');
-        Operator("!=", "are different and do not have the same Id", "not equal", "!(left == right)");
+        Operator("!=", "are different and do not have the same Id", "An Entity whose Id is still the default value, as before it is first saved, is not equal to any other Entity, even one whose Id is the default value too.", "not equal", "!(left == right)");
 
-        void Operator(string symbol, string summary, string result, string body)
+        void Operator(string symbol, string summary, string remarks, string result, string body)
         {
             Line(source, depth, $"/// <summary>Determines whether two Entities {summary}.</summary>");
+            Line(source, depth, $"/// <remarks>{remarks}</remarks>");
             Line(source, depth, "/// <param name=\"left\">The first Entity, or <see langword=\"null\"/>.</param>");
             Line(source, depth, "/// <param name=\"right\">The second Entity, or <see langword=\"null\"/>.</param>");
             Line(source, depth, $"/// <returns><see langword=\"true\"/> if the two are {result}.</returns>");

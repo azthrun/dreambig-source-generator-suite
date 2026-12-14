@@ -9,6 +9,7 @@ Implement #22: an opt-in `UseIdEquality` that gives the root Entity of a hierarc
 - The setting on both attributes; `IdEquality` decides whether an Entity gets the equality, and `EntitySource` writes it.
 - DBENT012 (error, on a record), DBENT013 (error, without Identity) and DBENT014 (warning, the Entity has its own equality), each with a help page. DBENT011 has a second message for Id equality.
 - Tests through the existing harness, written first; snapshot 4; README section; `GLOSSARY.md` defines Id equality.
+- F1 (review fixes): the generated docs of `==` and `!=` mention unsaved Entities; the DBENT014 page and the `FindOwn` doc say exactly which inherited members count; the README and `UseIdEquality` docs say how Ids are compared.
 
 ## Decisions
 
@@ -20,6 +21,7 @@ Implement #22: an opt-in `UseIdEquality` that gives the root Entity of a hierarc
 - The ticket does not say what happens when a derived Entity sets `UseIdEquality` differently from its root. Staying silent would hide that it does nothing, so it is DBENT011, whose meaning (unshipped) is now "a setting on a derived Entity has no effect". A derived record gets DBENT012 instead, since the DBENT011 advice would only move the error to the root.
 - "Already defines equality" goes by what the generated members would collide with or replace: overloads with other parameters do not count; `==` and `!=`, an explicit `IEquatable<T>.Equals`, and concrete overrides inherited from a base class do. An abstract override in a base class does not: the generated one implements it.
 - All or nothing: a Consumer who wrote only `GetHashCode` gets no generated `Equals`, since the two might disagree.
+- "The same Id" is the Id type's own equality, so an array as `IdType` compares by reference. This is documented, not changed, and gets no diagnostic.
 
 ## Open follow-ups
 

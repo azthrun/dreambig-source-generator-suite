@@ -26,10 +26,10 @@ Your code wins, and no part of Id equality is generated: a mix of your members a
 
 These count, on an Entity `Order`:
 
-- `Equals(object)` and `GetHashCode()`, declared on the Entity or inherited from a base class. An `abstract` one in a base class has no code to keep, so it does not count, and the generated one implements it.
-- `Equals(Order)`, also as an explicit implementation of `IEquatable<Order>`.
+- `Equals(object)` and `GetHashCode()`, declared on the Entity or inherited from a base class. An `abstract override` in a base class has no code to keep, so it does not count, and the generated one implements it.
+- `Equals(Order)`, also as an explicit implementation of `IEquatable<Order>`, declared on the Entity or inherited, for example from a generic base class `Base<Order>` that declares `Equals(T)`. An inherited one counts also when it is `abstract`.
 - The operators `==` and `!=` between two `Order`s.
-- Any other member named `Equals` or `GetHashCode` that is not a method.
+- Any member named `Equals` or `GetHashCode` that is not a method, such as a property, declared on the Entity or inherited from a base class and accessible in the Entity.
 
 An overload with other parameters, such as `Equals(string)`, does not count.
 

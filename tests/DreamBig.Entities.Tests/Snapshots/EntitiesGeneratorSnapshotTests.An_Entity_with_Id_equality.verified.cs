@@ -51,6 +51,7 @@ namespace Consumer
         }
 
         /// <summary>Determines whether two Entities are the same or have the same Id.</summary>
+        /// <remarks>An Entity whose Id is still the default value, as before it is first saved, is equal only to itself.</remarks>
         /// <param name="left">The first Entity, or <see langword="null"/>.</param>
         /// <param name="right">The second Entity, or <see langword="null"/>.</param>
         /// <returns><see langword="true"/> if the two are equal.</returns>
@@ -58,6 +59,7 @@ namespace Consumer
         public static bool operator ==(global::Consumer.Order? left, global::Consumer.Order? right) => left is null ? right is null : left.Equals(right);
 
         /// <summary>Determines whether two Entities are different and do not have the same Id.</summary>
+        /// <remarks>An Entity whose Id is still the default value, as before it is first saved, is not equal to any other Entity, even one whose Id is the default value too.</remarks>
         /// <param name="left">The first Entity, or <see langword="null"/>.</param>
         /// <param name="right">The second Entity, or <see langword="null"/>.</param>
         /// <returns><see langword="true"/> if the two are not equal.</returns>

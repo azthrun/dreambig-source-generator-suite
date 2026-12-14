@@ -142,6 +142,11 @@ public sealed class EntityAttribute : Attribute
     /// An instance of a subclass, such as a lazy-loading proxy, is equal to one of the Entity with the same Id.
     /// </para>
     /// <para>
+    /// Ids are compared with the equality of their own type (<see cref="EqualityComparer{T}.Default"/>). Arrays compare
+    /// by reference, so with an <see cref="IdType"/> such as <c>byte[]</c> two different arrays with the same content are
+    /// not the same Id.
+    /// </para>
+    /// <para>
     /// <b>The hash code changes when an unsaved Entity gets its Id.</b> A <see cref="HashSet{T}"/> or
     /// <see cref="Dictionary{TKey, TValue}"/> that already holds the Entity then no longer finds it, so add it only once
     /// it has its Id.

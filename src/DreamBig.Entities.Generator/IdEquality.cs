@@ -63,7 +63,8 @@ internal sealed record IdEquality(string EntityType, string IdType, string IdInt
     /// <summary>
     /// The equality the Entity has without the generator, its own or inherited, which the generated one would collide with
     /// or replace: each of <c>Equals</c>, <c>GetHashCode</c>, <c>==</c> and <c>!=</c> that is there. An overload with
-    /// other parameters does not count, nor does an abstract method of a base class, which has no code to keep.
+    /// other parameters does not count, nor does an abstract override in a base class: it has no code to keep, and the
+    /// generated method implements it. Any other abstract method of a base class does count.
     /// </summary>
     public static IEnumerable<string> FindOwn(INamedTypeSymbol entity, Compilation compilation, CancellationToken cancellationToken)
     {
