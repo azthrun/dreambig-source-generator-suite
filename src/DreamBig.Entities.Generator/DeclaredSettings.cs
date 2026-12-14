@@ -89,7 +89,8 @@ internal sealed record DeclaredSettings(
     /// generated code needs it.
     /// </param>
     /// <param name="isInObsoleteCode">Whether the attribute is on obsolete code, where the compiler reports no obsolete type.</param>
-    public static DeclaredSettings From(AttributeData attribute, bool isReferenced = false, bool isInObsoleteCode = false)
+    /// <param name="project">The assembly being compiled.</param>
+    public static DeclaredSettings From(AttributeData attribute, IAssemblySymbol project, bool isReferenced = false, bool isInObsoleteCode = false)
     {
         // It reports none on an attribute in a referenced assembly either, since it does not compile that one.
         var reportsObsoleteTypes = !isReferenced && !isInObsoleteCode;
@@ -100,10 +101,10 @@ internal sealed record DeclaredSettings(
             Argument(attribute, UseSoftDeleteSetting) as bool?,
             Argument(attribute, UseConcurrencyTokenSetting) as bool?,
             Argument(attribute, UseIdEqualitySetting) as bool?,
-            TypeArgument(attribute, IdTypeSetting, TypeNames.Uninitialised, TypeNames.ComparisonKey, isReferenced, reportsObsoleteTypes),
-            TypeArgument(attribute, TimestampTypeSetting, TypeNames.Display, TypeNames.ComparisonKey, isReferenced, reportsObsoleteTypes),
-            TypeArgument(attribute, ActorTypeSetting, TypeNames.Nullable, TypeNames.NullableComparisonKey, isReferenced, reportsObsoleteTypes),
-            TypeArgument(attribute, ConcurrencyTokenTypeSetting, TypeNames.Uninitialised, TypeNames.ComparisonKey, isReferenced, reportsObsoleteTypes),
+            TypeArgument(attribute, IdTypeSetting, project, TypeNames.Uninitialised, TypeNames.ComparisonKey, isReferenced, reportsObsoleteTypes),
+            TypeArgument(attribute, TimestampTypeSetting, project, TypeNames.Display, TypeNames.ComparisonKey, isReferenced, reportsObsoleteTypes),
+            TypeArgument(attribute, ActorTypeSetting, project, TypeNames.Nullable, TypeNames.NullableComparisonKey, isReferenced, reportsObsoleteTypes),
+            TypeArgument(attribute, ConcurrencyTokenTypeSetting, project, TypeNames.Uninitialised, TypeNames.ComparisonKey, isReferenced, reportsObsoleteTypes),
             Argument(attribute, VirtualSetting) as bool?,
 
             // A number cast to the enum that is none of its choices counts as not set.
@@ -133,24 +134,38 @@ internal sealed record DeclaredSettings(
     /// <summary>Whether the attribute itself sets the given type, Name template or <c>SetterAccess</c>, rather than leaving it to a default.</summary>
     public bool Sets(string setting) => setting switch
     {
-        IdTypeSetting => IdType is not null,
-        TimestampTypeSetting => TimestampType is not null,
-        ActorTypeSetting => ActorType is not null,
-        ConcurrencyTokenTypeSetting => ConcurrencyTokenType is not null,
         SetterAccessSetting => SetterAccess is not null,
-        _ => NamePattern(setting) is not null,
+        _ => TypeOf(setting) is not null || NamePattern(setting) is not null,
+    };
+
+    /// <summary>The type of one setting, or <see langword="null"/> when it is not set or the setting holds no type.</summary>
+    public SettingType? TypeOf(string setting) => setting switch
+    {
+        IdTypeSetting => IdType,
+        TimestampTypeSetting => TimestampType,
+        ActorTypeSetting => ActorType,
+        ConcurrencyTokenTypeSetting => ConcurrencyTokenType,
+        _ => null,
     };
 
     /// <summary>
-    /// The arguments with a value the setting cannot have: a <c>TimestampType</c> that is not a supported type, a
-    /// <c>SetterAccess</c> of <c>Init</c> in a project that cannot have init accessors, and Name templates that do not
-    /// give an identifier. The flags do not matter: a setting is wrong even when its Member group is off.
+    /// The arguments with a value the setting cannot have: a <c>TimestampType</c> that is not a supported type, another
+    /// type setting with a type that no generated member can have, a <c>SetterAccess</c> of <c>Init</c> in a project that
+    /// cannot have init accessors, and Name templates that do not give an identifier. The flags do not matter: a setting is wrong even when its Member group is off.
     /// </summary>
     public static IEnumerable<InvalidSetting> FindInvalid(AttributeData attribute, Compilation compilation, CancellationToken cancellationToken)
     {
         if (Find(attribute, TimestampTypeSetting) is { } timestampType && !IsSupported(TimestampTypeSetting, timestampType))
         {
             yield return new(TimestampTypeSetting, (timestampType.Value as ITypeSymbol)?.ToDisplayString() ?? "null", LocationOf(attribute, TimestampTypeSetting, cancellationToken));
+        }
+
+        foreach (var setting in new[] { IdTypeSetting, ActorTypeSetting, ConcurrencyTokenTypeSetting })
+        {
+            if (Find(attribute, setting)?.Value is ITypeSymbol type && UnusableType.FindReason(type) is { } reason)
+            {
+                yield return new(setting, type.ToDisplayString(), LocationOf(attribute, setting, cancellationToken)) { Reason = reason };
+            }
         }
 
         if (Find(attribute, SetterAccessSetting)?.Value is (int)Generator.SetterAccess.Init
@@ -217,6 +232,7 @@ internal sealed record DeclaredSettings(
     private static bool IsSupported(string setting, TypedConstant value) => setting switch
     {
         TimestampTypeSetting => IsTimestamp(value.Value as ITypeSymbol),
+        IdTypeSetting or ActorTypeSetting or ConcurrencyTokenTypeSetting => value.Value is not ITypeSymbol type || UnusableType.FindReason(type) is null,
         _ when IsNameSetting(setting) => value.Value is string pattern && NameTemplate.IsValid(pattern),
         _ => true,
     };
@@ -229,9 +245,9 @@ internal sealed record DeclaredSettings(
     private static object? Argument(AttributeData attribute, string name, bool keepMissingType = false) =>
         Find(attribute, name, keepMissingType) is { } value && IsSupported(name, value) ? value.Value : null;
 
-    private static SettingType? TypeArgument(AttributeData attribute, string name, Func<ITypeSymbol, string> write, Func<ITypeSymbol, string> comparisonKey, bool isReferenced, bool reportsObsoleteTypes) =>
+    private static SettingType? TypeArgument(AttributeData attribute, string name, IAssemblySymbol project, Func<ITypeSymbol, string> write, Func<ITypeSymbol, string> comparisonKey, bool isReferenced, bool reportsObsoleteTypes) =>
         Argument(attribute, name, isReferenced) is ITypeSymbol type
-            ? SettingType.From(type, write, comparisonKey) with { IsReportedAsError = reportsObsoleteTypes && ObsoleteAttributes.IsErrorToUse(type) }
+            ? SettingType.From(type, project, write, comparisonKey) with { IsReportedAsError = reportsObsoleteTypes && ObsoleteAttributes.IsErrorToUse(type) }
             : null;
 
     /// <summary>
@@ -258,7 +274,8 @@ internal sealed record DeclaredSettings(
 /// <param name="Name">The type of the member, as the generated code writes it.</param>
 /// <param name="ComparisonKey">What tells whether two settings give the same type; see <see cref="TypeNames.ComparisonKey"/>.</param>
 /// <param name="KeyName">The same type without the nullable annotations of reference types; see <see cref="TypeNames.WithoutNullability"/>.</param>
-internal sealed record SettingType(string Name, string ComparisonKey, string KeyName)
+/// <param name="WrittenName">The type as the Consumer wrote it, as a message shows it.</param>
+internal sealed record SettingType(string Name, string ComparisonKey, string KeyName, string WrittenName)
 {
     /// <summary>The custom IDs under which the compiler reports every use of the type; see <see cref="ObsoleteAttributes.FindCustomIds"/>.</summary>
     public EquatableArray<string> CustomIds { get; init; }
@@ -266,19 +283,28 @@ internal sealed record SettingType(string Name, string ComparisonKey, string Key
     /// <summary>Whether the compiler reports an error on the setting itself because the type is obsolete, which generated code that uses the type would only repeat.</summary>
     public bool IsReportedAsError { get; init; }
 
+    /// <summary>Whether it is, or is built from, a type with the <c>file</c> modifier, which generated code can never use.</summary>
+    public bool IsFileLocal { get; init; }
+
+    /// <summary>What limits where the type can be used; none when it is public.</summary>
+    public EquatableArray<AccessLimit> AccessLimits { get; init; }
+
     /// <param name="type">The type the Consumer gives.</param>
+    /// <param name="project">The assembly being compiled.</param>
     /// <param name="write">Writes the type of the member for it, which may be its nullable form.</param>
     /// <param name="comparisonKey">Gives its <see cref="ComparisonKey"/>.</param>
-    public static SettingType From(ITypeSymbol type, Func<ITypeSymbol, string> write, Func<ITypeSymbol, string> comparisonKey)
+    public static SettingType From(ITypeSymbol type, IAssemblySymbol project, Func<ITypeSymbol, string> write, Func<ITypeSymbol, string> comparisonKey)
     {
         var name = write(type);
         var key = TypeNames.WithoutNullability(type);
 
         // The nullable form of a value type is another type, so there the mark counts.
         var isNullableForm = !type.IsReferenceType && name.EndsWith("?", StringComparison.Ordinal) && !key.EndsWith("?", StringComparison.Ordinal);
-        return new(name, comparisonKey(type), isNullableForm ? key + "?" : key)
+        return new(name, comparisonKey(type), isNullableForm ? key + "?" : key, type.ToDisplayString())
         {
             CustomIds = new([.. ObsoleteAttributes.FindCustomIds(type)]),
+            IsFileLocal = TypeNames.NamedTypesIn(type).Any(named => named.IsFileLocal),
+            AccessLimits = new([.. AccessLimit.FindAll(type, project)]),
         };
     }
 }
@@ -299,6 +325,9 @@ internal sealed record SettingLocation(string Setting, LocationInfo Location);
 /// <param name="Location">The whole argument.</param>
 internal sealed record InvalidSetting(string Setting, string Detail, Location Location)
 {
+    /// <summary>Why no generated member can have the type in <see cref="Detail"/>, for a setting that can have most types; see <see cref="UnusableType.FindReason"/>.</summary>
+    public string? Reason { get; init; }
+
     /// <summary>What to report for the setting.</summary>
     /// <param name="entityName">The Entity it is set on, or <see langword="null"/> for the Entity defaults.</param>
     public EntityProblem ToProblem(string? entityName) => Setting switch
@@ -309,6 +338,9 @@ internal sealed record InvalidSetting(string Setting, string Detail, Location Lo
         DeclaredSettings.SetterAccessSetting => entityName is null
             ? new(Diagnostics.UnavailableDefaultInit, Location, Detail)
             : new(Diagnostics.UnavailableInit, Location, entityName, Detail),
+        _ when Reason is not null => entityName is null
+            ? new(Diagnostics.UnusableDefaultMemberType, Location, Setting, Detail, Reason)
+            : new(Diagnostics.UnusableMemberType, Location, entityName, Setting, Detail, Reason),
         _ when DeclaredSettings.IsNameSetting(Setting) => entityName is null
             ? new(Diagnostics.InvalidDefaultNameTemplate, Location, Setting, Detail)
             : new(Diagnostics.InvalidNameTemplate, Location, entityName, Setting, Detail),

@@ -90,7 +90,12 @@ public sealed class EntityDefaultsAttribute : Attribute
     /// Gets or sets the type of <c>Id</c>, such as <c>typeof(long)</c>: any type a public property of the Entities can
     /// have. The built-in default is <see cref="Guid"/>. An Entity overrides it with <see cref="EntityAttribute.IdType"/>.
     /// </summary>
-    /// <remarks>A reference type such as <see cref="string"/> gives a nullable <c>Id</c>, as on <c>[Entity]</c>.</remarks>
+    /// <remarks>
+    /// A reference type such as <see cref="string"/> gives a nullable <c>Id</c>, as on <c>[Entity]</c>. A type that no
+    /// such property can have is an error here (DBENT015). One that only some Entities cannot have, such as an
+    /// <see langword="internal"/> type on a <see langword="public"/> Entity, is an error on each of those, unless it sets
+    /// its own.
+    /// </remarks>
     public Type IdType { get; set; } = typeof(Guid);
 
     /// <summary>
@@ -102,15 +107,15 @@ public sealed class EntityDefaultsAttribute : Attribute
 
     /// <summary>
     /// Gets or sets the type of <c>CreatedBy</c>, <c>UpdatedBy</c> and <c>DeletedBy</c>, such as your users' key type:
-    /// any type a public property of the Entities can have. The built-in default is <see cref="string"/>. An Entity overrides it with
-    /// <see cref="EntityAttribute.ActorType"/>.
+    /// any type a public property of the Entities can have, with the same rules as <see cref="IdType"/>. The built-in
+    /// default is <see cref="string"/>. An Entity overrides it with <see cref="EntityAttribute.ActorType"/>.
     /// </summary>
     /// <remarks>These members are nullable, as on <c>[Entity]</c>.</remarks>
     public Type ActorType { get; set; } = typeof(string);
 
     /// <summary>
     /// Gets or sets the type of <c>RowVersion</c>, such as <c>typeof(uint)</c> or <c>typeof(long)</c>: any type a public
-    /// property of the Entities can have. The built-in default is <see cref="byte"/>[]. An Entity overrides it with
+    /// property of the Entities can have, with the same rules as <see cref="IdType"/>. The built-in default is <see cref="byte"/>[]. An Entity overrides it with
     /// <see cref="EntityAttribute.ConcurrencyTokenType"/>.
     /// </summary>
     /// <remarks>

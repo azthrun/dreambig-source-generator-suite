@@ -27,9 +27,9 @@ internal sealed record BaseEntity(string Name, string DisplayName, DeclaredSetti
                 bases.Insert(0, new(
                     type.Name,
                     type.OriginalDefinition.ToDisplayString(),
-                    DeclaredSettings.From(attribute, isReferenced: !sameProject, ObsoleteAttributes.IsInObsoleteCode(type)),
+                    DeclaredSettings.From(attribute, compilation.Assembly, isReferenced: !sameProject, ObsoleteAttributes.IsInObsoleteCode(type)),
                     sameProject ? new([.. FindInaccessibleMembers(type, entity, compilation, cancellationToken)]) : default,
-                    sameProject ? null : DefaultsOf(type.ContainingAssembly, entityAttribute)));
+                    sameProject ? null : DefaultsOf(type.ContainingAssembly, entityAttribute, compilation.Assembly)));
             }
         }
 
@@ -58,11 +58,11 @@ internal sealed record BaseEntity(string Name, string DisplayName, DeclaredSetti
             compilation.IsSymbolAccessibleWithin(member, within, throughType: member.IsStatic ? null : within);
     }
 
-    private static DeclaredSettings DefaultsOf(IAssemblySymbol assembly, INamedTypeSymbol entityAttribute)
+    private static DeclaredSettings DefaultsOf(IAssemblySymbol assembly, INamedTypeSymbol entityAttribute, IAssemblySymbol project)
     {
         var attribute = assembly.GetAttributes().FirstOrDefault(candidate =>
             candidate.AttributeClass is { Name: "EntityDefaultsAttribute" } type
             && SymbolEqualityComparer.Default.Equals(type.ContainingNamespace, entityAttribute.ContainingNamespace));
-        return attribute is null ? DeclaredSettings.None : DeclaredSettings.From(attribute, isReferenced: true);
+        return attribute is null ? DeclaredSettings.None : DeclaredSettings.From(attribute, project, isReferenced: true);
     }
 }

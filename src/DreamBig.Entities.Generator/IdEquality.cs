@@ -40,7 +40,7 @@ internal sealed record IdEquality(string EntityType, string IdType, string IdInt
         }
 
         // The Entity's name when the setting comes from the Entity defaults, which are fine for other Entities.
-        var location = target.SettingLocations.FirstOrDefault(candidate => candidate.Setting == DeclaredSettings.UseIdEqualitySetting)?.Location ?? target.Location;
+        var location = target.LocationOf(DeclaredSettings.UseIdEqualitySetting);
         if (target.IsRecord)
         {
             problems.Add(new(Diagnostics.IdEqualityOnRecord, location, target.DisplayName));

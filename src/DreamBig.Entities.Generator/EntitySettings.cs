@@ -43,10 +43,10 @@ internal sealed record EntitySettings(
     bool Virtual,
     SetterAccess SetterAccess)
 {
-    private static readonly SettingType DefaultIdType = new("global::System.Guid", "System.Guid", "global::System.Guid");
-    private static readonly SettingType DefaultTimestampType = new("global::System.DateTimeOffset", "System.DateTimeOffset", "global::System.DateTimeOffset");
-    private static readonly SettingType DefaultActorType = new("string?", "System.String", "string");
-    private static readonly SettingType DefaultConcurrencyTokenType = new("byte[]?", "System.Byte[]", "byte[]");
+    private static readonly SettingType DefaultIdType = new("global::System.Guid", "System.Guid", "global::System.Guid", "System.Guid");
+    private static readonly SettingType DefaultTimestampType = new("global::System.DateTimeOffset", "System.DateTimeOffset", "global::System.DateTimeOffset", "System.DateTimeOffset");
+    private static readonly SettingType DefaultActorType = new("string?", "System.String", "string", "string");
+    private static readonly SettingType DefaultConcurrencyTokenType = new("byte[]?", "System.Byte[]", "byte[]", "byte[]");
 
     /// <summary>
     /// Takes each setting from the Entity, else from the Entity defaults, else the built-in default. A Member group the

@@ -91,10 +91,10 @@ Every setting is an optional argument of `[Entity]`, where it applies to that En
 | `UseSoftDelete` | `false` | `true` adds [Soft delete](#soft-delete): `IsDeleted`, `DeletedAt` and `ISoftDeletable<TTimestamp>`, and with Actor also `DeletedBy` and `IDeletionActorStamped<TActor>`. |
 | `UseConcurrencyToken` | `false` | `true` adds `RowVersion` and `IHasConcurrencyToken<TToken>`. |
 | `UseIdEquality` | `false` | `true` makes two instances with the same Id [equal](#id-equality): `IEquatable<T>`, `Equals`, `GetHashCode`, `==` and `!=`. |
-| `IdType` | `typeof(Guid)` | The type of `Id`: any type a public property of the Entity can have. |
+| `IdType` | `typeof(Guid)` | The type of `Id`: any type [a generated member can have](#member-types). |
 | `TimestampType` | `typeof(DateTimeOffset)` | The type of `CreatedAt`, and of `UpdatedAt` and `DeletedAt` as its nullable form: `DateTimeOffset` or `DateTime`. |
-| `ActorType` | `typeof(string)` | The type of `CreatedBy`, `UpdatedBy` and `DeletedBy`, always nullable: any type a public property of the Entity can have. |
-| `ConcurrencyTokenType` | `typeof(byte[])` | The type of `RowVersion`: any type a public property of the Entity can have. |
+| `ActorType` | `typeof(string)` | The type of `CreatedBy`, `UpdatedBy` and `DeletedBy`, always nullable: any type [a generated member can have](#member-types). |
+| `ConcurrencyTokenType` | `typeof(byte[])` | The type of `RowVersion`: any type [a generated member can have](#member-types). |
 | `Virtual` | `false` | `true` makes every generated member [`virtual`](#virtual-members). |
 | `SetterAccess` | `SetterAccess.Public` | Who can [set the members directly](#setter-access): `Public`, `Protected`, `Private` or `Init`. |
 | `IdName` | `"Id"` | The [Name template](#name-templates) of `Id`. |
@@ -126,6 +126,10 @@ The interfaces follow the types you choose:
 | --- | --- | --- |
 | `Invoice` | `long Id`, `DateTime CreatedAt`, `DateTime? UpdatedAt`, `Guid? CreatedBy`, `Guid? UpdatedBy` | `IHasId<long>`, `ITimestamped<DateTime>`, `IActorStamped<Guid?>` |
 | `OrderTag` | `DateTimeOffset CreatedAt`, `DateTimeOffset? UpdatedAt` | `ITimestamped<DateTimeOffset>` |
+
+### Member types
+
+`IdType`, `ActorType` and `ConcurrencyTokenType` take any type that a public property of the Entity and a type argument can have. A type such as `void`, `List<>`, a static class, a `ref struct`, a pointer or one built from `dynamic` is an error, and so is a `file` type or one less accessible than the Entity, such as an `internal` type on a `public` Entity ([DBENT015](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT015.md)).
 
 An `Id` of a reference type is nullable, because a new Entity has no `Id` yet: `IdType = typeof(string)` gives `string? Id` and `IHasId<string?>`.
 
@@ -712,3 +716,4 @@ To soft-delete an Entity, call `stamper.Deleted(entity)` instead of `session.Del
 | [DBENT012](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT012.md) | Error | `UseIdEquality` is on for a record. |
 | [DBENT013](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT013.md) | Error | `UseIdEquality` is on for an Entity without the Identity Member group. |
 | [DBENT014](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT014.md) | Warning | `UseIdEquality` is on, but the Entity already has an equality of its own, which is kept; none is generated. |
+| [DBENT015](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT015.md) | Error | `IdType`, `ActorType` or `ConcurrencyTokenType`, on an Entity or on the Entity defaults, is a type that the generated members cannot have, such as `void` or a type less accessible than the Entity. |

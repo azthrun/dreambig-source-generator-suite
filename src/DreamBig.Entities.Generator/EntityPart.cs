@@ -11,7 +11,7 @@ namespace DreamBig.Entities.Generator;
 /// <param name="ContainingTypes">The containing types.</param>
 /// <param name="Declaration">The Entity's own declaration.</param>
 /// <param name="HintName">The generated file name.</param>
-/// <param name="IsGenerated">Whether the part is generated: not when the generator gives up on the Entity, or the compiler does not allow a type from its settings.</param>
+/// <param name="IsGenerated">Whether the part is generated: not when the generator gives up on the Entity, or a type from its settings is one its members cannot have.</param>
 /// <param name="Virtual">Whether the generated members are virtual.</param>
 /// <param name="SetterAccess">Who can set the generated members. Neither this nor <paramref name="Virtual"/> changes a member the Entity already has.</param>
 /// <param name="Groups">The Member groups the Entity gets.</param>
@@ -114,7 +114,11 @@ internal sealed record EntityPart(
             problems.Insert(0, new(Diagnostics.MembersAlreadyDeclared, target.Location, target.DisplayName, string.Join(", ", kept.Select(name => $"'{name}'"))));
         }
 
-        return Create(settings, new(groups.ToImmutable()), idEquality, new(problems.ToImmutable()));
+        var inaccessibleTypes = FindInaccessibleTypes(target, inherited, groups).ToList();
+        problems.AddRange(inaccessibleTypes);
+        return inaccessibleTypes.Count > 0
+            ? Create(settings: null, groups: default, idEquality: null, new(problems.ToImmutable()))
+            : Create(settings, new(groups.ToImmutable()), idEquality, new(problems.ToImmutable()));
 
         // The type can come from an obsolete base Entity, where the compiler reports no error, while another place in the
         // project names the same type, on any setting, and gets the error there. So every place counts, not only the one that
@@ -133,6 +137,42 @@ internal sealed record EntityPart(
 
         EntityPart Create(EntitySettings? settings, EquatableArray<MemberGroup> groups, IdEquality? idEquality, EquatableArray<EntityProblem> problems) =>
             new(target.Namespace, target.ContainingTypes, target.Declaration, target.HintName, settings is not null, settings?.Virtual ?? false, settings?.SetterAccess ?? SetterAccess.Public, groups, idEquality, problems);
+    }
+
+    /// <summary>
+    /// The types from the settings that generated members of this Entity cannot have, although those of another Entity
+    /// might: file-local ones, and those less accessible than the Entity. One problem for each setting.
+    /// </summary>
+    private static IEnumerable<EntityProblem> FindInaccessibleTypes(EntityTarget target, InheritedGroups inherited, IEnumerable<MemberGroup> groups)
+    {
+        // The generated members are always public. A class may implement an interface with a less accessible type, so a
+        // group that has only its interface left to generate is no problem.
+        foreach (var group in groups.Where(group => group.Members.Any(member => member.IsGenerated)).GroupBy(group => group.TypeSetting).Select(sameType => sameType.First()))
+        {
+            var (setting, type) = (group.TypeSetting, group.Type);
+            if (FindReason(type) is not { } reason)
+            {
+                continue;
+            }
+
+            if (target.Settings.TypeOf(setting)?.ComparisonKey == type.ComparisonKey)
+            {
+                yield return new(Diagnostics.InaccessibleMemberType, target.LocationOf(setting), target.DisplayName, setting, type.WrittenName, reason);
+            }
+            else if (inherited.TypeOwnerOf(setting) is { } owner)
+            {
+                yield return new(Diagnostics.InaccessibleInheritedMemberType, target.Location, target.DisplayName, setting, type.WrittenName, reason, owner.DisplayName);
+            }
+            else
+            {
+                yield return new(Diagnostics.InaccessibleDefaultMemberType, target.Location, target.DisplayName, setting, type.WrittenName, reason);
+            }
+        }
+
+        string? FindReason(SettingType type) =>
+            type.IsFileLocal ? "it is file-local; remove the file modifier and make it at least as accessible as the Entity"
+            : type.AccessLimits.Any(limit => !target.AccessScopes.Any(scope => scope.IsWithin(limit))) ? "it is less accessible than the Entity; make it at least as accessible"
+            : null;
     }
 
     private static EntityProblem CannotStandIn(EntityTarget target, ConsumerMember existing, MemberSpec member)

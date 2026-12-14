@@ -23,6 +23,7 @@ namespace DreamBig.Entities.Generator;
 /// <param name="IsRecord">Whether the Entity is a record.</param>
 /// <param name="IsSealed">Whether the Entity is sealed, on any of its parts, so no type can derive from it.</param>
 /// <param name="IsInObsoleteCode">Whether the Entity or a containing type is obsolete, so that its code may use any obsolete type.</param>
+/// <param name="AccessScopes">What limits where the Entity can be used, which the types of its public members must not be limited more than; none when the Entity is public.</param>
 /// <param name="Bases">The Entities it derives from, the root of the hierarchy first.</param>
 /// <param name="Settings">The settings written on <c>[Entity]</c> itself, without the Entity defaults.</param>
 /// <param name="SettingLocations">Where each of those settings is, for a problem that depends on the Entity defaults or a base Entity.</param>
@@ -43,6 +44,7 @@ internal sealed record EntityTarget(
     bool IsRecord,
     bool IsSealed,
     bool IsInObsoleteCode,
+    EquatableArray<AccessScope> AccessScopes,
     EquatableArray<BaseEntity> Bases,
     DeclaredSettings Settings,
     EquatableArray<SettingLocation> SettingLocations,
@@ -119,8 +121,9 @@ internal sealed record EntityTarget(
             symbol.IsRecord,
             symbol.IsSealed,
             isInObsoleteCode,
+            AccessScope.FindAll(symbol),
             bases,
-            DeclaredSettings.From(context.Attributes[0], isInObsoleteCode: isInObsoleteCode),
+            DeclaredSettings.From(context.Attributes[0], context.SemanticModel.Compilation.Assembly, isInObsoleteCode: isInObsoleteCode),
             new([.. DeclaredSettings.FindLocations(context.Attributes[0], cancellationToken)]),
             $"{namespacePrefix}{metadataName}.ENT.g.cs",
             new(problems.ToImmutable()));
@@ -128,6 +131,10 @@ internal sealed record EntityTarget(
 
     /// <summary>The interface of the given <see cref="ListedInterface.Key"/> that the Entity already has, or <see langword="null"/>.</summary>
     public ListedInterface? FindListed(string key) => ListedInterfaces.FirstOrDefault(listed => listed.Key == key);
+
+    /// <summary>Where to report a problem with a setting: its argument on the Entity, or the Entity's name when the setting is not there.</summary>
+    public LocationInfo LocationOf(string setting) =>
+        SettingLocations.FirstOrDefault(candidate => candidate.Setting == setting)?.Location ?? Location;
 
     private static void AddPartialProblems(
         ImmutableArray<EntityProblem>.Builder problems,

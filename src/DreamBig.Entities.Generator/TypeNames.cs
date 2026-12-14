@@ -86,11 +86,12 @@ internal static class TypeNames
     public static string? MissingTypes(ITypeSymbol type) =>
         string.Join(",", FindMissing(type)) is { Length: > 0 } missing ? missing : null;
 
-    /// <summary>The type itself and those it is built from: array elements, type arguments and containing types.</summary>
+    /// <summary>The type itself and those it is built from: array elements, type arguments, containing types, and what a pointer points at.</summary>
     public static IEnumerable<INamedTypeSymbol> NamedTypesIn(ITypeSymbol type) => type switch
     {
         IArrayTypeSymbol array => NamedTypesIn(array.ElementType),
         IPointerTypeSymbol pointer => NamedTypesIn(pointer.PointedAtType),
+        IFunctionPointerTypeSymbol { Signature: var signature } => signature.Parameters.Select(parameter => parameter.Type).Prepend(signature.ReturnType).SelectMany(NamedTypesIn),
         INamedTypeSymbol named => new[] { named }
 
             // The omitted type arguments of List<> are error types, but nothing is missing.

@@ -92,13 +92,13 @@ internal sealed class InheritedGroups
 
         EntityProblem? OptOut(string setting, bool? use, string group) =>
             use is false && OwnerOf(group) is { } owner
-                ? new(Diagnostics.OptOutHasNoEffect, LocationOf(setting), target.DisplayName, setting, owner.DisplayName)
+                ? new(Diagnostics.OptOutHasNoEffect, target.LocationOf(setting), target.DisplayName, setting, owner.DisplayName)
                 : null;
 
         // A record cannot have Id equality at all, which is reported instead.
         EntityProblem? OtherIdEqualityThanRoot() =>
             own.UseIdEquality is { } use && use != inherited.UseIdEquality && !target.IsRecord
-                ? new(Diagnostics.IdEqualityHasNoEffect, LocationOf(DeclaredSettings.UseIdEqualitySetting), target.DisplayName, use ? "true" : "false", target.Bases.First().DisplayName)
+                ? new(Diagnostics.IdEqualityHasNoEffect, target.LocationOf(DeclaredSettings.UseIdEqualitySetting), target.DisplayName, use ? "true" : "false", target.Bases.First().DisplayName)
                 : null;
 
         EntityProblem? Type(string setting, SettingType? type, SettingType? inheritedType, params string[] groups) =>
@@ -114,10 +114,8 @@ internal sealed class InheritedGroups
         // A base Entity's value that is itself an error, or the compiler's, gives nothing to conflict with.
         EntityProblem? Conflict(string setting, string given, string existing, params string[] groups) =>
             OwnerOf(groups) is { } owner && FindUnusable(owner, setting) is null
-                ? new(Diagnostics.ConflictsWithBaseEntity, LocationOf(setting), target.DisplayName, setting, given, owner.DisplayName, existing)
+                ? new(Diagnostics.ConflictsWithBaseEntity, target.LocationOf(setting), target.DisplayName, setting, given, owner.DisplayName, existing)
                 : null;
-
-        LocationInfo LocationOf(string setting) => target.SettingLocations.First(candidate => candidate.Setting == setting).Location;
     }
 
     /// <summary>
@@ -129,17 +127,22 @@ internal sealed class InheritedGroups
     /// <param name="setting">The setting, from <see cref="MemberGroup.TypeSettingOf"/>.</param>
     public string? MissingTypesOf(EntityTarget target, string setting)
     {
-        var owner = setting switch
-        {
-            DeclaredSettings.TimestampTypeSetting => OwnerOf(MemberGroup.Timestamps, MemberGroup.SoftDelete),
-            DeclaredSettings.ActorTypeSetting => OwnerOf(MemberGroup.Actor),
-
-            // Only one group has the type, and the Entity would not get that group if a base Entity had it.
-            _ => null,
-        };
-
+        var owner = TypeOwnerOf(setting);
         return (owner is null ? FindUnusable(target.Settings, _defaults, setting) : FindUnusable(owner, setting))?.MissingTypes;
     }
+
+    /// <summary>
+    /// The base Entity that decides the type a setting gives to the members the Entity gets, or <see langword="null"/>
+    /// when the Entity's own setting or the Entity defaults do.
+    /// </summary>
+    public BaseEntity? TypeOwnerOf(string setting) => setting switch
+    {
+        DeclaredSettings.TimestampTypeSetting => OwnerOf(MemberGroup.Timestamps, MemberGroup.SoftDelete),
+        DeclaredSettings.ActorTypeSetting => OwnerOf(MemberGroup.Actor),
+
+        // Only one group has the type, and the Entity would not get that group if a base Entity had it.
+        _ => null,
+    };
 
     /// <summary>The base Entity that has the first of the given groups in the hierarchy, or <see langword="null"/> when none has one.</summary>
     private BaseEntity? OwnerOf(params string[] interfaces) => _groups.FirstOrDefault(group => interfaces.Contains(group.Interface)).Owner;

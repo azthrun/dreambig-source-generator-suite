@@ -18,7 +18,7 @@ internal sealed record EntityDefaults(DeclaredSettings Settings, EquatableArray<
         var attribute = context.Attributes[0];
         var problems = DeclaredSettings.FindInvalid(attribute, context.SemanticModel.Compilation, cancellationToken)
             .Select(invalid => new EntityDefaultsProblem(invalid.Setting, invalid.ToProblem(entityName: null)));
-        return new(DeclaredSettings.From(attribute), new([.. problems]));
+        return new(DeclaredSettings.From(attribute, context.SemanticModel.Compilation.Assembly), new([.. problems]));
     }
 }
 

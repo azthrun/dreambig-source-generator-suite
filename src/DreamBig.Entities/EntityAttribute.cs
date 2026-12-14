@@ -171,9 +171,16 @@ public sealed class EntityAttribute : Attribute
     /// Entity can have, <see cref="Guid"/> by default.
     /// </summary>
     /// <remarks>
+    /// <para>
+    /// A type that no such property can have, such as <c>void</c>, <c>List&lt;&gt;</c> or a static class, is an error
+    /// (DBENT015), and so are a pointer, a type built from <c>dynamic</c>, a <c>file</c> type and a type less accessible
+    /// than the Entity.
+    /// </para>
+    /// <para>
     /// The Entity implements <see cref="IHasId{TId}"/> with the same type. A reference type such as
     /// <see cref="string"/> gives a nullable <c>Id</c> (<c>string?</c>, <c>IHasId&lt;string?&gt;</c>), since a new
     /// Entity has no identifier until your code or your database assigns one.
+    /// </para>
     /// </remarks>
     public Type IdType { get; set; } = typeof(Guid);
 
@@ -189,7 +196,8 @@ public sealed class EntityAttribute : Attribute
 
     /// <summary>
     /// Gets or sets the type of <c>CreatedBy</c>, <c>UpdatedBy</c> and <c>DeletedBy</c>, such as your users' key type:
-    /// any type a public property of the Entity can have, <see cref="string"/> by default.
+    /// any type a public property of the Entity can have, with the same rules as <see cref="IdType"/>,
+    /// <see cref="string"/> by default.
     /// </summary>
     /// <remarks>
     /// These members are nullable, since an actor may be unknown: <c>typeof(Guid)</c> gives <c>Guid?</c> members, and
@@ -200,8 +208,8 @@ public sealed class EntityAttribute : Attribute
 
     /// <summary>
     /// Gets or sets the type of <c>RowVersion</c>, such as <c>typeof(uint)</c> for PostgreSQL's <c>xmin</c> or
-    /// <c>typeof(long)</c> for a version number: any type a public property of the Entity can have,
-    /// <see cref="byte"/>[] by default, which fits SQL Server's <c>rowversion</c>.
+    /// <c>typeof(long)</c> for a version number: any type a public property of the Entity can have, with the
+    /// same rules as <see cref="IdType"/>, <see cref="byte"/>[] by default, which fits SQL Server's <c>rowversion</c>.
     /// </summary>
     /// <remarks>
     /// The Entity implements <see cref="IHasConcurrencyToken{TToken}"/> with the same type. A reference type gives a

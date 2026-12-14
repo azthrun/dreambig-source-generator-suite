@@ -14,7 +14,9 @@ internal static class Diagnostics
     // DBENT001, DBENT004 to DBENT007, DBENT009 and DBENT011 each have two descriptors that differ only in their message:
     // DBENT001 and DBENT004 one for the Entity and one for a containing type, DBENT005 to DBENT007 one for the Entity and
     // one for the Entity defaults, DBENT009 one for a member of another type and one for a member that cannot be set,
-    // DBENT011 one for a Member group and one for Id equality. Everything else the two share comes from these consts, so
+    // DBENT011 one for a Member group and one for Id equality. DBENT015 has five: for a type no Entity can have, on the
+    // Entity and on the Entity defaults, and for one this Entity cannot have, from its own setting, the Entity defaults or
+    // a base Entity. Everything else those of one ID share comes from these consts, so
     // they cannot drift apart. (Release tracking needs each descriptor created with constant arguments in place, so a
     // shared factory method would hide the rule from it.)
     private const string NoEffectId = "DBENT011";
@@ -65,6 +67,13 @@ internal static class Diagnostics
     private const DiagnosticSeverity UnusableMemberSeverity = DiagnosticSeverity.Error;
     private const string UnusableMemberDescription = "A member the Entity declares or inherits, with the name of one DreamBig.Entities would generate, has to have the generated member's type and be a property or field the Entity can read and set. Otherwise the Entity does not get the interface of that Member group. Neither is needed when the Entity implements the interface's member explicitly itself.";
     private const string UnusableMemberHelpLink = HelpLinkBase + UnusableMemberId + ".md";
+
+    private const string MemberTypeId = "DBENT015";
+    private const string MemberTypeTitle = "A generated member cannot have the type from a setting";
+    private const string MemberTypeCategory = "Usage";
+    private const DiagnosticSeverity MemberTypeSeverity = DiagnosticSeverity.Error;
+    private const string MemberTypeDescription = "IdType, ActorType and ConcurrencyTokenType are the types of public properties that DreamBig.Entities generates in a file of its own and exposes through a generic interface, so each has to be a type such a property can have and at least as accessible as the Entity. Otherwise nothing is generated for the Entity.";
+    private const string MemberTypeHelpLink = HelpLinkBase + MemberTypeId + ".md";
 
     public static readonly DiagnosticDescriptor EntityMustBePartial = new(
         id: PartialId,
@@ -284,9 +293,63 @@ internal static class Diagnostics
         description: "An Equals, GetHashCode, == or != that the Entity declares, or an Equals or GetHashCode it inherits from a base class, is kept. DreamBig.Entities then generates no part of Id equality, because a mix of the two would not be consistent.",
         helpLinkUri: HelpLinkBase + "DBENT014.md");
 
+    public static readonly DiagnosticDescriptor UnusableMemberType = new(
+        id: MemberTypeId,
+        title: MemberTypeTitle,
+        messageFormat: "The Entity '{0}' has {1} '{2}', which a generated member cannot have because {3}; use another type",
+        category: MemberTypeCategory,
+        defaultSeverity: MemberTypeSeverity,
+        isEnabledByDefault: true,
+        description: MemberTypeDescription,
+        helpLinkUri: MemberTypeHelpLink);
+
+    /// <summary>DBENT015 for the Entity defaults, which belong to no one Entity.</summary>
+    public static readonly DiagnosticDescriptor UnusableDefaultMemberType = new(
+        id: MemberTypeId,
+        title: MemberTypeTitle,
+        messageFormat: "The Entity defaults have {0} '{1}', which a generated member cannot have because {2}; use another type",
+        category: MemberTypeCategory,
+        defaultSeverity: MemberTypeSeverity,
+        isEnabledByDefault: true,
+        description: MemberTypeDescription,
+        helpLinkUri: MemberTypeHelpLink);
+
+    /// <summary>DBENT015 for a type that members of another Entity might have.</summary>
+    public static readonly DiagnosticDescriptor InaccessibleMemberType = new(
+        id: MemberTypeId,
+        title: MemberTypeTitle,
+        messageFormat: "The Entity '{0}' has {1} '{2}', which its generated members cannot have because {3}, or use another type",
+        category: MemberTypeCategory,
+        defaultSeverity: MemberTypeSeverity,
+        isEnabledByDefault: true,
+        description: MemberTypeDescription,
+        helpLinkUri: MemberTypeHelpLink);
+
+    /// <summary>As <see cref="InaccessibleMemberType"/>, for a type from the Entity defaults.</summary>
+    public static readonly DiagnosticDescriptor InaccessibleDefaultMemberType = new(
+        id: MemberTypeId,
+        title: MemberTypeTitle,
+        messageFormat: "The Entity '{0}' has {1} '{2}' from the Entity defaults, which its generated members cannot have because {3}, or set {1} on '{0}' itself",
+        category: MemberTypeCategory,
+        defaultSeverity: MemberTypeSeverity,
+        isEnabledByDefault: true,
+        description: MemberTypeDescription,
+        helpLinkUri: MemberTypeHelpLink);
+
+    /// <summary>As <see cref="InaccessibleMemberType"/>, for a type that a base Entity decides.</summary>
+    public static readonly DiagnosticDescriptor InaccessibleInheritedMemberType = new(
+        id: MemberTypeId,
+        title: MemberTypeTitle,
+        messageFormat: "The Entity '{0}' has {1} '{2}' from its base Entity '{4}', which its generated members cannot have because {3}, or change {1} for '{4}'",
+        category: MemberTypeCategory,
+        defaultSeverity: MemberTypeSeverity,
+        isEnabledByDefault: true,
+        description: MemberTypeDescription,
+        helpLinkUri: MemberTypeHelpLink);
+
     /// <summary>
     /// Every descriptor, for a problem stored as data in a pipeline model: it holds a descriptor's index here, not its
-    /// ID, since DBENT001, DBENT004 to DBENT007, DBENT009 and DBENT011 each have two messages.
+    /// ID, since DBENT001, DBENT004 to DBENT007, DBENT009, DBENT011 and DBENT015 each have several messages.
     /// </summary>
     public static ImmutableArray<DiagnosticDescriptor> All { get; } =
     [
@@ -311,5 +374,10 @@ internal static class Diagnostics
         IdEqualityOnRecord,
         IdEqualityWithoutIdentity,
         EqualityAlreadyDeclared,
+        UnusableMemberType,
+        UnusableDefaultMemberType,
+        InaccessibleMemberType,
+        InaccessibleDefaultMemberType,
+        InaccessibleInheritedMemberType,
     ];
 }

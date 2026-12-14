@@ -1273,6 +1273,303 @@ public sealed class EntitiesGeneratorTests
             """;
     }
 
+    /// <summary>Types for <c>IdType</c> and the settings like it, in a project that allows unsafe code.</summary>
+    private const string MemberTypes = """
+        public static class Tools { public class Nested; }
+        public ref struct Window;
+        public class Box<T> { public class Inner; }
+        internal class Secret { public class Nested; }
+        internal struct SecretKey;
+        file class Local { public class Nested; }
+        """;
+
+    /// <summary>A type that is wrong whatever the Entity is an error on the argument, also when the setting has no effect.</summary>
+    [Theory]
+    [InlineData("void", "void", "'void' is not the type of a value")]
+    [InlineData("List<>", "System.Collections.Generic.List<>", "'System.Collections.Generic.List<>' is a generic type without its type arguments")]
+    [InlineData("Box<>.Inner", "Box<>.Inner", "'Box<>.Inner' is a generic type without its type arguments")]
+    [InlineData("Tools", "Tools", "'Tools' is a static class")]
+    [InlineData("Tools[]", "Tools[]", "'Tools' is a static class")]
+    [InlineData("Span<int>", "System.Span<int>", "'System.Span<int>' is a ref struct")]
+    [InlineData("Window", "Window", "'Window' is a ref struct")]
+    [InlineData("List<Span<int>>", "System.Collections.Generic.List<System.Span<int>>", "'System.Span<int>' is a ref struct")]
+    [InlineData("TypedReference", "System.TypedReference", "'System.TypedReference' is a ref struct")]
+    [InlineData("Action<TypedReference>", "System.Action<System.TypedReference>", "'System.TypedReference' is a ref struct")]
+    [InlineData("int*", "int*", "'int*' is a pointer type")]
+    [InlineData("delegate*<void>", "delegate*<void>", "'delegate*<void>' is a pointer type")]
+    [InlineData("int*[]", "int*[]", "'int*' is a pointer type")]
+    [InlineData("Box<int*[]>.Inner", "Box<int*[]>.Inner", "'int*' is a pointer type")]
+    [InlineData("List<dynamic>", "System.Collections.Generic.List<dynamic>", "an interface of the Entity cannot use 'dynamic'")]
+    [InlineData("dynamic[]", "dynamic[]", "an interface of the Entity cannot use 'dynamic'")]
+    [InlineData("Action<Span<dynamic>>", "System.Action<System.Span<dynamic>>", "an interface of the Entity cannot use 'dynamic'")]
+    public void Reports_DBENT015_on_a_type_that_no_generated_member_can_have(string type, string name, string reason)
+    {
+        foreach (var (setting, flag) in new[] { ("IdType", "UseId"), ("ActorType", "UseActor"), ("ConcurrencyTokenType", "UseConcurrencyToken") })
+        {
+            foreach (var use in new[] { "true", "false" })
+            {
+                var argument = $"{setting} = typeof({type})";
+                var (source, output, diagnostics, driver) = RunWithMemberTypes($"[Entity({flag} = {use}, {argument})]", "public partial class Target;");
+
+                AssertReported(Assert.Single(diagnostics), "DBENT015", source, argument, line: 4, $"[Entity({flag} = {use}, ".Length);
+                Assert.Equal($"The Entity 'Target' has {setting} '{name}', which a generated member cannot have because {reason}; use another type", Assert.Single(diagnostics).GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+                Assert.Empty(driver.GetRunResult().GeneratedTrees);
+                AssertOnlyProblemsOnLine(output, 4);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("IdType")]
+    [InlineData("ActorType")]
+    [InlineData("ConcurrencyTokenType")]
+    public void Reports_DBENT015_once_on_Entity_defaults_with_a_type_that_no_generated_member_can_have(string setting)
+    {
+        var argument = $"{setting} = typeof(void)";
+        var source = $$"""
+            [assembly: DreamBig.Entities.EntityDefaults(UseConcurrencyToken = true, {{argument}})]
+
+            /// <summary>An Entity that uses the wrong default.</summary>
+            [DreamBig.Entities.Entity]
+            public partial class First;
+
+            /// <summary>Another one, although it has none of the members.</summary>
+            [DreamBig.Entities.Entity(UseId = false, UseActor = false, UseConcurrencyToken = false)]
+            public partial class Second;
+
+            /// <summary>An Entity that overrides it.</summary>
+            [DreamBig.Entities.Entity({{setting}} = typeof(int))]
+            public partial class Third;
+            """;
+
+        var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+
+        AssertReported(Assert.Single(diagnostics), "DBENT015", source, argument, line: 0, "[assembly: DreamBig.Entities.EntityDefaults(UseConcurrencyToken = true, ".Length);
+        Assert.Equal($"The Entity defaults have {setting} 'void', which a generated member cannot have because 'void' is not the type of a value; use another type", Assert.Single(diagnostics).GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Equal("Third.ENT.g.cs", Path.GetFileName(Assert.Single(driver.GetRunResult().GeneratedTrees).FilePath));
+    }
+
+    private const string LessAccessible = "it is less accessible than the Entity; make it at least as accessible";
+    private const string FileLocal = "it is file-local; remove the file modifier and make it at least as accessible as the Entity";
+
+    /// <summary>A type that only this Entity cannot have is an error on the Entity's argument.</summary>
+    [Theory]
+    [InlineData("Secret", "Secret", LessAccessible)]
+    [InlineData("List<Secret>", "System.Collections.Generic.List<Secret>", LessAccessible)]
+    [InlineData("Secret[]", "Secret[]", LessAccessible)]
+    [InlineData("Secret.Nested", "Secret.Nested", LessAccessible)]
+    [InlineData("Box<Secret>.Inner", "Box<Secret>.Inner", LessAccessible)]
+    [InlineData("(Secret, int)", "(Secret, int)", LessAccessible)]
+    [InlineData("SecretKey?", "SecretKey?", LessAccessible)]
+    [InlineData("Local", "Local", FileLocal)]
+    [InlineData("List<Local>", "System.Collections.Generic.List<Local>", FileLocal)]
+    [InlineData("Local[]", "Local[]", FileLocal)]
+    [InlineData("Local.Nested", "Local.Nested", FileLocal)]
+    public void Reports_DBENT015_on_a_type_that_members_of_this_Entity_cannot_have(string type, string name, string reason)
+    {
+        foreach (var settings in new[] { "IdType", "ActorType", "UseSoftDelete = true, ActorType", "UseConcurrencyToken = true, ConcurrencyTokenType" })
+        {
+            var setting = settings.Split(' ')[^1];
+            var argument = $"{setting} = typeof({type})";
+            var (source, output, diagnostics, driver) = RunWithMemberTypes($"[Entity({settings} = typeof({type}))]", "public partial class Target;");
+
+            AssertReported(Assert.Single(diagnostics), "DBENT015", source, argument, line: 4, "[Entity(".Length + settings.Length - setting.Length);
+            Assert.Equal($"The Entity 'Target' has {setting} '{name}', which its generated members cannot have because {reason}, or use another type", Assert.Single(diagnostics).GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+            Assert.Empty(driver.GetRunResult().GeneratedTrees);
+            Assert.Empty(GeneratorHarness.Problems(output));
+        }
+    }
+
+    [Fact]
+    public void Reports_DBENT015_on_the_name_of_each_Entity_that_cannot_have_a_type_from_the_Entity_defaults()
+    {
+        const string Source = """
+            #pragma warning disable CS1591
+            using DreamBig.Entities;
+            [assembly: EntityDefaults(IdType = typeof(Secret))]
+            [Entity] public partial class First;
+            [Entity(IdName = "Key")] public partial class Second;
+            [Entity] internal partial class Internal;
+            [Entity(IdType = typeof(int))] public partial class WithOwnType;
+            [Entity(UseId = false)] public partial class WithoutId;
+            internal partial class Outer { [Entity] public partial class Nested; }
+            internal class Secret;
+            """;
+
+        var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(Source));
+
+        Assert.Equal(["DBENT015 First", "DBENT015 Second"], Reported(diagnostics, Source));
+        var first = Assert.Single(diagnostics, diagnostic => diagnostic.Location.GetLineSpan().StartLinePosition.Line == 3);
+        AssertReported(first, "DBENT015", Source, "First", line: 3, "[Entity] public partial class ".Length);
+        Assert.Equal($"The Entity 'First' has IdType 'Secret' from the Entity defaults, which its generated members cannot have because {LessAccessible}, or set IdType on 'First' itself", first.GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Equal(
+            ["Internal.ENT.g.cs", "Outer+Nested.ENT.g.cs", "WithOwnType.ENT.g.cs", "WithoutId.ENT.g.cs"],
+            driver.GetRunResult().GeneratedTrees.Select(tree => Path.GetFileName(tree.FilePath)).Order(StringComparer.Ordinal));
+    }
+
+    /// <summary>A setting that gives the Entity no member cannot break the generated code.</summary>
+    [Theory]
+    [InlineData("[Entity(UseId = false, IdType = typeof(Secret))]", "public partial class Target;")]
+    [InlineData("[Entity(UseId = false, IdType = typeof(Local))]", "public partial class Target;")]
+    [InlineData("[Entity(UseActor = false, UseSoftDelete = true, ActorType = typeof(Secret))]", "public partial class Target;")]
+    [InlineData("[Entity(ConcurrencyTokenType = typeof(Secret))]", "public partial class Target;")]
+    [InlineData("[Entity(IdType = typeof(Secret))]", "public partial class Target { internal Secret? Id { get; set; } }", "DBENT008")]
+    [InlineData("[Entity] public partial class Animal; [Entity(IdType = typeof(Secret))]", "public partial class Target : Animal;", "DBENT010")]
+    public void A_type_that_members_of_this_Entity_cannot_have_is_no_error_without_such_members(string attribute, string declaration, params string[] expected)
+    {
+        var (_, output, diagnostics, driver) = RunWithMemberTypes(attribute, declaration);
+
+        Assert.Equal(expected, diagnostics.Select(diagnostic => diagnostic.Id));
+        Assert.Contains(driver.GetRunResult().GeneratedTrees, tree => Path.GetFileName(tree.FilePath) == "Target.ENT.g.cs");
+        Assert.Empty(GeneratorHarness.Problems(output));
+    }
+
+    /// <summary>The base Entity decides the type of <c>DeletedBy</c>, and can itself have it in a member that is not public.</summary>
+    [Theory]
+    [InlineData("[Entity(UseSoftDelete = true)]", "Target", "The Entity 'Target' has ActorType 'Secret' from its base Entity 'Animal', which its generated members cannot have because " + LessAccessible + ", or change ActorType for 'Animal'")]
+    [InlineData("[Entity(UseSoftDelete = true, ActorType = typeof(Secret))]", "ActorType = typeof(Secret)", "The Entity 'Target' has ActorType 'Secret', which its generated members cannot have because " + LessAccessible + ", or use another type")]
+    public void Reports_DBENT015_on_a_type_that_the_base_Entity_decides(string attribute, string text, string message)
+    {
+        const string Animal = "[Entity(ActorType = typeof(Secret))] public partial class Animal { internal Secret? CreatedBy { get; set; } internal Secret? UpdatedBy { get; set; } } ";
+
+        var (source, output, diagnostics, driver) = RunWithMemberTypes(Animal + attribute, "public partial class Target : Animal;");
+
+        Assert.Equal(["DBENT008 Animal", $"DBENT015 {text}"], Reported(diagnostics, source));
+        Assert.Equal(message, Assert.Single(diagnostics, diagnostic => diagnostic.Id == "DBENT015").GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal("Animal.ENT.g.cs", Path.GetFileName(Assert.Single(driver.GetRunResult().GeneratedTrees).FilePath));
+        Assert.Empty(GeneratorHarness.Problems(output));
+    }
+
+    [Theory]
+    [InlineData("public", "int?")]
+    [InlineData("public", "string")]
+    [InlineData("public", "int[]")]
+    [InlineData("public", "string[,]")]
+    [InlineData("public", "nint")]
+    [InlineData("public", "Dictionary<string, List<int?>>")]
+    [InlineData("public", "(int Number, string Name)")]
+    [InlineData("public", "Action<Span<int>>")]
+    [InlineData("public", "Tools.Nested")]
+    [InlineData("public", "Box<int>.Inner")]
+    [InlineData("internal", "Secret")]
+    [InlineData("internal", "SecretKey")]
+    [InlineData("internal", "List<Secret[]>")]
+    public void A_type_that_the_members_can_have_is_no_error(string accessibility, string type)
+    {
+        foreach (var settings in new[] { "IdType", "UseSoftDelete = true, ActorType", "UseConcurrencyToken = true, ConcurrencyTokenType" })
+        {
+            var (_, output, diagnostics, driver) = RunWithMemberTypes($"[Entity({settings} = typeof({type}))]", $"{accessibility} partial class Target;");
+
+            Assert.Empty(diagnostics);
+            Assert.Single(driver.GetRunResult().GeneratedTrees);
+            Assert.Empty(GeneratorHarness.Problems(output));
+        }
+    }
+
+    /// <summary>The generator has to agree with the compiler about every mix of accessibilities, so the compiler gives the expected result here.</summary>
+    [Fact]
+    public void Reports_DBENT015_exactly_where_the_compiler_finds_a_property_type_less_accessible()
+    {
+        string[] accessibilities = ["public", "internal", "protected", "private", "protected internal", "private protected"];
+        var results = new List<bool>();
+        foreach (var outer in new[] { "public", "internal" })
+        {
+            foreach (var entity in accessibilities)
+            {
+                foreach (var secret in accessibilities)
+                {
+                    foreach (var type in new[] { "Family.InFamily", "Outer.InOuter", "Outer.Middle.InMiddle", "List<Outer.InOuter>" })
+                    {
+                        foreach (var inMiddle in new[] { false, true })
+                        {
+                            string Source(string attribute, string property)
+                            {
+                                var target = $"{attribute} {entity} partial class Target {{ {property} }}";
+                                return $$"""
+                                    #pragma warning disable
+                                    using System.Collections.Generic;
+                                    public class Family { {{secret}} class InFamily; }
+                                    {{outer}} partial class Outer : Family
+                                    {
+                                        {{secret}} class InOuter;
+                                        {{(inMiddle ? string.Empty : target)}}
+                                        {{entity}} partial class Middle : Outer { {{secret}} class InMiddle; {{(inMiddle ? target : string.Empty)}} }
+                                    }
+                                    """;
+                            }
+
+                            // Where the attribute cannot name the type at all, the compiler reports that instead.
+                            var attribute = $"[DreamBig.Entities.Entity(UseTimestamps = false, UseActor = false, IdType = typeof({type}))]";
+                            if (GeneratorHarness.Problems(GeneratorHarness.Compile(Source(attribute, string.Empty))).Any())
+                            {
+                                continue;
+                            }
+
+                            var isLessAccessible = GeneratorHarness.Problems(GeneratorHarness.Compile(Source(string.Empty, $"public {type} Id {{ get; set; }}"))).Any(problem => problem.Id == "CS0053");
+                            var source = Source(attribute, string.Empty);
+                            var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+
+                            Assert.True(isLessAccessible == diagnostics.Any(diagnostic => diagnostic.Id == "DBENT015"), source);
+                            Assert.DoesNotContain(GeneratorHarness.Problems(output), problem => problem.Severity == DiagnosticSeverity.Error);
+                            results.Add(isLessAccessible);
+                        }
+                    }
+                }
+            }
+        }
+
+        Assert.True(results.Count(isLessAccessible => isLessAccessible) > 50, "Too few types that are less accessible.");
+        Assert.True(results.Count(isLessAccessible => !isLessAccessible) > 50, "Too few types that are accessible enough.");
+    }
+
+    /// <summary>An internal type of a library is accessible enough for an internal Entity only when the library lets the project use it.</summary>
+    [Theory]
+    [InlineData("internal", false)]
+    [InlineData("public", true)]
+    public void An_internal_type_of_a_library_that_the_project_can_use_counts_as_internal(string accessibility, bool isReported)
+    {
+        const string Library = "[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"Consumer\")] internal class Secret;";
+        var source = $"#pragma warning disable CS1591\n[DreamBig.Entities.Entity(IdType = typeof(Secret))] {accessibility} partial class Target;";
+        foreach (var reference in GeneratorHarness.LibraryReferences(Library))
+        {
+            var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(source).AddReferences(reference));
+
+            Assert.Equal(isReported ? ["DBENT015 IdType = typeof(Secret)"] : [], Reported(diagnostics, source));
+            Assert.Empty(GeneratorHarness.Problems(output));
+        }
+    }
+
+    /// <summary>A type that does not exist counts as not set, wherever it is in the type.</summary>
+    [Theory]
+    [InlineData("Missing*")]
+    [InlineData("delegate*<Missing, void>")]
+    [InlineData("List<Missing>")]
+    public void A_missing_type_inside_a_type_that_no_generated_member_can_have_is_reported_only_by_the_compiler(string type)
+    {
+        var (_, output, diagnostics, driver) = RunWithMemberTypes($"[Entity(IdType = typeof({type}))]", "public partial class Target;");
+
+        Assert.Empty(diagnostics);
+        Assert.Single(driver.GetRunResult().GeneratedTrees);
+        AssertOnlyProblemsOnLine(output, 4);
+    }
+
+    /// <summary>A change to the accessibility of the type in another file changes what the Entity can have.</summary>
+    [Fact]
+    public void An_edit_in_another_file_that_makes_a_type_less_accessible_regenerates_the_Entity()
+    {
+        var compilation = GeneratorHarness.Compile("#pragma warning disable CS1591\n[DreamBig.Entities.Entity(IdType = typeof(Key))] public partial class Target;", "#pragma warning disable CS1591\npublic class Key;");
+        var driver = GeneratorHarness.Driver().RunGenerators(compilation, TestContext.Current.CancellationToken);
+        Assert.Single(driver.GetRunResult().GeneratedTrees);
+
+        var edited = GeneratorHarness.Compile(string.Empty, "internal class Key;");
+        driver = driver.RunGenerators(compilation.ReplaceSyntaxTree(compilation.SyntaxTrees[1], edited.SyntaxTrees[1]), TestContext.Current.CancellationToken);
+
+        Assert.Equal("DBENT015", Assert.Single(driver.GetRunResult().Diagnostics).Id);
+        Assert.Empty(driver.GetRunResult().GeneratedTrees);
+    }
+
     /// <summary>A setting that is not one of the choices counts as not set: the compiler allows the cast, and the next setting in line applies.</summary>
     [Fact]
     public void A_SetterAccess_that_is_not_a_choice_counts_as_not_set()
@@ -3136,6 +3433,9 @@ public sealed class EntitiesGeneratorTests
     [InlineData("[global::DreamBig.Entities.Entity(Virtual = true, SetterAccess = DreamBig.Entities.SetterAccess.Init)] public partial class Target { }")]
     [InlineData("[global::DreamBig.Entities.Entity(UseIdEquality = true)] public partial class Target { }")]
     [InlineData("[global::DreamBig.Entities.Entity(UseIdEquality = true)] public partial class Target { public override int GetHashCode() => 1; }")]
+    [InlineData("[global::DreamBig.Entities.Entity(IdType = typeof(void), ActorType = typeof(int[]))] public partial class Target { }")]
+    [InlineData("internal class Secret; [global::DreamBig.Entities.Entity(IdType = typeof(Secret))] public partial class Target { }")]
+    [InlineData("internal partial class Outer { private protected class Secret; [global::DreamBig.Entities.Entity(IdType = typeof(Secret))] private partial class Target { } }")]
     public void An_unrelated_edit_leaves_the_Entity_model_cached(string declaration)
     {
         var source = "namespace Consumer;\n\n" + declaration;
@@ -3188,6 +3488,8 @@ public sealed class EntitiesGeneratorTests
     [InlineData("[assembly: DreamBig.Entities.EntityDefaults(Virtual = true, SetterAccess = DreamBig.Entities.SetterAccess.Init)]", 0)]
     [InlineData("[assembly: DreamBig.Entities.EntityDefaults(UseIdEquality = true)]", 0)]
     [InlineData("internal sealed class NoDefaults;", 0)]
+    [InlineData("[assembly: DreamBig.Entities.EntityDefaults(IdType = typeof(void))]", 0)]
+    [InlineData("[assembly: DreamBig.Entities.EntityDefaults(IdType = typeof(Secret))] internal class Secret;", 0)]
     public void An_unrelated_edit_leaves_the_Entity_defaults_cached(string defaults, int editedFile)
     {
         var compilation = GeneratorHarness.Compile(defaults, "[DreamBig.Entities.Entity] public partial class Target;");
@@ -3583,6 +3885,19 @@ public sealed class EntitiesGeneratorTests
         Assert.Equal($"https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/{id}.md", diagnostic.Descriptor.HelpLinkUri);
         Assert.True(File.Exists(Path.Combine(RepoRoot(), "src", "DreamBig.Entities", "diagnostics", $"{id}.md")), $"Help page for {id} is missing.");
     }
+
+    /// <summary>Runs the generator for an Entity beside the types of <see cref="MemberTypes"/>. The attribute is on line 4 of the source, counted from 0.</summary>
+    private static (string Source, Compilation Output, ImmutableArray<Diagnostic> Diagnostics, GeneratorDriver Driver) RunWithMemberTypes(string attribute, string declaration)
+    {
+        var source = $"#pragma warning disable CS1591, CS8500\nusing System;\nusing System.Collections.Generic;\nusing DreamBig.Entities;\n{attribute}\n{declaration}\n{MemberTypes}";
+        var compilation = GeneratorHarness.Compile(source);
+        var (output, diagnostics, driver) = GeneratorHarness.Run(compilation.WithOptions(compilation.Options.WithAllowUnsafe(true)));
+        return (source, output, diagnostics, driver);
+    }
+
+    /// <summary>Asserts that the compiler reports nothing in a generated file or elsewhere, except perhaps on the given line of the Consumer's source.</summary>
+    private static void AssertOnlyProblemsOnLine(Compilation output, int line) =>
+        Assert.All(GeneratorHarness.Problems(output), problem => Assert.Equal(("Source0.cs", line), (problem.Location.GetLineSpan().Path, problem.Location.GetLineSpan().StartLinePosition.Line)));
 
     /// <summary>
     /// Asserts DBENT009 on the name of the Entity <c>Dog</c>, the last type in the source. A library's source is also
