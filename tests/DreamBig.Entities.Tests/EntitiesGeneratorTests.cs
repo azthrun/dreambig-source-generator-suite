@@ -2586,6 +2586,10 @@ public sealed class EntitiesGeneratorTests
     [InlineData("", ", IdType = typeof(long)", "public bool Equals(string text) => false; public static bool Equals(Target? a, Target? b) => false; public int GetHashCode(int seed) => seed; public bool Equals<T>(T value, int x) => false;", "long", "1", "2")]
     [InlineData("", ", IdType = typeof(long)", "public static bool operator ==(Target? a, int b) => false; public static bool operator !=(Target? a, int b) => true;", "long", "1", "2")]
     [InlineData("internal class Base { private bool Equals(Target? other) => false; } internal partial class Target : Base { }", ", IdType = typeof(long)", "", "long", "1", "2")]
+    [InlineData("internal partial class Target : System.IEquatable<string> { bool System.IEquatable<string>.Equals(string? other) => false; }", ", IdType = typeof(long)", "", "long", "1", "2")]
+    [InlineData("", ", IdType = typeof(long)", "public bool Equals<T>(Target? other) => false;", "long", "1", "2")]
+    [InlineData("", ", IdType = typeof(long)", "public int GetHashCode<T>() => 1;", "long", "1", "2")]
+    [InlineData("", ", IdType = typeof(long)", "public bool Equals(in Target? other) => false;", "long", "1", "2")]
     public void Id_equality_compares_by_Id_and_unsaved_Entities_by_reference(string header, string settings, string member, string idType, string one, string two)
     {
         var source = $"{header}\n/// <summary>An Entity.</summary>\n[DreamBig.Entities.Entity(UseIdEquality = true{settings})]\ninternal partial class Target {{ {member} }}\n"
@@ -2784,6 +2788,7 @@ public sealed class EntitiesGeneratorTests
     [InlineData("internal partial class Target { public override bool Equals(object? obj) => true; public override int GetHashCode() => 1; }", "'Equals', 'GetHashCode'")]
     [InlineData("internal partial class Target { public override int GetHashCode() => 1; }", "'GetHashCode'")]
     [InlineData("internal partial class Target { public bool Equals(Target? other) => true; }", "'Equals'")]
+    [InlineData("internal partial class Target { public new bool Equals(dynamic? other) => true; }", "'Equals'")]
     [InlineData("internal partial class Target : System.IEquatable<Target> { bool System.IEquatable<Target>.Equals(Target? other) => true; }", "'Equals'")]
     [InlineData("#pragma warning disable CS0660, CS0661\ninternal partial class Target { public static bool operator ==(Target? a, Target? b) => true; public static bool operator !=(Target? a, Target? b) => false; }", "'==', '!='")]
     [InlineData("internal abstract partial class Target { public abstract override int GetHashCode(); }", "'GetHashCode'")]
@@ -2792,6 +2797,8 @@ public sealed class EntitiesGeneratorTests
     // Inherited from a base class that is no Entity; the sealed one could not even be overridden.
     [InlineData("internal partial class Target : Base { } internal class Base { public sealed override bool Equals(object? obj) => true; public sealed override int GetHashCode() => 1; }", "'Equals', 'GetHashCode'")]
     [InlineData("internal partial class Target : Base<Target> { } internal class Base<T> { public virtual bool Equals(T? other) => true; }", "'Equals'")]
+    // Abstract, but newly declared: unlike an abstract override, it is not a method the generated one overrides.
+    [InlineData("internal abstract partial class Target : Base<Target> { } internal abstract class Base<T> { public abstract bool Equals(T? other); }", "'Equals'")]
     [InlineData("internal partial class Target : Base<Target> { } internal class Base<T> : System.IEquatable<T> { bool System.IEquatable<T>.Equals(T? other) => true; }", "'Equals'")]
     public void Reports_DBENT014_on_an_Entity_with_its_own_equality_and_keeps_it(string declaration, string members)
     {

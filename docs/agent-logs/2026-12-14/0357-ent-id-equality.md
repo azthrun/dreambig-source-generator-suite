@@ -11,6 +11,7 @@ Implement #22: an opt-in `UseIdEquality` that gives the root Entity of a hierarc
 - Tests through the existing harness, written first; snapshot 4; README section; `GLOSSARY.md` defines Id equality.
 - F1 (review fixes): the generated docs of `==` and `!=` mention unsaved Entities; the DBENT014 page and the `FindOwn` doc say exactly which inherited members count; the README and `UseIdEquality` docs say how Ids are compared.
 - F2 (review fixes): tests for what `FindOwn` counts and does not count, each checked by a mutation that the suite missed before, and for an edit in another file; the DBENT013 page covers `UseId = false` from the Entity defaults; a local function no longer shares the name of the type `IdEquality`.
+- F3 (review fix): six more test rows for what `FindOwn` counts (a newly declared abstract `Equals(T)` in a base class, `Equals(dynamic)`) and does not count (an explicit `IEquatable<string>`, generic `Equals` and `GetHashCode`, `Equals(in T)`), each checked by a mutation. `Equals<T>(T value)` has no row: it wins the probe's `Equals(object)` calls, so the probe cannot compare through it.
 
 ## Decisions
 
