@@ -11,12 +11,12 @@ internal static class Diagnostics
 {
     private const string HelpLinkBase = "https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/";
 
-    // DBENT001, DBENT004 to DBENT007, DBENT009 and DBENT011 each have two descriptors that differ only in their message: DBENT001 and
-    // DBENT004 one for the Entity and one for a containing type, DBENT005 to DBENT007 one for the Entity and one for the
-    // Entity defaults, DBENT009 one for a member of another type and one for a member that cannot be set,
-    // DBENT011 one for a Member group and one for Id equality.
-    // Everything else the two share comes from these consts, so they cannot drift apart. (Release tracking needs each
-    // descriptor created with constant arguments in place, so a shared factory method would hide the rule from it.)
+    // DBENT001, DBENT004 to DBENT007, DBENT009 and DBENT011 each have two descriptors that differ only in their message:
+    // DBENT001 and DBENT004 one for the Entity and one for a containing type, DBENT005 to DBENT007 one for the Entity and
+    // one for the Entity defaults, DBENT009 one for a member of another type and one for a member that cannot be set,
+    // DBENT011 one for a Member group and one for Id equality. Everything else the two share comes from these consts, so
+    // they cannot drift apart. (Release tracking needs each descriptor created with constant arguments in place, so a
+    // shared factory method would hide the rule from it.)
     private const string NoEffectId = "DBENT011";
     private const string NoEffectTitle = "A setting on a derived Entity has no effect";
     private const string NoEffectCategory = "Usage";

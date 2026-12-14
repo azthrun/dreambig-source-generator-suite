@@ -23,7 +23,7 @@ Id equality compares two Entities by the `Id` from the Identity Member group. Wi
 
 Do one of these:
 
-- Remove `UseId = false`, so that the Entity gets an `Id`. To use a key the Entity already has, give `Id` that type and name, such as `[Entity(UseIdEquality = true, IdType = typeof(long), IdName = "Number")]`. Your own member then takes the place of the generated one, with a warning ([DBENT008](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT008.md)).
+- Remove `UseId = false`, so that the Entity gets an `Id`. When it comes from the Entity defaults, set `UseId = true` on the Entity instead. To use a key the Entity already has, give `Id` that type and name, such as `[Entity(UseIdEquality = true, IdType = typeof(long), IdName = "Number")]`. Your own member then takes the place of the generated one, with a warning ([DBENT008](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT008.md)).
 - Switch Id equality off for the Entity, such as for a join table with a composite key, and write its equality yourself if it needs one:
 
   ```csharp

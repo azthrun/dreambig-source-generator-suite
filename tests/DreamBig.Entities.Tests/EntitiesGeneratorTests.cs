@@ -2584,6 +2584,8 @@ public sealed class EntitiesGeneratorTests
     [InlineData("", ", IdType = typeof(long)", "private long _key; long DreamBig.Entities.IHasId<long>.Id { get => _key; set => _key = value; }", "long", "1", "2")]
     // Members that look like the generated ones but leave room for them.
     [InlineData("", ", IdType = typeof(long)", "public bool Equals(string text) => false; public static bool Equals(Target? a, Target? b) => false; public int GetHashCode(int seed) => seed; public bool Equals<T>(T value, int x) => false;", "long", "1", "2")]
+    [InlineData("", ", IdType = typeof(long)", "public static bool operator ==(Target? a, int b) => false; public static bool operator !=(Target? a, int b) => true;", "long", "1", "2")]
+    [InlineData("internal class Base { private bool Equals(Target? other) => false; } internal partial class Target : Base { }", ", IdType = typeof(long)", "", "long", "1", "2")]
     public void Id_equality_compares_by_Id_and_unsaved_Entities_by_reference(string header, string settings, string member, string idType, string one, string two)
     {
         var source = $"{header}\n/// <summary>An Entity.</summary>\n[DreamBig.Entities.Entity(UseIdEquality = true{settings})]\ninternal partial class Target {{ {member} }}\n"
@@ -2784,9 +2786,13 @@ public sealed class EntitiesGeneratorTests
     [InlineData("internal partial class Target { public bool Equals(Target? other) => true; }", "'Equals'")]
     [InlineData("internal partial class Target : System.IEquatable<Target> { bool System.IEquatable<Target>.Equals(Target? other) => true; }", "'Equals'")]
     [InlineData("#pragma warning disable CS0660, CS0661\ninternal partial class Target { public static bool operator ==(Target? a, Target? b) => true; public static bool operator !=(Target? a, Target? b) => false; }", "'==', '!='")]
+    [InlineData("internal abstract partial class Target { public abstract override int GetHashCode(); }", "'GetHashCode'")]
+    // No methods, but they leave no room for the generated ones.
+    [InlineData("internal partial class Target { public new bool Equals => true; public new int GetHashCode => 1; }", "'Equals', 'GetHashCode'")]
     // Inherited from a base class that is no Entity; the sealed one could not even be overridden.
     [InlineData("internal partial class Target : Base { } internal class Base { public sealed override bool Equals(object? obj) => true; public sealed override int GetHashCode() => 1; }", "'Equals', 'GetHashCode'")]
     [InlineData("internal partial class Target : Base<Target> { } internal class Base<T> { public virtual bool Equals(T? other) => true; }", "'Equals'")]
+    [InlineData("internal partial class Target : Base<Target> { } internal class Base<T> : System.IEquatable<T> { bool System.IEquatable<T>.Equals(T? other) => true; }", "'Equals'")]
     public void Reports_DBENT014_on_an_Entity_with_its_own_equality_and_keeps_it(string declaration, string members)
     {
         var source = $"[DreamBig.Entities.Entity(UseIdEquality = true)]\n{declaration}";
@@ -2804,19 +2810,41 @@ public sealed class EntitiesGeneratorTests
     }
 
     /// <summary>An abstract one is no implementation to keep: the generated one is what the base class asks for.</summary>
-    [Fact]
-    public void Id_equality_implements_the_abstract_Equals_and_GetHashCode_of_a_base_class()
+    [Theory]
+    [InlineData("internal abstract class Base {")]
+    // What is above the abstract one has code, but the Entity cannot reach it.
+    [InlineData("internal class Top { public override bool Equals(object? obj) => true; public override int GetHashCode() => 1; } internal abstract class Base : Top {")]
+    public void Id_equality_implements_the_abstract_Equals_and_GetHashCode_of_a_base_class(string baseClass)
     {
-        const string Source = """
-            internal abstract class Base { public abstract override bool Equals(object? obj); public abstract override int GetHashCode(); }
+        var source = $$"""
+            {{baseClass}} public abstract override bool Equals(object? obj); public abstract override int GetHashCode(); }
             [DreamBig.Entities.Entity(UseIdEquality = true, IdType = typeof(long))] internal partial class Target : Base { }
             """;
 
-        var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(Source + EqualityProbe.Replace("ID", "long", StringComparison.Ordinal).Replace("ONE", "1", StringComparison.Ordinal).Replace("TWO", "2", StringComparison.Ordinal)));
+        var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(source + EqualityProbe.Replace("ID", "long", StringComparison.Ordinal).Replace("ONE", "1", StringComparison.Ordinal).Replace("TWO", "2", StringComparison.Ordinal)));
 
         Assert.Empty(diagnostics);
         Assert.Empty(GeneratorHarness.Problems(output));
         Assert.Equal(ExpectedEquality, GeneratorHarness.Invoke(output, "Probe", "Run"));
+    }
+
+    /// <summary>The equality that is in the way can appear in a file that does not have the <c>[Entity]</c>.</summary>
+    [Theory]
+    [InlineData("internal partial class Target { HASH } internal class Base { }")]
+    [InlineData("internal partial class Target { } internal class Base { HASH }")]
+    public void An_edit_in_another_file_that_adds_an_equality_regenerates_the_Entity_without_Id_equality(string other)
+    {
+        const string Entity = "[DreamBig.Entities.Entity(UseIdEquality = true)] internal partial class Target : Base { }";
+        var compilation = GeneratorHarness.Compile(Entity, other.Replace("HASH", "", StringComparison.Ordinal));
+        var driver = GeneratorHarness.Driver().RunGeneratorsAndUpdateCompilation(compilation, out var before, out _, TestContext.Current.CancellationToken);
+        Assert.Equal(EqualityMembers, EqualityOf(before.GetTypeByMetadataName("Target")!));
+
+        var edited = GeneratorHarness.Compile(Entity, other.Replace("HASH", "public override int GetHashCode() => 1;", StringComparison.Ordinal));
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation.ReplaceSyntaxTree(compilation.SyntaxTrees[1], edited.SyntaxTrees[1]), out var output, out var diagnostics, TestContext.Current.CancellationToken);
+
+        Assert.Equal("DBENT014", Assert.Single(diagnostics).Id);
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.DoesNotContain("Equals", Assert.Single(driver.GetRunResult().GeneratedTrees).ToString(), StringComparison.Ordinal);
     }
 
     [Fact]
