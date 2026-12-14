@@ -2226,6 +2226,39 @@ public sealed class EntitiesGeneratorTests
     }
 
     /// <summary>
+    /// A type of the project with the same name must not take the place of a missing one in the global namespace, also
+    /// when the missing type is only a part of the setting's type.
+    /// </summary>
+    [Theory]
+    [InlineData("G", "global::G?")]
+    [InlineData("G[]", "global::G[]?")]
+    [InlineData("V?", "global::V?")]
+    [InlineData("G.Nested", "global::G.Nested?")]
+    [InlineData("Generic<G>", "global::Generic<global::G>?")]
+    [InlineData("(G, int[])", "(global::G, int[])?")]
+    [InlineData("System.Collections.Generic.Dictionary<string, Staff.Who>", "global::System.Collections.Generic.Dictionary<string, global::Staff.Who>?")]
+    [InlineData("System.Collections.Generic.List<G>.Enumerator", "global::System.Collections.Generic.List<global::G>.Enumerator?")]
+    public void A_missing_type_of_the_base_Entity_is_never_taken_from_the_project(string actorType, string expected)
+    {
+        const string Types = "public class G { public class Nested; } public struct V; public class Generic<T>;";
+        var staff = GeneratorHarness.EmitLibrary($"#pragma warning disable CS1591\n{Types} namespace Staff {{ public class Who; }}", "Staff");
+        var library = GeneratorHarness.EmitLibrary($"#pragma warning disable CS1591\n[DreamBig.Entities.Entity(ActorType = typeof({actorType}))] public partial class Animal;", "Library", staff);
+        var source = $"#pragma warning disable CS1591\nnamespace App {{ {Types} namespace Staff {{ public class Who; }} [DreamBig.Entities.Entity(UseSoftDelete = true)] public partial class Dog : Animal; }}";
+        var compilation = GeneratorHarness.Compile(source).AddReferences(MetadataReference.CreateFromImage(library));
+
+        var (missing, missingDiagnostics, _) = GeneratorHarness.Run(compilation);
+        Assert.Empty(missingDiagnostics);
+        Assert.Contains($" {expected} DeletedBy ", missing.SyntaxTrees.Last().ToString(), StringComparison.Ordinal);
+        var problems = GeneratorHarness.Problems(missing).ToList();
+        Assert.NotEmpty(problems);
+        Assert.All(problems, problem => Assert.Equal("CS0400", problem.Id));
+
+        var (complete, completeDiagnostics, _) = GeneratorHarness.Run(compilation.AddReferences(MetadataReference.CreateFromImage(staff)));
+        Assert.Empty(completeDiagnostics);
+        Assert.Empty(GeneratorHarness.Problems(complete));
+    }
+
+    /// <summary>
     /// A setting of the base Entity that is itself an error counts as not set and gives nothing to conflict with. The
     /// base Entity is not generated, but the derived one gets the Member groups it adds.
     /// </summary>

@@ -13,16 +13,22 @@ internal static class TypeNames
         .AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
 
     /// <summary>
-    /// The type in <see cref="TypeFormat"/>, except that <c>nint</c> and <c>nuint</c> become their full names: they need
-    /// C# 9, and Roslyn writes <see cref="System.IntPtr"/> and <see cref="System.UIntPtr"/> that way whatever the format.
+    /// The type in <see cref="TypeFormat"/>, except for two things Roslyn does whatever the format. It writes
+    /// <see cref="System.IntPtr"/> and <see cref="System.UIntPtr"/> as <c>nint</c> and <c>nuint</c>, which need C# 9, so
+    /// they become their full names. It leaves <c>global::</c> out before a missing type in the global namespace, where
+    /// another type with that name could take its place, so that is added.
     /// </summary>
-    public static string Display(ITypeSymbol type) =>
-        string.Concat(type.ToDisplayParts(TypeFormat).Select(part => (part.Kind, part.ToString()) switch
+    public static string Display(ITypeSymbol type)
+    {
+        var parts = type.ToDisplayParts(TypeFormat);
+        return string.Concat(parts.Select((part, i) => (part.Kind, part.ToString()) switch
         {
             (SymbolDisplayPartKind.Keyword, "nint") => "global::System.IntPtr",
             (SymbolDisplayPartKind.Keyword, "nuint") => "global::System.UIntPtr",
+            var (_, text) when IsMissingGlobalType(part.Symbol) && (i == 0 || parts[i - 1].ToString() != "::") => "global::" + text,
             var (_, text) => text,
         }));
+    }
 
     /// <summary>
     /// The type of a member that a new Entity has no value for yet. The generated members have no initialiser, so a
@@ -63,4 +69,7 @@ internal static class TypeNames
             named.TypeArguments.Any(HasMissingType) || (named.ContainingType is { } containing && HasMissingType(containing)),
         _ => false,
     };
+
+    private static bool IsMissingGlobalType(ISymbol? symbol) =>
+        symbol is INamedTypeSymbol { TypeKind: TypeKind.Error, ContainingType: null, ContainingNamespace.IsGlobalNamespace: true };
 }

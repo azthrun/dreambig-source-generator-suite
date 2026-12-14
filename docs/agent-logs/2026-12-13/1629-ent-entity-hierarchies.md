@@ -11,6 +11,7 @@ Implement #21: an Entity that derives from another Entity, also one in a referen
 - Tests through the existing harness, which can now build a library from source; snapshot 5; README section.
 - F1 (review fixes): a base Entity's own member that the derived one cannot access no longer counts as generated; a base setting that is invalid or names a missing type counts as not set and gives no DBENT010; types are compared by an identity made from the symbol; docs say "from or through" a base Entity for DBENT008.
 - F2 (review fixes): `ActorType` `int` and `int?` no longer conflict; a base setting in a referenced assembly keeps a type the project cannot see, instead of silently becoming the built-in; the DBENT010 test asserts the path and help page; the "identity" of a type is now its comparison key, since Identity is a Member group.
+- F3 (review fix): a missing type in the global namespace, also inside another type, is written with `global::`, which Roslyn leaves out; before, a type of the project with the same name silently took its place.
 
 ## Decisions
 
