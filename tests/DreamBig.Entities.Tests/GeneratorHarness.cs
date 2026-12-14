@@ -74,6 +74,19 @@ internal static class GeneratorHarness
         return assembly.ToArray();
     }
 
+    /// <summary>
+    /// The two ways a Consumer project references a library without Entities: as a package, and as a project in an IDE,
+    /// where the library's members have a location in its source. <paramref name="references"/> are what it references itself.
+    /// </summary>
+    public static MetadataReference[] LibraryReferences(string source, params MetadataReference[] references)
+    {
+        var library = Compile(source).WithAssemblyName("Library").AddReferences(references);
+        Assert.Empty(Problems(library));
+        using var image = new MemoryStream();
+        Assert.True(library.Emit(image, cancellationToken: TestContext.Current.CancellationToken).Success);
+        return [MetadataReference.CreateFromImage(image.ToArray()), library.ToMetadataReference()];
+    }
+
     /// <summary>Compiler warnings and errors of the compilation, generated code included.</summary>
     public static IEnumerable<Diagnostic> Problems(Compilation compilation) =>
         compilation.GetDiagnostics(TestContext.Current.CancellationToken).Where(d => d.Severity >= DiagnosticSeverity.Warning);

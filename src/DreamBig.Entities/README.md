@@ -287,7 +287,7 @@ receipt.CreatedBy = "alice";                              // error CS0272: the s
 When the Entity already has a member with the name of a generated one, its own or inherited from a base class, yours is kept:
 
 - **Same type:** the member is not generated, and the interface reads and sets yours. A warning lists every such member ([DBENT008](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT008.md)), except those inherited from or through a base class that is [itself an Entity](#entity-hierarchies).
-- **Another type, or a member that cannot be set** (such as `{ get; init; }`): an error on your member ([DBENT009](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT009.md)), and the Entity does not implement that Member group's interface.
+- **Another type, or a member that cannot be set** (such as `{ get; init; }`): an error on your member, or on the Entity's name when the member comes from another assembly ([DBENT009](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT009.md)), and the Entity does not implement that Member group's interface.
 
 ```csharp
 // Id is this one; CreatedAt, UpdatedAt, CreatedBy and UpdatedBy are generated.

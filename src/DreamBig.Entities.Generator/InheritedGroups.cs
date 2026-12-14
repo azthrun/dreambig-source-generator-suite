@@ -120,11 +120,32 @@ internal sealed class InheritedGroups
         LocationInfo LocationOf(string setting) => target.SettingLocations.First(candidate => candidate.Setting == setting).Location;
     }
 
+    /// <summary>
+    /// Whether the type setting that decides the type of a member the Entity gets does not compile, so that the type is
+    /// only a fallback. A base Entity decides the types it shares with a group that only the Entity has.
+    /// </summary>
+    /// <param name="target">The Entity.</param>
+    /// <param name="setting">The setting, from <see cref="MemberGroup.TypeSettingOf"/>.</param>
+    public bool IsTypeUnusable(EntityTarget target, string setting)
+    {
+        var owner = setting switch
+        {
+            DeclaredSettings.TimestampTypeSetting => OwnerOf(MemberGroup.Timestamps, MemberGroup.SoftDelete),
+            DeclaredSettings.ActorTypeSetting => OwnerOf(MemberGroup.Actor),
+
+            // Only one group has the type, and the Entity would not get that group if a base Entity had it.
+            _ => null,
+        };
+
+        return owner is null ? HasUnusable(target.Settings, _defaults, setting) : HasUnusable(owner, setting);
+    }
+
     /// <summary>The base Entity that has the first of the given groups in the hierarchy, or <see langword="null"/> when none has one.</summary>
     private BaseEntity? OwnerOf(params string[] interfaces) => _groups.FirstOrDefault(group => interfaces.Contains(group.Interface)).Owner;
 
     /// <summary>Whether the base Entity's value for the setting, its own or from the Entity defaults it has, counts as not set.</summary>
-    private bool HasUnusable(BaseEntity entity, string setting) =>
-        entity.Settings.Unusable.Contains(setting)
-        || (!entity.Settings.Sets(setting) && (entity.AssemblyDefaults ?? _defaults).Unusable.Contains(setting));
+    private bool HasUnusable(BaseEntity entity, string setting) => HasUnusable(entity.Settings, entity.AssemblyDefaults ?? _defaults, setting);
+
+    private static bool HasUnusable(DeclaredSettings own, DeclaredSettings defaults, string setting) =>
+        own.Unusable.Contains(setting) || (!own.Sets(setting) && defaults.Unusable.Contains(setting));
 }

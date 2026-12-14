@@ -11,10 +11,11 @@ namespace DreamBig.Entities.Generator;
 /// <param name="Use">What the generated code can do with the member.</param>
 /// <param name="Type">The type of a property or field, as the generated code writes it; <see langword="null"/> for any other member.</param>
 /// <param name="NullableType">The nullable form of a reference type, or <see langword="null"/>.</param>
+/// <param name="HasMissingType">Whether <paramref name="Type"/> is, or is built from, a type that does not exist, also when <paramref name="Use"/> is known.</param>
 /// <param name="IsObsolete">Whether using the member, or an accessor of it, gives the Consumer's own warning or error that it is obsolete.</param>
 /// <param name="IsFromBaseEntity">Whether the member is inherited through a base class that is itself an Entity, where taking the place of a generated member is no surprise to warn about.</param>
 /// <param name="Location">The member's name in the Consumer's code, or <see langword="null"/> when it is generated or comes from a referenced assembly.</param>
-internal sealed record ConsumerMember(string Name, ConsumerMemberUse Use, string? Type, string? NullableType, bool IsObsolete, bool IsFromBaseEntity, LocationInfo? Location)
+internal sealed record ConsumerMember(string Name, ConsumerMemberUse Use, string? Type, string? NullableType, bool HasMissingType, bool IsObsolete, bool IsFromBaseEntity, LocationInfo? Location)
 {
     /// <summary>
     /// A member generated for a base Entity, as a derived Entity sees it. <see cref="FindAll"/> finds it only when the
@@ -30,6 +31,7 @@ internal sealed record ConsumerMember(string Name, ConsumerMemberUse Use, string
         },
         member.Type,
         NullableType: null,
+        HasMissingType: false,
         IsObsolete: false,
         IsFromBaseEntity: true,
         Location: null);
@@ -99,7 +101,8 @@ internal sealed record ConsumerMember(string Name, ConsumerMemberUse Use, string
                 _ => (null, ConsumerMemberUse.None),
             };
 
-            if (isMissingTypeReported && type is not null && TypeNames.HasMissingType(type))
+            var hasMissingType = type is not null && TypeNames.HasMissingType(type);
+            if (hasMissingType && isMissingTypeReported)
             {
                 use = ConsumerMemberUse.Unknown;
             }
@@ -111,6 +114,7 @@ internal sealed record ConsumerMember(string Name, ConsumerMemberUse Use, string
                 use,
                 type is null ? null : TypeNames.Display(type),
                 type is { IsReferenceType: true } ? TypeNames.Nullable(type) : null,
+                hasMissingType,
                 IsMarkedObsolete(member),
                 isFromBaseEntity,
                 location is null ? null : LocationInfo.From(location));

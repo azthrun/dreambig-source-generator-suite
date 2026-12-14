@@ -87,7 +87,11 @@ internal sealed record EntityPart(
                 else
                 {
                     implementsInterface = false;
-                    if (existing.Use != ConsumerMemberUse.Unknown)
+
+                    // With a missing type on both sides the generated member's type is only a fallback, and the compiler
+                    // already reports the setting.
+                    var isTypeUnknown = existing.HasMissingType && group.TypeSettingOf(member) is { } setting && inherited.IsTypeUnusable(target, setting);
+                    if (existing.Use != ConsumerMemberUse.Unknown && !isTypeUnknown)
                     {
                         problems.Add(CannotStandIn(target, existing, member));
                     }

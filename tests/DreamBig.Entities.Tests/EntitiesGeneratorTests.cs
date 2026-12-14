@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using DreamBig.Entities.Generator;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -2464,22 +2465,18 @@ public sealed class EntitiesGeneratorTests
     [InlineData("public Staff.Who? Id { get; set; }", "UseIdEquality = true", "IHasId")]
     public void An_inherited_member_whose_type_is_in_an_assembly_that_is_not_referenced_is_reported(string member, string settings, string lostInterface)
     {
-        var staff = MetadataReference.CreateFromImage(GeneratorHarness.EmitLibrary("#pragma warning disable CS1591\nnamespace Staff { public class Who; }", "Staff"));
-        var library = GeneratorHarness.Compile($"#pragma warning disable CS1591\npublic class ThatBase {{ {member} }}").WithAssemblyName("Library").AddReferences(staff);
-        Assert.Empty(GeneratorHarness.Problems(library));
-        using var image = new MemoryStream();
-        Assert.True(library.Emit(image, cancellationToken: TestContext.Current.CancellationToken).Success);
+        var staff = MetadataReference.CreateFromImage(GeneratorHarness.EmitLibrary(StaffSource, "Staff"));
         var source = $"#pragma warning disable CS1591\n[DreamBig.Entities.Entity({settings})] public partial class Dog : ThatBase;";
 
-        // A package, and a project reference in an IDE, where the library's members have a location in its source.
-        foreach (var reference in new MetadataReference[] { MetadataReference.CreateFromImage(image.ToArray()), library.ToMetadataReference() })
+        foreach (var reference in GeneratorHarness.LibraryReferences($"#pragma warning disable CS1591\npublic class ThatBase {{ {member} }}", staff))
         {
             foreach (var references in new[] { new[] { reference }, [reference, staff] })
             {
                 var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(source).AddReferences(references));
 
-                Assert.Equal(["DBENT009 Dog"], Reported(diagnostics, source));
-                Assert.Contains("Who", diagnostics[0].GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+                var diagnostic = Assert.Single(diagnostics);
+                AssertReportedOnDog(diagnostic, source);
+                Assert.Contains("Who", diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
                 Assert.Empty(GeneratorHarness.Problems(output));
                 Assert.DoesNotContain(output.GetTypeByMetadataName("Dog")!.AllInterfaces, candidate => candidate.Name == lostInterface);
             }
@@ -2500,16 +2497,12 @@ public sealed class EntitiesGeneratorTests
     [InlineData("", "Plain<Missing>")]
     public void An_inherited_member_whose_missing_type_is_written_in_the_project_is_reported_only_by_the_compiler(string settings, string baseClass)
     {
-        var library = GeneratorHarness.Compile(
-            """
+        const string Library = """
             #pragma warning disable CS1591
             public class ThatBase<T> { public T? Id { get; set; } }
             public class ThatActorBase<T> { public T? DeletedBy { get; set; } }
             public class ThatOuter<T> { public class Base { public T? Id { get; set; } } }
-            """).WithAssemblyName("Library");
-        Assert.Empty(GeneratorHarness.Problems(library));
-        using var image = new MemoryStream();
-        Assert.True(library.Emit(image, cancellationToken: TestContext.Current.CancellationToken).Success);
+            """;
         var plain = baseClass switch
         {
             "Plain" => "public class Plain : ThatBase<Missing>;",
@@ -2518,7 +2511,7 @@ public sealed class EntitiesGeneratorTests
         };
         var source = $"#pragma warning disable CS1591\n{plain}\n[DreamBig.Entities.Entity({settings})] public partial class Dog : {baseClass};";
 
-        foreach (var reference in new MetadataReference[] { MetadataReference.CreateFromImage(image.ToArray()), library.ToMetadataReference() })
+        foreach (var reference in GeneratorHarness.LibraryReferences(Library))
         {
             var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(source).AddReferences(reference));
 
@@ -2534,18 +2527,66 @@ public sealed class EntitiesGeneratorTests
     [Fact]
     public void An_inherited_member_whose_missing_type_is_written_in_a_library_is_reported()
     {
-        var staff = GeneratorHarness.EmitLibrary("#pragma warning disable CS1591\nnamespace Staff { public class Who; }", "Staff");
-        var library = GeneratorHarness.EmitLibrary(
-            "#pragma warning disable CS1591\npublic class ThatBase<T> { public T? Id { get; set; } } public class Mid : ThatBase<Staff.Who>;",
-            "Library",
-            staff);
+        var staff = MetadataReference.CreateFromImage(GeneratorHarness.EmitLibrary(StaffSource, "Staff"));
+        const string Library = "#pragma warning disable CS1591\npublic class ThatBase<T> { public T? Id { get; set; } } public class Mid : ThatBase<Staff.Who>;";
         const string Source = "#pragma warning disable CS1591\n[DreamBig.Entities.Entity] public partial class Dog : Mid;";
 
-        var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(Source).AddReferences(MetadataReference.CreateFromImage(library)));
+        foreach (var reference in GeneratorHarness.LibraryReferences(Library, staff))
+        {
+            var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(Source).AddReferences(reference));
 
-        Assert.Equal(["DBENT009 Dog"], Reported(diagnostics, Source));
-        Assert.Contains("Who", diagnostics[0].GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
-        Assert.Equal("CS0012", Assert.Single(GeneratorHarness.Problems(output)).Id);
+            var diagnostic = Assert.Single(diagnostics);
+            AssertReportedOnDog(diagnostic, Source);
+            Assert.Contains("Who", diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+            Assert.Equal("CS0012", Assert.Single(GeneratorHarness.Problems(output)).Id);
+        }
+    }
+
+    /// <summary>
+    /// When the setting for the generated member's type has a missing type too, that type is not known, so there is
+    /// nothing to compare the inherited member with. The compiler reports the setting.
+    /// </summary>
+    [Theory]
+    [InlineData("Staff.Who? DeletedBy", "[Entity(UseSoftDelete = true, ActorType = typeof(Staff.Who))] public partial class Dog : ThatBase;")]
+    [InlineData("Staff.Who? DeletedBy", "[Entity(UseSoftDelete = true, ActorType = typeof(Who))] public partial class Dog : ThatBase;", "using Staff;")]
+    [InlineData("Loner? DeletedBy", "[Entity(UseSoftDelete = true, ActorType = typeof(Loner))] public partial class Dog : ThatBase;")]
+    [InlineData("System.Collections.Generic.List<Staff.Who>? DeletedBy", "[Entity(UseSoftDelete = true, ActorType = typeof(System.Collections.Generic.List<Staff.Who>))] public partial class Dog : ThatBase;")]
+    [InlineData("Staff.Who? CreatedBy", "[Entity(ActorType = typeof(Staff.Who))] public partial class Dog : ThatBase;")]
+    [InlineData("Staff.Who? Id", "[Entity(IdType = typeof(Staff.Who))] public partial class Dog : ThatBase;")]
+    [InlineData("Staff.Who? UpdatedAt", "[Entity(TimestampType = typeof(Staff.Who))] public partial class Dog : ThatBase;")]
+    [InlineData("Staff.Who? DeletedAt", "[Entity(UseSoftDelete = true, TimestampType = typeof(Staff.Who))] public partial class Dog : ThatBase;")]
+    [InlineData("Staff.Who? RowVersion", "[Entity(UseConcurrencyToken = true, ConcurrencyTokenType = typeof(Staff.Who))] public partial class Dog : ThatBase;")]
+    [InlineData("Staff.Who? DeletedBy", "[Entity(UseSoftDelete = true)] public partial class Dog : ThatBase;", "[assembly: EntityDefaults(ActorType = typeof(Staff.Who))]")]
+    [InlineData("Staff.Who? DeletedBy", "[Entity(UseSoftDelete = true, ActorType = typeof(Staff.Who))] public partial class Dog : ThatBase;", "[assembly: EntityDefaults(ActorType = typeof(int))]")]
+    [InlineData("Staff.Who? DeletedBy", "[Entity(ActorType = typeof(Staff.Who))] public partial class Animal : ThatBase; [Entity(UseSoftDelete = true)] public partial class Dog : Animal;")]
+    [InlineData("Staff.Who? DeletedAt", "[Entity] public partial class Animal : ThatBase; [Entity(UseSoftDelete = true)] public partial class Dog : Animal;", "[assembly: EntityDefaults(TimestampType = typeof(Staff.Who))]")]
+    public void An_inherited_member_of_a_missing_type_is_reported_only_by_the_compiler_when_the_setting_for_it_has_one_too(string member, string entities, string top = "")
+    {
+        foreach (var (_, output, diagnostics) in RunWithUnreferencedStaff(member, entities, top))
+        {
+            Assert.Empty(diagnostics);
+            Assert.Equal(["CS0246"], GeneratorHarness.Problems(output).Select(problem => problem.Id).Distinct());
+        }
+    }
+
+    /// <summary>
+    /// A missing type in a setting that does not decide the type of the generated member changes nothing: the error on
+    /// the inherited member stays, next to the compiler's on the setting.
+    /// </summary>
+    [Theory]
+    [InlineData("Staff.Who? DeletedBy", "int?", "[Entity(UseSoftDelete = true, ActorType = typeof(int))] public partial class Dog : ThatBase;", "[assembly: EntityDefaults(ActorType = typeof(Staff.Who))]")]
+    [InlineData("Staff.Who? DeletedBy", "string?", "[Entity(UseSoftDelete = true, IdType = typeof(Staff.Who))] public partial class Dog : ThatBase;")]
+    [InlineData("Staff.Who? IsDeleted", "bool", "[Entity(UseSoftDelete = true, TimestampType = typeof(Staff.Who))] public partial class Dog : ThatBase;")]
+    [InlineData("Staff.Who? DeletedBy", "int?", "[Entity(ActorType = typeof(int))] public partial class Animal : ThatBase; [Entity(UseSoftDelete = true, ActorType = typeof(Staff.Who))] public partial class Dog : Animal;")]
+    public void An_inherited_member_of_a_missing_type_is_reported_when_another_setting_has_one(string member, string generatedType, string entities, string top = "")
+    {
+        foreach (var (source, output, diagnostics) in RunWithUnreferencedStaff(member, entities, top))
+        {
+            var diagnostic = Assert.Single(diagnostics);
+            AssertReportedOnDog(diagnostic, source);
+            Assert.Contains($"has type '{generatedType}'", diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+            Assert.Equal(["CS0246"], GeneratorHarness.Problems(output).Select(problem => problem.Id).Distinct());
+        }
     }
 
     /// <summary>
@@ -3235,6 +3276,34 @@ public sealed class EntitiesGeneratorTests
         Assert.Equal($"https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/{id}.md", diagnostic.Descriptor.HelpLinkUri);
         Assert.True(File.Exists(Path.Combine(RepoRoot(), "src", "DreamBig.Entities", "diagnostics", $"{id}.md")), $"Help page for {id} is missing.");
     }
+
+    /// <summary>
+    /// Asserts DBENT009 on the name of the Entity <c>Dog</c>, the last type in the source. A library's source is also
+    /// <c>Source0.cs</c>; the position tells the two apart.
+    /// </summary>
+    private static void AssertReportedOnDog(Diagnostic diagnostic, string source)
+    {
+        var before = source[..(source.LastIndexOf("class Dog", StringComparison.Ordinal) + "class ".Length)];
+        AssertReported(diagnostic, "DBENT009", source, "Dog", before.Count(character => character == '\n'), before.Length - before.LastIndexOf('\n') - 1);
+    }
+
+    /// <summary>
+    /// Runs the generator for Entities below a library's class <c>ThatBase</c> that has the given property, whose type is
+    /// in an assembly the project does not reference, once for each way to reference the library.
+    /// </summary>
+    private static IEnumerable<(string Source, Compilation Output, ImmutableArray<Diagnostic> Diagnostics)> RunWithUnreferencedStaff(string property, string entities, string top)
+    {
+        var staff = MetadataReference.CreateFromImage(GeneratorHarness.EmitLibrary(StaffSource, "Staff"));
+        var source = $"#pragma warning disable CS1591\nusing DreamBig.Entities;\n{top}\n{entities}";
+        foreach (var reference in GeneratorHarness.LibraryReferences($"#pragma warning disable CS1591\npublic class ThatBase {{ public {property} {{ get; set; }} }}", staff))
+        {
+            var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(source).AddReferences(reference));
+            yield return (source, output, diagnostics);
+        }
+    }
+
+    /// <summary>The assembly that a library references and the project does not.</summary>
+    private const string StaffSource = "#pragma warning disable CS1591\npublic class Loner; namespace Staff { public class Who; }";
 
     /// <summary>Each diagnostic as its ID and the source text it covers, in a stable order.</summary>
     private static IEnumerable<string> Reported(IEnumerable<Diagnostic> diagnostics, string source) =>

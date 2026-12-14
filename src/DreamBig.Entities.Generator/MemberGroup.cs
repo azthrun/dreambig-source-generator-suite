@@ -25,6 +25,17 @@ internal sealed record MemberGroup(string Interface, string TypeParameter, strin
     /// <summary>What tells whether an interface of the Entity is this one to C#; see <see cref="ListedInterface"/>.</summary>
     public string Key => $"{Interface}<{TypeArgumentKey}>";
 
+    /// <summary>The setting that gives the type of one of the group's members, or <see langword="null"/> for <c>IsDeleted</c>, which is always a <c>bool</c>.</summary>
+    public string? TypeSettingOf(MemberSpec member) => Interface switch
+    {
+        Identity => DeclaredSettings.IdTypeSetting,
+        Timestamps => DeclaredSettings.TimestampTypeSetting,
+        SoftDelete => member.InterfaceName == "IsDeleted" ? null : DeclaredSettings.TimestampTypeSetting,
+        Actor or DeletionActor => DeclaredSettings.ActorTypeSetting,
+        ConcurrencyToken => DeclaredSettings.ConcurrencyTokenTypeSetting,
+        _ => throw new InvalidOperationException($"No setting is known for the interface {Interface}."),
+    };
+
     /// <summary>
     /// The group with the nullability that the Entity already has the interface with. Its members keep their types, so
     /// the interface can then return <see langword="null"/> for a type that does not allow it.
