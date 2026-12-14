@@ -2063,20 +2063,12 @@ public sealed class EntitiesGeneratorTests
         Assert.Empty(GeneratorHarness.Problems(output));
     }
 
-    [Fact]
-    public void A_Consumer_member_whose_type_does_not_exist_is_reported_only_by_the_compiler()
+    [Theory]
+    [InlineData("[DreamBig.Entities.Entity] public partial class Target { public Missing Id { get; set; } }")]
+    [InlineData("public class Plain { public Missing Id { get; set; } } [DreamBig.Entities.Entity] public partial class Target : Plain;")]
+    public void A_Consumer_member_whose_type_does_not_exist_is_reported_only_by_the_compiler(string source)
     {
-        const string Source = """
-            /// <summary>An Entity.</summary>
-            [DreamBig.Entities.Entity]
-            public partial class Target
-            {
-                /// <summary>A member with a missing type.</summary>
-                public Missing Id { get; set; }
-            }
-            """;
-
-        var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(Source));
+        var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile($"#pragma warning disable CS1591\n{source}"));
 
         Assert.Empty(diagnostics);
         Assert.Equal("CS0246", Assert.Single(GeneratorHarness.Problems(output)).Id);
@@ -2457,6 +2449,71 @@ public sealed class EntitiesGeneratorTests
             var (output, diagnostics, _) = GeneratorHarness.Run(compilation);
             return (output, diagnostics);
         }
+    }
+
+    /// <summary>
+    /// The compiler does not report a missing type of a member inherited from a referenced assembly, so the generator
+    /// judges the member as it does when the type is there: it is not that of the generated member.
+    /// </summary>
+    [Theory]
+    [InlineData("public Staff.Who? DeletedBy { get; set; }", "UseSoftDelete = true", "IDeletionActorStamped")]
+    [InlineData("public Staff.Who? DeletedBy;", "UseSoftDelete = true", "IDeletionActorStamped")]
+    [InlineData("public System.Collections.Generic.List<Staff.Who>? DeletedBy { get; set; }", "UseSoftDelete = true", "IDeletionActorStamped")]
+    [InlineData("public Staff.Who? CreatedBy { get; set; }", "", "IActorStamped")]
+    [InlineData("public Staff.Who? Id { get; set; }", "", "IHasId")]
+    [InlineData("public Staff.Who? Id { get; set; }", "UseIdEquality = true", "IHasId")]
+    public void An_inherited_member_whose_type_is_in_an_assembly_that_is_not_referenced_is_reported(string member, string settings, string lostInterface)
+    {
+        var staff = MetadataReference.CreateFromImage(GeneratorHarness.EmitLibrary("#pragma warning disable CS1591\nnamespace Staff { public class Who; }", "Staff"));
+        var library = GeneratorHarness.Compile($"#pragma warning disable CS1591\npublic class ThatBase {{ {member} }}").WithAssemblyName("Library").AddReferences(staff);
+        Assert.Empty(GeneratorHarness.Problems(library));
+        using var image = new MemoryStream();
+        Assert.True(library.Emit(image, cancellationToken: TestContext.Current.CancellationToken).Success);
+        var source = $"#pragma warning disable CS1591\n[DreamBig.Entities.Entity({settings})] public partial class Dog : ThatBase;";
+
+        // A package, and a project reference in an IDE, where the library's members have a location in its source.
+        foreach (var reference in new MetadataReference[] { MetadataReference.CreateFromImage(image.ToArray()), library.ToMetadataReference() })
+        {
+            foreach (var references in new[] { new[] { reference }, [reference, staff] })
+            {
+                var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(source).AddReferences(references));
+
+                Assert.Equal(["DBENT009 Dog"], Reported(diagnostics, source));
+                Assert.Contains("Who", diagnostics[0].GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+                Assert.Empty(GeneratorHarness.Problems(output));
+                Assert.DoesNotContain(output.GetTypeByMetadataName("Dog")!.AllInterfaces, candidate => candidate.Name == lostInterface);
+            }
+        }
+    }
+
+    /// <summary>
+    /// When the missing type is also that of the generated member, the inherited member takes its place, and the compiler
+    /// reports the missing reference in the generated code.
+    /// </summary>
+    [Fact]
+    public void An_inherited_member_of_the_ActorType_that_is_not_referenced_is_reported_by_the_compiler()
+    {
+        var staff = GeneratorHarness.EmitLibrary("#pragma warning disable CS1591\nnamespace Staff { public class Who; }", "Staff");
+        var library = GeneratorHarness.EmitLibrary(
+            "#pragma warning disable CS1591\n[DreamBig.Entities.Entity(ActorType = typeof(Staff.Who))] public partial class Animal { public Staff.Who? DeletedBy { get; set; } }",
+            "Library",
+            staff);
+        var compilation = GeneratorHarness.Compile("#pragma warning disable CS1591\n[DreamBig.Entities.Entity(UseSoftDelete = true)] public partial class Dog : Animal;")
+            .AddReferences(MetadataReference.CreateFromImage(library));
+
+        var (missing, missingDiagnostics, _) = GeneratorHarness.Run(compilation);
+        Assert.Empty(missingDiagnostics);
+        var problems = GeneratorHarness.Problems(missing).OrderBy(problem => problem.Id, StringComparer.Ordinal).ToList();
+
+        // The missing reference, and the interface member that therefore does not match.
+        Assert.Equal(["CS0400", "CS0738"], problems.Select(problem => problem.Id));
+        Assert.Contains("'Staff'", problems[0].GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        Assert.Contains("Staff.Who", problems[1].GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+
+        var (complete, completeDiagnostics, _) = GeneratorHarness.Run(compilation.AddReferences(MetadataReference.CreateFromImage(staff)));
+        Assert.Empty(completeDiagnostics);
+        Assert.Empty(GeneratorHarness.Problems(complete));
+        Assert.Contains(complete.GetTypeByMetadataName("Dog")!.AllInterfaces, candidate => candidate.Name == "IDeletionActorStamped");
     }
 
     /// <summary>
