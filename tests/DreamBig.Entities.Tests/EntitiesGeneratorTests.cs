@@ -1730,6 +1730,33 @@ public sealed class EntitiesGeneratorTests
     }
 
     /// <summary>
+    /// The type of the members comes from the obsolete base Entity, where the compiler reports nothing, but it reports the
+    /// same type on the Entity defaults or on another base Entity, so the generated code must not repeat it.
+    /// </summary>
+    [Theory]
+    [InlineData("[assembly: EntityDefaults(ActorType = typeof(Old))]", "", "Animal")]
+    [InlineData("", "[Entity(ActorType = typeof(Old))] public partial class Mid : Animal;", "Mid")]
+    public void Nothing_is_generated_when_the_error_type_of_an_obsolete_base_Entity_is_reported_elsewhere(string assemblyAttribute, string otherBase, string baseEntity)
+    {
+        var source = $$"""
+            using DreamBig.Entities;
+            #pragma warning disable CS1591, CS0612
+            {{assemblyAttribute}}
+            {{otherBase}}
+            [Entity(UseSoftDelete = true)] public partial class Target : {{baseEntity}};
+            [System.Obsolete, Entity(ActorType = typeof(Old))] public partial class Animal;
+            [System.Obsolete("Use New.", true)] public class Old;
+            """;
+
+        var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+
+        Assert.Empty(diagnostics);
+        var problem = Assert.Single(GeneratorHarness.Problems(output));
+        Assert.Equal(("CS0619", "Source0.cs", source.IndexOf("Old", StringComparison.Ordinal)), (problem.Id, problem.Location.SourceTree!.FilePath, problem.Location.SourceSpan.Start));
+        Assert.DoesNotContain(driver.GetRunResult().GeneratedTrees, tree => tree.FilePath.EndsWith("Target.ENT.g.cs", StringComparison.Ordinal));
+    }
+
+    /// <summary>
     /// The Entity's own explicit interface implementation is not generated again, whether or not it names the interface
     /// on its base list. The interface then does not need a member of the generated one's name, so any such member is
     /// only kept.
