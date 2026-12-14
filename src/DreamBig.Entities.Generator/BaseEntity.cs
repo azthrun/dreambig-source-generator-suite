@@ -27,7 +27,7 @@ internal sealed record BaseEntity(string Name, string DisplayName, DeclaredSetti
                 bases.Insert(0, new(
                     type.Name,
                     type.OriginalDefinition.ToDisplayString(),
-                    DeclaredSettings.From(attribute, isReferenced: !sameProject),
+                    DeclaredSettings.From(attribute, isReferenced: !sameProject, ObsoleteAttributes.IsInObsoleteCode(type)),
                     sameProject ? new([.. FindInaccessibleMembers(type, entity, compilation, cancellationToken)]) : default,
                     sameProject ? null : DefaultsOf(type.ContainingAssembly, entityAttribute)));
             }

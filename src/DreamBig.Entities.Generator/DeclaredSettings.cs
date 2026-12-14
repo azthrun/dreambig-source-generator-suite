@@ -88,17 +88,18 @@ internal sealed record DeclaredSettings(
     /// project does not reference. Nothing reports that, so the type is kept, and the compiler reports it where the
     /// generated code needs it.
     /// </param>
-    public static DeclaredSettings From(AttributeData attribute, bool isReferenced = false) => new(
+    /// <param name="isInObsoleteCode">Whether the attribute is on obsolete code, where the compiler reports no obsolete type.</param>
+    public static DeclaredSettings From(AttributeData attribute, bool isReferenced = false, bool isInObsoleteCode = false) => new(
         Argument(attribute, UseIdSetting) as bool?,
         Argument(attribute, UseTimestampsSetting) as bool?,
         Argument(attribute, UseActorSetting) as bool?,
         Argument(attribute, UseSoftDeleteSetting) as bool?,
         Argument(attribute, UseConcurrencyTokenSetting) as bool?,
         Argument(attribute, UseIdEqualitySetting) as bool?,
-        TypeArgument(attribute, IdTypeSetting, TypeNames.Uninitialised, TypeNames.ComparisonKey, isReferenced),
-        TypeArgument(attribute, TimestampTypeSetting, TypeNames.Display, TypeNames.ComparisonKey, isReferenced),
-        TypeArgument(attribute, ActorTypeSetting, TypeNames.Nullable, TypeNames.NullableComparisonKey, isReferenced),
-        TypeArgument(attribute, ConcurrencyTokenTypeSetting, TypeNames.Uninitialised, TypeNames.ComparisonKey, isReferenced),
+        TypeArgument(attribute, IdTypeSetting, TypeNames.Uninitialised, TypeNames.ComparisonKey, isReferenced, isInObsoleteCode),
+        TypeArgument(attribute, TimestampTypeSetting, TypeNames.Display, TypeNames.ComparisonKey, isReferenced, isInObsoleteCode),
+        TypeArgument(attribute, ActorTypeSetting, TypeNames.Nullable, TypeNames.NullableComparisonKey, isReferenced, isInObsoleteCode),
+        TypeArgument(attribute, ConcurrencyTokenTypeSetting, TypeNames.Uninitialised, TypeNames.ComparisonKey, isReferenced, isInObsoleteCode),
         Argument(attribute, VirtualSetting) as bool?,
 
         // A number cast to the enum that is none of its choices counts as not set.
@@ -218,8 +219,10 @@ internal sealed record DeclaredSettings(
     private static object? Argument(AttributeData attribute, string name, bool keepMissingType = false) =>
         Find(attribute, name, keepMissingType) is { } value && IsSupported(name, value) ? value.Value : null;
 
-    private static SettingType? TypeArgument(AttributeData attribute, string name, Func<ITypeSymbol, string> write, Func<ITypeSymbol, string> comparisonKey, bool keepMissingType) =>
-        Argument(attribute, name, keepMissingType) is ITypeSymbol type ? SettingType.From(type, write, comparisonKey) : null;
+    private static SettingType? TypeArgument(AttributeData attribute, string name, Func<ITypeSymbol, string> write, Func<ITypeSymbol, string> comparisonKey, bool isReferenced, bool isInObsoleteCode) =>
+        Argument(attribute, name, isReferenced) is ITypeSymbol type
+            ? SettingType.From(type, write, comparisonKey) with { IsReportedAsError = !isReferenced && !isInObsoleteCode && ObsoleteAttributes.IsErrorToUse(type) }
+            : null;
 
     /// <summary>
     /// A named argument. One that does not compile counts as not set, so the Consumer sees only the compiler's own error
@@ -247,6 +250,12 @@ internal sealed record DeclaredSettings(
 /// <param name="KeyName">The same type without the nullable annotations of reference types; see <see cref="TypeNames.WithoutNullability"/>.</param>
 internal sealed record SettingType(string Name, string ComparisonKey, string KeyName)
 {
+    /// <summary>The custom IDs under which the compiler reports every use of the type; see <see cref="ObsoleteAttributes.FindCustomIds"/>.</summary>
+    public EquatableArray<string> CustomIds { get; init; }
+
+    /// <summary>Whether the compiler reports an error on the setting itself because the type is obsolete, which generated code that uses the type would only repeat.</summary>
+    public bool IsReportedAsError { get; init; }
+
     /// <param name="type">The type the Consumer gives.</param>
     /// <param name="write">Writes the type of the member for it, which may be its nullable form.</param>
     /// <param name="comparisonKey">Gives its <see cref="ComparisonKey"/>.</param>
@@ -257,7 +266,10 @@ internal sealed record SettingType(string Name, string ComparisonKey, string Key
 
         // The nullable form of a value type is another type, so there the mark counts.
         var isNullableForm = !type.IsReferenceType && name.EndsWith("?", StringComparison.Ordinal) && !key.EndsWith("?", StringComparison.Ordinal);
-        return new(name, comparisonKey(type), isNullableForm ? key + "?" : key);
+        return new(name, comparisonKey(type), isNullableForm ? key + "?" : key)
+        {
+            CustomIds = new([.. ObsoleteAttributes.FindCustomIds(type)]),
+        };
     }
 }
 

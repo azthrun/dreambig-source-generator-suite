@@ -1518,6 +1518,179 @@ public sealed class EntitiesGeneratorTests
     }
 
     /// <summary>
+    /// The compiler reports a setting's obsolete or experimental type where the Consumer names it, and can be told not to
+    /// there, so the generated code must not report it again.
+    /// </summary>
+    [Theory]
+    [InlineData("", "[Entity(IdType = typeof(Old))] public partial class Target;")]
+    [InlineData("", "[Entity(IdType = typeof(Old), UseIdEquality = true)] public partial class Target;")]
+    [InlineData("", "[Entity(IdType = typeof(Old), SetterAccess = SetterAccess.Init)] public partial class Target;")]
+    [InlineData("", "[Entity(ActorType = typeof(Old))] public partial class Target;")]
+    [InlineData("", "[Entity(ActorType = typeof(Old), UseSoftDelete = true)] public partial class Target;")]
+    [InlineData("", "[Entity(UseConcurrencyToken = true, ConcurrencyTokenType = typeof(Old))] public partial class Target;")]
+    [InlineData("", "[Entity(IdType = typeof(System.Collections.Generic.List<Old>))] public partial class Target;")]
+    [InlineData("", "[Entity(IdType = typeof(Old[]))] public partial class Target;")]
+    [InlineData("", "[Entity(IdType = typeof(Old.Nested))] public partial class Target;")]
+    [InlineData("[assembly: EntityDefaults(IdType = typeof(Old))]", "[Entity] public partial class Target;")]
+    [InlineData("", "[Entity(ActorType = typeof(Old))] public partial class Animal; [Entity(UseSoftDelete = true)] public partial class Target : Animal;")]
+    public void An_obsolete_or_experimental_type_is_reported_only_where_the_Consumer_names_it(string assemblyAttribute, string entity)
+    {
+        foreach (var (attribute, id) in new[]
+        {
+            ("[System.Obsolete]", "CS0612"),
+            ("[System.Obsolete(\"Use New.\")]", "CS0618"),
+            ("[System.Obsolete(\"Use New.\", DiagnosticId = \"LIB001\")]", "LIB001"),
+            ("[System.Diagnostics.CodeAnalysis.Experimental(\"EXP001\")]", "EXP001"),
+        })
+        {
+            var source = $$"""
+                using DreamBig.Entities;
+                #pragma warning disable CS1591
+                {{assemblyAttribute}}
+                {{entity}}
+                #pragma warning restore {{id}}
+                {{attribute}} public class Old { public class Nested; }
+                """;
+
+            var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+
+            Assert.Empty(diagnostics);
+            Assert.NotEmpty(driver.GetRunResult().GeneratedTrees);
+            var problem = Assert.Single(GeneratorHarness.Problems(output));
+            Assert.Equal((id, "Source0.cs", source.IndexOf("Old", StringComparison.Ordinal)), (problem.Id, problem.Location.SourceTree!.FilePath, problem.Location.SourceSpan.Start));
+
+            var suppressed = source.Replace("disable CS1591", $"disable CS1591, {id}", StringComparison.Ordinal);
+            Assert.Empty(GeneratorHarness.Problems(GeneratorHarness.Run(GeneratorHarness.Compile(suppressed)).Output));
+        }
+    }
+
+    /// <summary>A library can be experimental as a whole, without an attribute on the type.</summary>
+    [Fact]
+    public void A_type_from_an_experimental_library_is_reported_only_where_the_Consumer_names_it()
+    {
+        const string Source = "#pragma warning disable CS1591\n[DreamBig.Entities.Entity(IdType = typeof(Key))] public partial class Target;";
+        var library = GeneratorHarness.LibraryReferences("#pragma warning disable CS1591\n[assembly: System.Diagnostics.CodeAnalysis.Experimental(\"EXP001\")]\npublic class Key;");
+
+        var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(Source).AddReferences(library[0]));
+
+        Assert.Empty(diagnostics);
+        var problem = Assert.Single(GeneratorHarness.Problems(output));
+        Assert.Equal(("EXP001", "Source0.cs"), (problem.Id, problem.Location.SourceTree!.FilePath));
+    }
+
+    /// <summary>A custom ID is free text; one that a <c>#pragma</c> cannot name stays reported, and adds no problem of its own.</summary>
+    [Theory]
+    [InlineData("LIB-001")]
+    [InlineData("LIB 001")]
+    [InlineData("restore")]
+    [InlineData("")]
+    public void A_custom_ID_that_a_pragma_cannot_name_does_not_break_the_generated_code(string id)
+    {
+        var source = $$"""
+            #pragma warning disable CS1591
+            [DreamBig.Entities.Entity(IdType = typeof(Old))] public partial class Target;
+            [System.Obsolete("Use New.", DiagnosticId = "{{id}}")] public class Old;
+            """;
+
+        var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+
+        Assert.Empty(diagnostics);
+        Assert.All(GeneratorHarness.Problems(output), problem => Assert.Contains("'Old' is obsolete", problem.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Using a type that is obsolete as an error (CS0619) cannot be suppressed, on the setting either, so the compiler's
+    /// error there is the only one.
+    /// </summary>
+    [Theory]
+    [InlineData("", "[Entity(IdType = typeof(Old))] public partial class Target;")]
+    [InlineData("", "[Entity(IdType = typeof(Old), UseIdEquality = true)] public partial class Target;")]
+    [InlineData("", "[Entity(ActorType = typeof(Old))] public partial class Target;")]
+    [InlineData("", "[Entity(UseConcurrencyToken = true, ConcurrencyTokenType = typeof(Old))] public partial class Target;")]
+    [InlineData("", "[Entity(IdType = typeof(System.Collections.Generic.List<Old>))] public partial class Target;")]
+    [InlineData("", "[Entity(IdType = typeof(Old[]))] public partial class Target;")]
+    [InlineData("", "[Entity(IdType = typeof(Old.Nested))] public partial class Target;")]
+    [InlineData("[assembly: EntityDefaults(IdType = typeof(Old))]", "[Entity] public partial class Target;")]
+    [InlineData("", "[Entity(ActorType = typeof(Old))] public partial class Animal; [Entity(UseSoftDelete = true)] public partial class Target : Animal;")]
+    public void Nothing_is_generated_with_a_type_that_is_obsolete_as_an_error(string assemblyAttribute, string entity)
+    {
+        foreach (var (attribute, id) in new[]
+        {
+            ("[System.Obsolete(\"Use New.\", true)]", "CS0619"),
+            ("[System.Obsolete(\"Use New.\", true, DiagnosticId = \"LIB001\")]", "LIB001"),
+        })
+        {
+            var source = $$"""
+                using DreamBig.Entities;
+                #pragma warning disable CS1591, LIB001
+                {{assemblyAttribute}}
+                {{entity}}
+                {{attribute}} public class Old { public class Nested; }
+                """;
+
+            var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+
+            Assert.Empty(diagnostics);
+            Assert.Empty(driver.GetRunResult().GeneratedTrees);
+            var problem = Assert.Single(GeneratorHarness.Problems(output));
+            Assert.Equal((id, DiagnosticSeverity.Error, source.IndexOf("Old", StringComparison.Ordinal)), (problem.Id, problem.Severity, problem.Location.SourceSpan.Start));
+        }
+    }
+
+    /// <summary>
+    /// The generated code is kept when it would not repeat the compiler's error: it does not use the type, or the Entity is
+    /// in obsolete code, which may use any obsolete type.
+    /// </summary>
+    [Theory]
+    [InlineData("", "[Entity(UseId = false, IdType = typeof(Old))] public partial class Target;", "CreatedAt UpdatedAt CreatedBy UpdatedBy", 1)]
+    [InlineData("", "[Entity(ConcurrencyTokenType = typeof(Old))] public partial class Target;", "Id CreatedAt UpdatedAt CreatedBy UpdatedBy", 1)]
+    [InlineData("[assembly: EntityDefaults(IdType = typeof(Old))]", "[Entity(IdType = typeof(int))] public partial class Target;", "Id CreatedAt UpdatedAt CreatedBy UpdatedBy", 1)]
+    [InlineData("[assembly: EntityDefaults(IdType = typeof(Old))]", "[System.Obsolete, Entity] public partial class Target;", "Id CreatedAt UpdatedAt CreatedBy UpdatedBy", 1)]
+    [InlineData("", "[System.Obsolete, Entity(IdType = typeof(Old))] public partial class Target;", "Id CreatedAt UpdatedAt CreatedBy UpdatedBy", 0)]
+    [InlineData("", "[System.Obsolete] public partial class Outer { [Entity(IdType = typeof(Old))] public partial class Target; }", "Id CreatedAt UpdatedAt CreatedBy UpdatedBy", 0)]
+    public void An_Entity_that_does_not_repeat_the_error_of_an_obsolete_type_is_still_generated(string assemblyAttribute, string entity, string members, int errors)
+    {
+        var source = $$"""
+            using DreamBig.Entities;
+            #pragma warning disable CS1591
+            {{assemblyAttribute}}
+            {{entity}}
+            [System.Obsolete("Use New.", true)] public class Old;
+            """;
+
+        var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+
+        Assert.Empty(diagnostics);
+        Assert.Equal(members.Split(' '), GeneratedProperties(driver));
+        var problems = GeneratorHarness.Problems(output).ToList();
+        Assert.Equal(errors, problems.Count);
+        Assert.All(problems, problem => Assert.Equal(("CS0619", "Source0.cs"), (problem.Id, problem.Location.SourceTree!.FilePath)));
+    }
+
+    /// <summary>
+    /// An obsolete base Entity may name the type without an error, so nothing but the generated code tells the Consumer why
+    /// the derived Entity cannot have it.
+    /// </summary>
+    [Fact]
+    public void A_type_that_is_obsolete_as_an_error_is_never_left_out_without_any_error()
+    {
+        const string Source = """
+            using DreamBig.Entities;
+            #pragma warning disable CS1591, CS0612
+            [System.Obsolete, Entity(ActorType = typeof(Old))] public partial class Animal;
+            [Entity(UseSoftDelete = true)] public partial class Target : Animal;
+            [System.Obsolete("Use New.", true)] public class Old;
+            """;
+
+        var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(Source));
+
+        Assert.Empty(diagnostics);
+        var problems = GeneratorHarness.Problems(output).ToList();
+        Assert.NotEmpty(problems);
+        Assert.All(problems, problem => Assert.Equal("CS0619", problem.Id));
+    }
+
+    /// <summary>
     /// The Entity's own explicit interface implementation is not generated again, whether or not it names the interface
     /// on its base list. The interface then does not need a member of the generated one's name, so any such member is
     /// only kept.

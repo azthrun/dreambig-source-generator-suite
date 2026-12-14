@@ -11,7 +11,7 @@ namespace DreamBig.Entities.Generator;
 /// <param name="ContainingTypes">The containing types.</param>
 /// <param name="Declaration">The Entity's own declaration.</param>
 /// <param name="HintName">The generated file name.</param>
-/// <param name="IsGenerated">Whether the part is generated: not when the generator gives up on the Entity.</param>
+/// <param name="IsGenerated">Whether the part is generated: not when the generator gives up on the Entity, or the compiler does not allow a type from its settings.</param>
 /// <param name="Virtual">Whether the generated members are virtual.</param>
 /// <param name="SetterAccess">Who can set the generated members. Neither this nor <paramref name="Virtual"/> changes a member the Entity already has.</param>
 /// <param name="Groups">The Member groups the Entity gets.</param>
@@ -100,6 +100,12 @@ internal sealed record EntityPart(
             }
 
             groups.Add(group with { Members = new(members.ToImmutable()), ImplementsInterface = implementsInterface });
+        }
+
+        // The compiler reports an error on the setting, and would repeat it at every use in the generated code.
+        if (!target.IsInObsoleteCode && groups.Any(group => group.UsesType && group.Type.IsReportedAsError))
+        {
+            return Create(settings: null, groups: default, idEquality: null, problems: default);
         }
 
         var idEquality = IdEquality.Resolve(target, settings, groups.FirstOrDefault(group => group.Interface == MemberGroup.Identity), problems);

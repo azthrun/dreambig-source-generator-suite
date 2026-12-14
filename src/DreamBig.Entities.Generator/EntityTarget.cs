@@ -22,6 +22,7 @@ namespace DreamBig.Entities.Generator;
 /// <param name="OwnEquality">The equality the Entity has without the generator; see <see cref="IdEquality.FindOwn"/>.</param>
 /// <param name="IsRecord">Whether the Entity is a record.</param>
 /// <param name="IsSealed">Whether the Entity is sealed, on any of its parts, so no type can derive from it.</param>
+/// <param name="IsInObsoleteCode">Whether the Entity or a containing type is obsolete, so that its code may use any obsolete type.</param>
 /// <param name="Bases">The Entities it derives from, the root of the hierarchy first.</param>
 /// <param name="Settings">The settings written on <c>[Entity]</c> itself, without the Entity defaults.</param>
 /// <param name="SettingLocations">Where each of those settings is, for a problem that depends on the Entity defaults or a base Entity.</param>
@@ -41,6 +42,7 @@ internal sealed record EntityTarget(
     EquatableArray<string> OwnEquality,
     bool IsRecord,
     bool IsSealed,
+    bool IsInObsoleteCode,
     EquatableArray<BaseEntity> Bases,
     DeclaredSettings Settings,
     EquatableArray<SettingLocation> SettingLocations,
@@ -100,6 +102,8 @@ internal sealed record EntityTarget(
 
         var bases = BaseEntity.FindAll(symbol, context.Attributes[0].AttributeClass!, context.SemanticModel.Compilation, cancellationToken);
 
+        var isInObsoleteCode = ObsoleteAttributes.IsInObsoleteCode(symbol);
+
         return new EntityTarget(
             global ? null : symbol.ContainingNamespace.ToDisplayString(),
             new([.. containing.Select(DeclarationOf)]),
@@ -114,8 +118,9 @@ internal sealed record EntityTarget(
             new([.. IdEquality.FindOwn(symbol, context.SemanticModel.Compilation, cancellationToken)]),
             symbol.IsRecord,
             symbol.IsSealed,
+            isInObsoleteCode,
             bases,
-            DeclaredSettings.From(context.Attributes[0]),
+            DeclaredSettings.From(context.Attributes[0], isInObsoleteCode: isInObsoleteCode),
             new([.. DeclaredSettings.FindLocations(context.Attributes[0], cancellationToken)]),
             $"{namespacePrefix}{metadataName}.ENT.g.cs",
             new(problems.ToImmutable()));

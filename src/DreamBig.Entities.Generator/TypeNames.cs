@@ -86,18 +86,21 @@ internal static class TypeNames
     public static string? MissingTypes(ITypeSymbol type) =>
         string.Join(",", FindMissing(type)) is { Length: > 0 } missing ? missing : null;
 
-    private static IEnumerable<string> FindMissing(ITypeSymbol type) => type switch
+    /// <summary>The type itself and those it is built from: array elements, type arguments and containing types.</summary>
+    public static IEnumerable<INamedTypeSymbol> NamedTypesIn(ITypeSymbol type) => type switch
     {
-        IArrayTypeSymbol array => FindMissing(array.ElementType),
-        IPointerTypeSymbol pointer => FindMissing(pointer.PointedAtType),
-        INamedTypeSymbol { TypeKind: TypeKind.Error } missing => new[] { $"{missing.Name}`{missing.Arity}" }.Concat(FindMissingArguments(missing)),
-        INamedTypeSymbol { IsUnboundGenericType: false } named => FindMissingArguments(named).Concat(named.ContainingType is { } containing ? FindMissing(containing) : []),
+        IArrayTypeSymbol array => NamedTypesIn(array.ElementType),
+        IPointerTypeSymbol pointer => NamedTypesIn(pointer.PointedAtType),
+        INamedTypeSymbol named => new[] { named }
+
+            // The omitted type arguments of List<> are error types, but nothing is missing.
+            .Concat(named.IsUnboundGenericType ? [] : named.TypeArguments.SelectMany(NamedTypesIn))
+            .Concat(named is { TypeKind: not TypeKind.Error, ContainingType: { } containing } ? NamedTypesIn(containing) : []),
         _ => [],
     };
 
-    // The omitted type arguments of List<> are error types too, but nothing is missing.
-    private static IEnumerable<string> FindMissingArguments(INamedTypeSymbol type) =>
-        type.IsUnboundGenericType ? [] : type.TypeArguments.SelectMany(FindMissing);
+    private static IEnumerable<string> FindMissing(ITypeSymbol type) =>
+        NamedTypesIn(type).Where(named => named.TypeKind == TypeKind.Error).Select(missing => $"{missing.Name}`{missing.Arity}");
 
     private static bool IsMissingGlobalType(ISymbol? symbol) =>
         symbol is INamedTypeSymbol { TypeKind: TypeKind.Error, ContainingType: null, ContainingNamespace.IsGlobalNamespace: true };

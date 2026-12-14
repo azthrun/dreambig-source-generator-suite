@@ -139,14 +139,14 @@ internal sealed record ConsumerMember(string Name, ConsumerMemberUse Use, string
     /// <summary>Whether the member, an accessor of it, or one it overrides is obsolete: the compiler looks at the overridden one.</summary>
     private static bool IsMarkedObsolete(ISymbol member)
     {
-        if (HasObsoleteAttribute(member))
+        if (ObsoleteAttributes.IsObsolete(member))
         {
             return true;
         }
 
         for (var property = member as IPropertySymbol; property is not null; property = property.OverriddenProperty)
         {
-            if (HasObsoleteAttribute(property) || HasObsoleteAttribute(property.GetMethod) || HasObsoleteAttribute(property.SetMethod))
+            if (ObsoleteAttributes.IsObsolete(property) || ObsoleteAttributes.IsObsolete(property.GetMethod) || ObsoleteAttributes.IsObsolete(property.SetMethod))
             {
                 return true;
             }
@@ -154,12 +154,6 @@ internal sealed record ConsumerMember(string Name, ConsumerMemberUse Use, string
 
         return false;
     }
-
-    private static bool HasObsoleteAttribute(ISymbol? symbol) =>
-        symbol is not null && symbol.GetAttributes().Any(attribute => IsObsoleteAttribute(attribute.AttributeClass));
-
-    private static bool IsObsoleteAttribute(INamedTypeSymbol? type) =>
-        type is { Name: "ObsoleteAttribute", ContainingType: null, ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } };
 
     private static IMethodSymbol? Accessor(IPropertySymbol property, Func<IPropertySymbol, IMethodSymbol?> accessor)
     {
