@@ -44,8 +44,10 @@ internal sealed record EntityPart(
         var kept = new List<string>();
         var problems = ImmutableArray.CreateBuilder<EntityProblem>();
         problems.AddRange(inherited.FindProblems(target));
-        foreach (var group in MemberGroup.From(settings).Where(group => !inherited.Contains(group)))
+        foreach (var generatedGroup in MemberGroup.From(settings).Where(group => !inherited.Contains(group)))
         {
+            var group = target.FindListed(generatedGroup.Key) is { } listed ? generatedGroup.WithNullabilityOf(listed.TypeArgument) : generatedGroup;
+
             // A member the Entity already has is kept. One that cannot take the place of the group's own costs the group
             // its interface, but not its other members, so the Consumer's code that uses those does not get errors too.
             var members = ImmutableArray.CreateBuilder<MemberSpec>();
@@ -54,7 +56,7 @@ internal sealed record EntityPart(
             {
                 var name = member.Name.TrimStart('@');
                 var existing = target.ConsumerMembers.FirstOrDefault(candidate => candidate.Name == name) ?? inherited.FindMember(name);
-                if (target.ImplementedMembers.Contains($"{group.ImplementedInterface}.{member.InterfaceName}"))
+                if (target.ImplementedMembers.Contains($"{group.Key}.{member.InterfaceName}"))
                 {
                     // The interface needs nothing from a member of this name, so any that the Entity has will do.
                     if (existing is null)
@@ -68,8 +70,14 @@ internal sealed record EntityPart(
                 }
                 else if (existing is null)
                 {
-                    // The interface needs a public set accessor, so any other setter needs a forwarder, as a renamed member does.
-                    members.Add(member with { NeedsForwarder = member.NeedsForwarder || settings.SetterAccess != SetterAccess.Public });
+                    // The interface needs a public set accessor and its own type, so any other setter or nullability needs
+                    // a forwarder, as a renamed member does.
+                    var ignoresNullability = member.Type != member.InterfaceType;
+                    members.Add(member with
+                    {
+                        NeedsForwarder = member.NeedsForwarder || settings.SetterAccess != SetterAccess.Public || ignoresNullability,
+                        IgnoresNullability = ignoresNullability,
+                    });
                 }
                 else if (existing.CanStandInFor(member))
                 {

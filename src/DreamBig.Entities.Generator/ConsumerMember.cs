@@ -45,8 +45,8 @@ internal sealed record ConsumerMember(string Name, ConsumerMemberUse Use, string
     public MemberSpec StandInFor(MemberSpec member) => member with
     {
         IsGenerated = false,
-        NeedsForwarder = member.NeedsForwarder || Use != ConsumerMemberUse.ImplementInterface || Type != member.Type,
-        IgnoresNullability = Type != member.Type,
+        NeedsForwarder = member.NeedsForwarder || Use != ConsumerMemberUse.ImplementInterface || Type != member.InterfaceType,
+        IgnoresNullability = Type != member.InterfaceType,
         IsObsolete = IsObsolete,
     };
 

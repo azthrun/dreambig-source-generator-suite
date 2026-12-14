@@ -1559,6 +1559,188 @@ public sealed class EntitiesGeneratorTests
     }
 
     /// <summary>
+    /// An interface the Entity lists itself, directly or through one of the Consumer's own, keeps the nullability it has
+    /// there (#29). The generated members keep their types, and the interface still reaches them.
+    /// </summary>
+    [Theory]
+    [InlineData("", "IActorStamped<string>", "CreatedBy", "string? CreatedBy", "\"x\"")]
+    [InlineData("", "IActorStamped<string>", "UpdatedBy", "string? UpdatedBy", "\"x\"")]
+    [InlineData("CreatedByName = \"Author\"", "IActorStamped<string>", "CreatedBy", "string? Author", "\"x\"")]
+    [InlineData("", "IMine", "CreatedBy", "string? CreatedBy", "\"x\"")]
+    [InlineData("", "IMine<string>", "CreatedBy", "string? CreatedBy", "\"x\"")]
+    [InlineData("IdType = typeof(string)", "IHasId<string>", "Id", "string? Id", "\"x\"")]
+    [InlineData("IdType = typeof(string), IdName = \"{Entity}Id\"", "IHasId<string>", "Id", "string? TargetId", "\"x\"")]
+    [InlineData("IdType = typeof(string), UseIdEquality = true", "IHasId<string>", "Id", "string? Id", "\"x\"")]
+    [InlineData("UseSoftDelete = true", "IDeletionActorStamped<string>", "DeletedBy", "string? DeletedBy", "\"x\"")]
+    [InlineData("UseConcurrencyToken = true", "IHasConcurrencyToken<byte[]>", "ConcurrencyToken", "byte[]? RowVersion", "new byte[1]")]
+    [InlineData("UseConcurrencyToken = true, ConcurrencyTokenType = typeof(string)", "IHasConcurrencyToken<string>", "ConcurrencyToken", "string? RowVersion", "\"x\"")]
+    // Every group at once, each listed by the Entity.
+    [InlineData("IdType = typeof(string), UseSoftDelete = true, UseConcurrencyToken = true, UseIdEquality = true", "IHasId<string>, ITimestamped<System.DateTimeOffset>, IActorStamped<string>, ISoftDeletable<System.DateTimeOffset>, IDeletionActorStamped<string>, IHasConcurrencyToken<byte[]>, System.IEquatable<Target?>", "Id", "string? Id", "\"x\"")]
+    // Nullability inside the type argument.
+    [InlineData("ActorType = typeof(List<string>)", "IActorStamped<List<string?>>", "CreatedBy", "List<string>? CreatedBy", "new List<string?>()")]
+    [InlineData("IdType = typeof(KeyValuePair<string, string>), UseIdEquality = true", "IHasId<KeyValuePair<string, string?>>", "Id", "KeyValuePair<string, string> Id", "new KeyValuePair<string, string?>(\"x\", null)")]
+    public void An_interface_the_Entity_lists_itself_keeps_its_nullability(string settings, string interfaces, string member, string visible, string value)
+    {
+        foreach (var access in new[] { "Public", "Protected", "Private", "Init" })
+        {
+            var arguments = string.Join(", ", new[] { settings, $"SetterAccess = DreamBig.Entities.SetterAccess.{access}" }.Where(argument => argument.Length > 0));
+            var (type, name) = (visible[..visible.LastIndexOf(' ')], visible[(visible.LastIndexOf(' ') + 1)..]);
+            var source = $$"""
+                #pragma warning disable CS1591
+                using System.Collections.Generic;
+                using DreamBig.Entities;
+                public interface IMine : IActorStamped<string> { }
+                public interface IMine<T> : IActorStamped<T> { }
+                [Entity({{arguments}})] public partial class Target : {{interfaces}} { }
+                public static class Probe
+                {
+                    public static string Run()
+                    {
+                        var target = new Target();
+                        {{interfaces.Split(", I")[0]}} listed = target;
+                        var value = {{value}};
+                        listed.{{member}} = value;
+                        {{type}} visible = target.{{name}};
+                        return $"{visible!.Equals(value)} {listed.{{member}}.Equals(value)}";
+                    }
+                }
+                """;
+
+            var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+
+            Assert.Empty(diagnostics);
+            Assert.Empty(GeneratorHarness.Problems(output));
+            Assert.Equal("True True", GeneratorHarness.Invoke(output, "Probe", "Run"));
+        }
+    }
+
+    /// <summary>
+    /// The Entity's own implementation of one member is still used when the interface differs in nullability from the
+    /// generated one, whether or not the Entity also lists the interface. The other member is generated to match it.
+    /// </summary>
+    [Theory]
+    [InlineData("", "string", "string", "string?")]
+    [InlineData(" : DreamBig.Entities.IActorStamped<string>", "string", "string", "string?")]
+    [InlineData(" : DreamBig.Entities.IActorStamped<string?>", "string?", "string", "string?")]
+    [InlineData("", "System.Collections.Generic.List<string?>", "System.Collections.Generic.List<string>", "System.Collections.Generic.List<string>?")]
+    public void An_explicit_implementation_with_another_nullability_is_not_generated_again(string interfaces, string listed, string actorType, string visible)
+    {
+        var value = listed.StartsWith("string", StringComparison.Ordinal) ? "\"own\"" : $"new {listed}()";
+        var source = $$"""
+            #pragma warning disable CS1591
+            [DreamBig.Entities.Entity(ActorType = typeof({{actorType}}))]
+            public partial class Target{{interfaces}}
+            {
+                public int Reads;
+                {{listed}} DreamBig.Entities.IActorStamped<{{listed}}>.CreatedBy { get { Reads++; return {{value}}; } set { } }
+            }
+            public static class Probe
+            {
+                public static string Run()
+                {
+                    var target = new Target();
+                    DreamBig.Entities.IActorStamped<{{listed}}> listed = target;
+                    _ = listed.CreatedBy;
+                    listed.UpdatedBy = {{value}};
+                    {{visible}} visible = target.UpdatedBy;
+                    return $"{target.Reads} {visible is null} {target.CreatedBy is null}";
+                }
+            }
+            """;
+
+        var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+
+        Assert.Empty(diagnostics);
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Equal("1 False True", GeneratorHarness.Invoke(output, "Probe", "Run"));
+    }
+
+    /// <summary>A member of the Consumer's own stands in through a forwarder only where the interface does not find it by itself.</summary>
+    [Theory]
+    [InlineData("public string CreatedBy { get; set; } = \"\";", "UpdatedBy")]
+    [InlineData("public string? CreatedBy { get; set; }", "CreatedBy", "UpdatedBy")]
+    [InlineData("public string CreatedBy { get; private set; } = \"\";", "CreatedBy", "UpdatedBy")]
+    [InlineData("[System.Obsolete(\"\", true)] public string? CreatedBy { get; set; }", "CreatedBy", "UpdatedBy")]
+    public void A_Consumer_member_stands_in_behind_a_listed_interface_with_another_nullability(string member, params string[] expected)
+    {
+        var source = $$"""
+            #pragma warning disable CS1591
+            [DreamBig.Entities.Entity] public partial class Target : DreamBig.Entities.IActorStamped<string> { {{member}} }
+            public static class Probe
+            {
+                public static string Run()
+                {
+                    DreamBig.Entities.IActorStamped<string> listed = new Target();
+                    listed.CreatedBy = "alice";
+                    return listed.CreatedBy;
+                }
+            }
+            """;
+
+        foreach (var version in new[] { LanguageVersion.CSharp8, LanguageVersion.Latest })
+        {
+            var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(GeneratorHarness.ConsumerParseOptions.WithLanguageVersion(version), source));
+
+            Assert.Equal(["DBENT008 Target"], Reported(diagnostics, source));
+            Assert.Empty(GeneratorHarness.Problems(output));
+            Assert.Equal("alice", GeneratorHarness.Invoke(output, "Probe", "Run"));
+            Assert.Equal(expected, GeneratedForwarders(driver));
+        }
+    }
+
+    /// <summary>
+    /// The generated part is the same as without the listed interface when that has the generated nullability, comes from
+    /// code without nullable annotations, or is another interface to C#.
+    /// </summary>
+    [Theory]
+    [InlineData("", "", "IActorStamped<string?>")]
+    [InlineData("", "#nullable disable", "IActorStamped<string>")]
+    [InlineData("IdType = typeof(string), UseIdEquality = true", "#nullable disable", "IHasId<string>, System.IEquatable<Target>")]
+    [InlineData("ActorType = typeof(List<string>)", "#nullable disable", "IActorStamped<List<string>>")]
+    [InlineData("UseIdEquality = true", "", "System.IEquatable<Target>")]
+    [InlineData("UseConcurrencyToken = true", "", "IHasConcurrencyToken<byte[]?>, IHasId<System.Guid>")]
+    [InlineData("ActorType = typeof(int)", "", "IActorStamped<int?>")]
+    [InlineData("ActorType = typeof(int)", "", "IActorStamped<int>", "int IActorStamped<int>.CreatedBy { get; set; } int IActorStamped<int>.UpdatedBy { get; set; }")]
+    public void A_listed_interface_with_no_other_nullability_does_not_change_the_generated_part(string settings, string nullable, string interfaces, string members = "")
+    {
+        var listed = Generate($" : {interfaces}", members);
+        Assert.Equal(Generate("", ""), listed);
+
+        string Generate(string baseList, string body)
+        {
+            var source = $$"""
+                #pragma warning disable CS1591
+                using System.Collections.Generic;
+                using DreamBig.Entities;
+                [Entity({{settings}})]
+                {{nullable}}
+                public partial class Target{{baseList}} { {{body}} }
+                """;
+            var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+            Assert.Empty(diagnostics);
+            Assert.Empty(GeneratorHarness.Problems(output));
+            return Assert.Single(driver.GetRunResult().GeneratedTrees).ToString();
+        }
+    }
+
+    /// <summary>The interface can be listed on a part in a file that does not have the <c>[Entity]</c>.</summary>
+    [Fact]
+    public void An_edit_in_another_file_that_lists_an_interface_regenerates_the_Entity()
+    {
+        const string Entity = "[DreamBig.Entities.Entity] internal partial class Target { }";
+        var compilation = GeneratorHarness.Compile(Entity, "internal partial class Target { }");
+        var driver = GeneratorHarness.Driver().RunGeneratorsAndUpdateCompilation(compilation, out var before, out _, TestContext.Current.CancellationToken);
+        Assert.Empty(GeneratorHarness.Problems(before));
+
+        var edited = GeneratorHarness.Compile(Entity, "internal partial class Target : DreamBig.Entities.IActorStamped<string> { }");
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation.ReplaceSyntaxTree(compilation.SyntaxTrees[1], edited.SyntaxTrees[1]), out var output, out var diagnostics, TestContext.Current.CancellationToken);
+
+        Assert.Empty(diagnostics);
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Equal(["CreatedBy", "UpdatedBy"], GeneratedForwarders(driver));
+    }
+
+    /// <summary>
     /// Only the interface member that the generator would implement counts: the group's other members, and the same
     /// interface with another type argument, are generated as usual.
     /// </summary>
@@ -1579,13 +1761,8 @@ public sealed class EntitiesGeneratorTests
 
         Assert.Empty(diagnostics);
         Assert.Empty(GeneratorHarness.Problems(output));
-        var forwarders = Assert.Single(driver.GetRunResult().GeneratedTrees).GetRoot(TestContext.Current.CancellationToken)
-            .DescendantNodes()
-            .OfType<PropertyDeclarationSyntax>()
-            .Where(property => property.ExplicitInterfaceSpecifier is not null)
-            .Select(property => property.Identifier.ValueText);
         Assert.Equal(["Author", "Editor"], GeneratedProperties(driver));
-        Assert.Equal(expected, forwarders);
+        Assert.Equal(expected, GeneratedForwarders(driver));
     }
 
     /// <summary>The name that collides can come from the Entity defaults, and differ per Entity.</summary>
@@ -2590,6 +2767,10 @@ public sealed class EntitiesGeneratorTests
     [InlineData("", ", IdType = typeof(long)", "public bool Equals<T>(Target? other) => false;", "long", "1", "2")]
     [InlineData("", ", IdType = typeof(long)", "public int GetHashCode<T>() => 1;", "long", "1", "2")]
     [InlineData("", ", IdType = typeof(long)", "public bool Equals(in Target? other) => false;", "long", "1", "2")]
+    // Interfaces listed with another nullability than the generated one.
+    [InlineData("internal partial class Target : System.IEquatable<Target?> { }", ", IdType = typeof(long)", "", "long", "1", "2")]
+    [InlineData("internal interface ISame : System.IEquatable<Target?> { } internal partial class Target : ISame { }", ", IdType = typeof(long), Virtual = true", "", "long", "1", "2")]
+    [InlineData("internal partial class Target : DreamBig.Entities.IHasId<string>, System.IEquatable<Target?> { }", ", IdType = typeof(string)", "", "string", "new string('a', 3)", "\"b\"")]
     public void Id_equality_compares_by_Id_and_unsaved_Entities_by_reference(string header, string settings, string member, string idType, string one, string two)
     {
         var source = $"{header}\n/// <summary>An Entity.</summary>\n[DreamBig.Entities.Entity(UseIdEquality = true{settings})]\ninternal partial class Target {{ {member} }}\n"
@@ -2891,6 +3072,14 @@ public sealed class EntitiesGeneratorTests
             .DescendantNodes()
             .OfType<PropertyDeclarationSyntax>()
             .Where(property => property.ExplicitInterfaceSpecifier is null)
+            .Select(property => property.Identifier.ValueText);
+
+    /// <summary>The names of the explicit interface implementations in the one generated file, in the order they are emitted.</summary>
+    private static IEnumerable<string> GeneratedForwarders(GeneratorDriver driver) =>
+        Assert.Single(driver.GetRunResult().GeneratedTrees).GetRoot(TestContext.Current.CancellationToken)
+            .DescendantNodes()
+            .OfType<PropertyDeclarationSyntax>()
+            .Where(property => property.ExplicitInterfaceSpecifier is not null)
             .Select(property => property.Identifier.ValueText);
 
     /// <summary>What <see cref="EqualityOf"/> gives for an Entity with Id equality.</summary>

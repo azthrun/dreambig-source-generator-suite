@@ -128,6 +128,18 @@ The interfaces follow the types you choose:
 
 An `Id` of a reference type is nullable, because a new Entity has no `Id` yet: `IdType = typeof(string)` gives `string? Id` and `IHasId<string?>`.
 
+If the Entity lists one of these interfaces itself, the interface keeps the nullability you give it there, also when you list it through an interface of your own. The generated members keep their types:
+
+```csharp
+// CreatedBy and UpdatedBy are still string?, but IActorStamped<string> exposes them as string.
+[Entity]
+public partial class Voucher : IActorStamped<string>
+{
+}
+```
+
+`((IActorStamped<string>)voucher).CreatedBy` can then return `null` despite its type, until you set it. A hook that matches `IActorStamped<string?>` finds this Entity too, because the two are the same interface at run time.
+
 ## Soft delete
 
 To mark rows as deleted instead of removing them, switch on `UseSoftDelete`:

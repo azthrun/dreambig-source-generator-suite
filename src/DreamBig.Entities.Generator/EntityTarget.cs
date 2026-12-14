@@ -17,7 +17,8 @@ namespace DreamBig.Entities.Generator;
 /// <param name="DisplayName">The Entity's name as a message shows it, with its namespace and containing types.</param>
 /// <param name="Location">The Entity's name in the Consumer's code.</param>
 /// <param name="ConsumerMembers">The members the Entity already has, which the generated ones must not collide with.</param>
-/// <param name="ImplementedMembers">The interface members the Entity implements explicitly, as the generated code writes them, e.g. <c>global::DreamBig.Entities.IHasId&lt;long&gt;.Id</c>.</param>
+/// <param name="ImplementedMembers">The interface members the Entity implements explicitly, without nullability, e.g. <c>global::DreamBig.Entities.IHasId&lt;long&gt;.Id</c>.</param>
+/// <param name="ListedInterfaces">The interfaces the Entity already has, whose nullability the generated part follows.</param>
 /// <param name="OwnEquality">The equality the Entity has without the generator; see <see cref="IdEquality.FindOwn"/>.</param>
 /// <param name="IsRecord">Whether the Entity is a record.</param>
 /// <param name="IsSealed">Whether the Entity is sealed, on any of its parts, so no type can derive from it.</param>
@@ -36,6 +37,7 @@ internal sealed record EntityTarget(
     LocationInfo Location,
     EquatableArray<ConsumerMember> ConsumerMembers,
     EquatableArray<string> ImplementedMembers,
+    EquatableArray<ListedInterface> ListedInterfaces,
     EquatableArray<string> OwnEquality,
     bool IsRecord,
     bool IsSealed,
@@ -107,7 +109,8 @@ internal sealed record EntityTarget(
             entityName,
             LocationInfo.From(syntax.Identifier.GetLocation()),
             ConsumerMember.FindAll(symbol, context.Attributes[0].AttributeClass!, context.SemanticModel.Compilation, cancellationToken),
-            new([.. FindImplementedMembers(symbol)]),
+            new([.. ListedInterface.FindImplementedMembers(symbol)]),
+            ListedInterface.FindAll(symbol),
             new([.. IdEquality.FindOwn(symbol, context.SemanticModel.Compilation, cancellationToken)]),
             symbol.IsRecord,
             symbol.IsSealed,
@@ -118,24 +121,8 @@ internal sealed record EntityTarget(
             new(problems.ToImmutable()));
     }
 
-    /// <summary>
-    /// A type argument of a reference type is listed with and without <c>?</c>: they are one interface to C#, which
-    /// allows only one implementation of its members.
-    /// </summary>
-    private static IEnumerable<string> FindImplementedMembers(INamedTypeSymbol entity)
-    {
-        foreach (var implemented in entity.GetMembers().OfType<IPropertySymbol>().SelectMany(property => property.ExplicitInterfaceImplementations))
-        {
-            var type = implemented.ContainingType;
-            yield return $"{TypeNames.Display(type)}.{implemented.Name}";
-
-            if (type.TypeArguments.Any(argument => argument.IsReferenceType))
-            {
-                var annotations = type.TypeArguments.Select(argument => argument.IsReferenceType ? NullableAnnotation.Annotated : argument.NullableAnnotation);
-                yield return $"{TypeNames.Display(type.ConstructedFrom.Construct(type.TypeArguments, [.. annotations]))}.{implemented.Name}";
-            }
-        }
-    }
+    /// <summary>The interface of the given <see cref="ListedInterface.Key"/> that the Entity already has, or <see langword="null"/>.</summary>
+    public ListedInterface? FindListed(string key) => ListedInterfaces.FirstOrDefault(listed => listed.Key == key);
 
     private static void AddPartialProblems(
         ImmutableArray<EntityProblem>.Builder problems,

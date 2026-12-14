@@ -4,8 +4,9 @@ namespace DreamBig.Entities.Generator;
 /// <param name="Interface">The interface's name, <c>global::</c>-qualified, without type parameters.</param>
 /// <param name="TypeParameter">The interface's type parameter, for the <c>cref</c> in each member's docs.</param>
 /// <param name="TypeArgument">The type argument the Entity implements the interface with, <c>global::</c>-qualified.</param>
+/// <param name="TypeArgumentKey">The type argument without the nullable annotations of reference types, for <see cref="Key"/>.</param>
 /// <param name="Members">The group's members, in the order they are emitted.</param>
-internal sealed record MemberGroup(string Interface, string TypeParameter, string TypeArgument, EquatableArray<MemberSpec> Members)
+internal sealed record MemberGroup(string Interface, string TypeParameter, string TypeArgument, string TypeArgumentKey, EquatableArray<MemberSpec> Members)
 {
     // The interface of each group, which also identifies the group.
     public const string Identity = "global::DreamBig.Entities.IHasId";
@@ -21,18 +22,33 @@ internal sealed record MemberGroup(string Interface, string TypeParameter, strin
     /// <summary>The interface with its type argument, e.g. <c>global::DreamBig.Entities.IHasId&lt;long&gt;</c>.</summary>
     public string ImplementedInterface => $"{Interface}<{TypeArgument}>";
 
+    /// <summary>What tells whether an interface of the Entity is this one to C#; see <see cref="ListedInterface"/>.</summary>
+    public string Key => $"{Interface}<{TypeArgumentKey}>";
+
+    /// <summary>
+    /// The group with the nullability that the Entity already has the interface with. Its members keep their types, so
+    /// the interface can then return <see langword="null"/> for a type that does not allow it.
+    /// </summary>
+    /// <param name="typeArgument">The interface's type argument on the Entity; it differs from the group's at most in nullability.</param>
+    public MemberGroup WithNullabilityOf(string typeArgument) => this with
+    {
+        TypeArgument = typeArgument,
+        Members = new([.. Members.Select(member => member.Type == TypeArgument ? member with { InterfaceType = typeArgument } : member)]),
+    };
+
     /// <summary>
     /// The Member groups the settings leave on, in the order they are emitted: each one's interface goes on the base
     /// list and its members into the body. Soft delete is two entries, since <c>DeletedBy</c> has an interface of its own.
     /// </summary>
     public static IEnumerable<MemberGroup> From(EntitySettings settings)
     {
-        if (settings.IdType is { Name: var id })
+        if (settings.IdType is { Name: var id, KeyName: var idKey })
         {
             yield return new(
                 Identity,
                 "TId",
                 id,
+                idKey,
                 new([
                     new(
                         "Gets or sets the identifier of this Entity.",
@@ -43,12 +59,13 @@ internal sealed record MemberGroup(string Interface, string TypeParameter, strin
                 ]));
         }
 
-        if (settings.TimestampType is { Name: var timestamp })
+        if (settings.TimestampType is { Name: var timestamp, KeyName: var timestampKey })
         {
             yield return new(
                 Timestamps,
                 "TTimestamp",
                 timestamp,
+                timestampKey,
                 new([
                     new(
                         "Gets or sets when this Entity was created.",
@@ -65,12 +82,13 @@ internal sealed record MemberGroup(string Interface, string TypeParameter, strin
                 ]));
         }
 
-        if (settings.ActorType is { Name: var actor })
+        if (settings.ActorType is { Name: var actor, KeyName: var actorKey })
         {
             yield return new(
                 Actor,
                 "TActor",
                 actor,
+                actorKey,
                 new([
                     new(
                         "Gets or sets who created this Entity, or <see langword=\"null\"/> if that is not known.",
@@ -87,12 +105,13 @@ internal sealed record MemberGroup(string Interface, string TypeParameter, strin
                 ]));
         }
 
-        if (settings.DeletionTimestampType is { Name: var deletionTimestamp })
+        if (settings.DeletionTimestampType is { Name: var deletionTimestamp, KeyName: var deletionTimestampKey })
         {
             yield return new(
                 SoftDelete,
                 "TTimestamp",
                 deletionTimestamp,
+                deletionTimestampKey,
                 new([
                     new(
                         "Gets or sets whether this Entity is deleted.",
@@ -109,12 +128,13 @@ internal sealed record MemberGroup(string Interface, string TypeParameter, strin
                 ]));
         }
 
-        if (settings.DeletionActorType is { Name: var deletionActor })
+        if (settings.DeletionActorType is { Name: var deletionActor, KeyName: var deletionActorKey })
         {
             yield return new(
                 DeletionActor,
                 "TActor",
                 deletionActor,
+                deletionActorKey,
                 new([
                     new(
                         "Gets or sets who deleted this Entity, or <see langword=\"null\"/> if it is not deleted or that is not known.",
@@ -125,12 +145,13 @@ internal sealed record MemberGroup(string Interface, string TypeParameter, strin
                 ]));
         }
 
-        if (settings.ConcurrencyTokenType is { Name: var token })
+        if (settings.ConcurrencyTokenType is { Name: var token, KeyName: var tokenKey })
         {
             yield return new(
                 ConcurrencyToken,
                 "TToken",
                 token,
+                tokenKey,
                 new([
                     new(
                         "Gets or sets the Concurrency token of this Entity: a value that changes every time the Entity is saved, so that a save based on outdated data can be detected.",
@@ -151,13 +172,16 @@ internal sealed record MemberGroup(string Interface, string TypeParameter, strin
 /// <param name="Name">The member's name on the Entity, keywords escaped.</param>
 internal sealed record MemberSpec(string Summary, string SetBy, string Type, string InterfaceName, string Name)
 {
+    /// <summary>The type of the interface's member, which can differ from <see cref="Type"/> in nullability.</summary>
+    public string InterfaceType { get; init; } = Type;
+
     /// <summary>Whether the generator declares the member: not when the Entity already has it.</summary>
     public bool IsGenerated { get; init; } = true;
 
     /// <summary>Whether the interface needs an explicit implementation to reach or set the member.</summary>
     public bool NeedsForwarder { get; init; } = Name != InterfaceName;
 
-    /// <summary>Whether the member's type differs from <see cref="Type"/> in its nullable annotation, which the forwarder then has to ignore.</summary>
+    /// <summary>Whether the member's type differs from <see cref="InterfaceType"/> in nullability, which the forwarder then has to ignore.</summary>
     public bool IgnoresNullability { get; init; }
 
     /// <summary>Whether the member is obsolete, which the forwarder then has to be too, so that using it gives no warning or error.</summary>

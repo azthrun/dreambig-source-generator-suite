@@ -7,7 +7,7 @@ internal static class TypeNames
 {
     /// <summary>
     /// A type as generated code can refer to it from anywhere, with the nullable annotations inside it, e.g.
-    /// <c>global::System.Collections.Generic.List&lt;string?&gt;</c>. Use it through <see cref="Display"/>.
+    /// <c>global::System.Collections.Generic.List&lt;string?&gt;</c>. Use it through <see cref="Display(ITypeSymbol)"/>.
     /// </summary>
     private static readonly SymbolDisplayFormat TypeFormat = SymbolDisplayFormat.FullyQualifiedFormat
         .AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
@@ -18,9 +18,17 @@ internal static class TypeNames
     /// they become their full names. It leaves <c>global::</c> out before a missing type in the global namespace, where
     /// another type with that name could take its place, so that is added.
     /// </summary>
-    public static string Display(ITypeSymbol type)
+    public static string Display(ITypeSymbol type) => Display(type, TypeFormat);
+
+    /// <summary>
+    /// The type as <see cref="Display(ITypeSymbol)"/> writes it, but without the nullable annotations of reference types:
+    /// types that differ only in those are one type to C#. <c>int?</c> stays <c>int?</c>.
+    /// </summary>
+    public static string WithoutNullability(ITypeSymbol type) => Display(type, SymbolDisplayFormat.FullyQualifiedFormat);
+
+    private static string Display(ITypeSymbol type, SymbolDisplayFormat format)
     {
-        var parts = type.ToDisplayParts(TypeFormat);
+        var parts = type.ToDisplayParts(format);
         return string.Concat(parts.Select((part, i) => (part.Kind, part.ToString()) switch
         {
             (SymbolDisplayPartKind.Keyword, "nint") => "global::System.IntPtr",
@@ -43,7 +51,7 @@ internal static class TypeNames
         return type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T ? name : name + "?";
     }
 
-    /// <summary>A type from <see cref="Display"/> or the other methods here, as a message shows it.</summary>
+    /// <summary>A type from <see cref="Display(ITypeSymbol)"/> or the other methods here, as a message shows it.</summary>
     public static string ForMessage(string type) => type.Replace("global::", string.Empty);
 
     /// <summary>
@@ -56,6 +64,16 @@ internal static class TypeNames
     /// <summary>The <see cref="ComparisonKey"/> for a member that is always nullable, where <c>int</c> and <c>int?</c> give the same type.</summary>
     public static string NullableComparisonKey(ITypeSymbol type) =>
         ComparisonKey(type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable ? nullable.TypeArguments[0] : type);
+
+    /// <summary>Whether a reference type in the type says if it can be null, which none does in code without nullable annotations.</summary>
+    public static bool HasNullability(ITypeSymbol type) =>
+        (type.IsReferenceType && type.NullableAnnotation != NullableAnnotation.None)
+        || type switch
+        {
+            IArrayTypeSymbol array => HasNullability(array.ElementType),
+            INamedTypeSymbol named => named.TypeArguments.Any(HasNullability) || (named.ContainingType is { } containing && HasNullability(containing)),
+            _ => false,
+        };
 
     /// <summary>Whether the type is, or is built from, a type that does not exist, e.g. <c>List&lt;Missing[]&gt;</c>.</summary>
     public static bool HasMissingType(ITypeSymbol type) => type switch

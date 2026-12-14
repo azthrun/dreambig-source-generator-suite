@@ -217,7 +217,7 @@ internal sealed record DeclaredSettings(
         Find(attribute, name, keepMissingType) is { } value && IsSupported(name, value) ? value.Value : null;
 
     private static SettingType? TypeArgument(AttributeData attribute, string name, Func<ITypeSymbol, string> write, Func<ITypeSymbol, string> comparisonKey, bool keepMissingType) =>
-        Argument(attribute, name, keepMissingType) is ITypeSymbol type ? new(write(type), comparisonKey(type)) : null;
+        Argument(attribute, name, keepMissingType) is ITypeSymbol type ? SettingType.From(type, write, comparisonKey) : null;
 
     /// <summary>
     /// A named argument. One that does not compile counts as not set, so the Consumer sees only the compiler's own error
@@ -242,7 +242,22 @@ internal sealed record DeclaredSettings(
 /// <summary>A type that a setting gives, or its built-in default.</summary>
 /// <param name="Name">The type of the member, as the generated code writes it.</param>
 /// <param name="ComparisonKey">What tells whether two settings give the same type; see <see cref="TypeNames.ComparisonKey"/>.</param>
-internal sealed record SettingType(string Name, string ComparisonKey);
+/// <param name="KeyName">The same type without the nullable annotations of reference types; see <see cref="TypeNames.WithoutNullability"/>.</param>
+internal sealed record SettingType(string Name, string ComparisonKey, string KeyName)
+{
+    /// <param name="type">The type the Consumer gives.</param>
+    /// <param name="write">Writes the type of the member for it, which may be its nullable form.</param>
+    /// <param name="comparisonKey">Gives its <see cref="ComparisonKey"/>.</param>
+    public static SettingType From(ITypeSymbol type, Func<ITypeSymbol, string> write, Func<ITypeSymbol, string> comparisonKey)
+    {
+        var name = write(type);
+        var key = TypeNames.WithoutNullability(type);
+
+        // The nullable form of a value type is another type, so there the mark counts.
+        var isNullableForm = !type.IsReferenceType && name.EndsWith("?", StringComparison.Ordinal) && !key.EndsWith("?", StringComparison.Ordinal);
+        return new(name, comparisonKey(type), isNullableForm ? key + "?" : key);
+    }
+}
 
 /// <summary>The place in the Consumer's code of one argument of <c>[Entity]</c>.</summary>
 /// <param name="Setting">The argument's name.</param>

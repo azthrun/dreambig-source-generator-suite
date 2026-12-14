@@ -9,8 +9,11 @@ namespace DreamBig.Entities.Generator;
 /// The interface the Id is read through, likewise. Unlike the member, it is there when the Entity implements the
 /// interface itself, and reading it gives no warning when the Consumer's own <c>Id</c> is obsolete.
 /// </param>
-internal sealed record IdEquality(string EntityType, string IdType, string IdInterface)
+/// <param name="ImplementedInterface">The <c>IEquatable</c> it implements, likewise.</param>
+internal sealed record IdEquality(string EntityType, string IdType, string IdInterface, string ImplementedInterface)
 {
+    private const string Equatable = "global::System.IEquatable";
+
     /// <summary>What a message can list as the Entity's own equality, in the order it does.</summary>
     private static readonly string[] Names = ["Equals", "GetHashCode", "==", "!="];
 
@@ -57,7 +60,13 @@ internal sealed record IdEquality(string EntityType, string IdType, string IdInt
         }
 
         // Without the interface the Id itself is an error, which is already reported.
-        return identity.ImplementsInterface ? new(target.TypeName, identity.TypeArgument, identity.ImplementedInterface) : null;
+        if (!identity.ImplementsInterface)
+        {
+            return null;
+        }
+
+        var equatable = target.FindListed($"{Equatable}<{target.TypeName}>")?.TypeArgument ?? target.TypeName;
+        return new(target.TypeName, identity.TypeArgument, identity.ImplementedInterface, $"{Equatable}<{equatable}>");
     }
 
     /// <summary>
