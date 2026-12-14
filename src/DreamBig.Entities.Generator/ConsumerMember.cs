@@ -59,6 +59,7 @@ internal sealed record ConsumerMember(string Name, ConsumerMemberUse Use, string
         var names = new HashSet<string>(StringComparer.Ordinal);
         var members = ImmutableArray.CreateBuilder<ConsumerMember>();
         var isFromBaseEntity = false;
+        var isMissingTypeReported = true;
         for (INamedTypeSymbol? type = entity; type is not null; type = type.BaseType)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -73,9 +74,18 @@ internal sealed record ConsumerMember(string Name, ConsumerMemberUse Use, string
                     members.Add(From(member));
                 }
             }
+
+            // The compiler always reports a missing type that the project writes: on its own members, or in the library's
+            // base class that its last class names, such as ThatBase<Missing>. One that a library wrote can go unreported.
+            if (IsInProject(type) && type.BaseType is { } baseType)
+            {
+                isMissingTypeReported = IsInProject(baseType) || TypeNames.HasMissingType(baseType);
+            }
         }
 
         return new(members.ToImmutable());
+
+        bool IsInProject(ISymbol symbol) => SymbolEqualityComparer.Default.Equals(symbol.ContainingAssembly, compilation.Assembly);
 
         bool IsAccessible(ISymbol member) => compilation.IsSymbolAccessibleWithin(member, entity, throughType: member.IsStatic ? null : entity);
 
@@ -89,15 +99,13 @@ internal sealed record ConsumerMember(string Name, ConsumerMemberUse Use, string
                 _ => (null, ConsumerMemberUse.None),
             };
 
-            // The compiler reports a missing type only where it is written, so not for a member of a referenced assembly.
-            var isInProject = SymbolEqualityComparer.Default.Equals(member.ContainingAssembly, compilation.Assembly);
-            if (isInProject && type is not null && TypeNames.HasMissingType(type))
+            if (isMissingTypeReported && type is not null && TypeNames.HasMissingType(type))
             {
                 use = ConsumerMemberUse.Unknown;
             }
 
             // In an IDE, a member of a referenced project has a location too, but in that project's source.
-            var location = isInProject ? member.Locations.FirstOrDefault(candidate => candidate.IsInSource) : null;
+            var location = IsInProject(member) ? member.Locations.FirstOrDefault(candidate => candidate.IsInSource) : null;
             return new(
                 member.Name,
                 use,
@@ -169,7 +177,7 @@ internal enum ConsumerMemberUse
     /// <summary>Nothing: it is not an instance property or field the Entity can both read and set.</summary>
     None,
 
-    /// <summary>Not known, because it is a member in the project itself whose type does not exist. The compiler reports that, so the generator does not report the member too.</summary>
+    /// <summary>Not known, because its type does not exist and that type is written in the project itself: on the member, or in the base class it is inherited through. The compiler reports that, so the generator does not report the member too.</summary>
     Unknown,
 
     /// <summary>Read and set it from inside the Entity, so an explicit interface implementation can forward to it.</summary>

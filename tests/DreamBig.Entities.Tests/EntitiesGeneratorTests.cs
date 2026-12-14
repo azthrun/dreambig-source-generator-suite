@@ -2487,6 +2487,68 @@ public sealed class EntitiesGeneratorTests
     }
 
     /// <summary>
+    /// A library's member can get its missing type from a base class the project writes, where the compiler reports it.
+    /// </summary>
+    [Theory]
+    [InlineData("IdType = typeof(Missing)", "ThatBase<Missing>")]
+    [InlineData("", "ThatBase<Missing>")]
+    [InlineData("UseSoftDelete = true, ActorType = typeof(Missing)", "ThatActorBase<Missing>")]
+    [InlineData("UseSoftDelete = true", "ThatActorBase<Missing>")]
+    [InlineData("", "ThatBase<System.Collections.Generic.List<Missing>>")]
+    [InlineData("", "ThatOuter<Missing>.Base")]
+    [InlineData("", "Plain")]
+    [InlineData("", "Plain<Missing>")]
+    public void An_inherited_member_whose_missing_type_is_written_in_the_project_is_reported_only_by_the_compiler(string settings, string baseClass)
+    {
+        var library = GeneratorHarness.Compile(
+            """
+            #pragma warning disable CS1591
+            public class ThatBase<T> { public T? Id { get; set; } }
+            public class ThatActorBase<T> { public T? DeletedBy { get; set; } }
+            public class ThatOuter<T> { public class Base { public T? Id { get; set; } } }
+            """).WithAssemblyName("Library");
+        Assert.Empty(GeneratorHarness.Problems(library));
+        using var image = new MemoryStream();
+        Assert.True(library.Emit(image, cancellationToken: TestContext.Current.CancellationToken).Success);
+        var plain = baseClass switch
+        {
+            "Plain" => "public class Plain : ThatBase<Missing>;",
+            "Plain<Missing>" => "public class Plain<T> : ThatBase<T>;",
+            _ => "",
+        };
+        var source = $"#pragma warning disable CS1591\n{plain}\n[DreamBig.Entities.Entity({settings})] public partial class Dog : {baseClass};";
+
+        foreach (var reference in new MetadataReference[] { MetadataReference.CreateFromImage(image.ToArray()), library.ToMetadataReference() })
+        {
+            var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(source).AddReferences(reference));
+
+            Assert.Empty(diagnostics);
+            Assert.Equal(["CS0246"], GeneratorHarness.Problems(output).Select(problem => problem.Id).Distinct());
+        }
+    }
+
+    /// <summary>
+    /// A missing type that a library wrote in the base class of its own class is a missing reference, not a mistake in the
+    /// project. The compiler asks for the reference, but adding it does not make the types match.
+    /// </summary>
+    [Fact]
+    public void An_inherited_member_whose_missing_type_is_written_in_a_library_is_reported()
+    {
+        var staff = GeneratorHarness.EmitLibrary("#pragma warning disable CS1591\nnamespace Staff { public class Who; }", "Staff");
+        var library = GeneratorHarness.EmitLibrary(
+            "#pragma warning disable CS1591\npublic class ThatBase<T> { public T? Id { get; set; } } public class Mid : ThatBase<Staff.Who>;",
+            "Library",
+            staff);
+        const string Source = "#pragma warning disable CS1591\n[DreamBig.Entities.Entity] public partial class Dog : Mid;";
+
+        var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(Source).AddReferences(MetadataReference.CreateFromImage(library)));
+
+        Assert.Equal(["DBENT009 Dog"], Reported(diagnostics, Source));
+        Assert.Contains("Who", diagnostics[0].GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        Assert.Equal("CS0012", Assert.Single(GeneratorHarness.Problems(output)).Id);
+    }
+
+    /// <summary>
     /// When the missing type is also that of the generated member, the inherited member takes its place, and the compiler
     /// reports the missing reference in the generated code.
     /// </summary>
