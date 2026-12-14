@@ -544,7 +544,7 @@ void Configure(DbContextOptionsBuilder options, Func<string?> currentUser)
 
 What to know about this interceptor:
 
-- **Dependents:** removing an Entity, also one with Soft delete, affects the dependents that the context tracks. Those that cascade are removed too, and kept only if they have Soft delete themselves. Those that do not cascade, because their foreign key is optional, lose their link to the Entity.
+- **Dependents:** removing an Entity, also one with Soft delete, affects the dependents that the context tracks. Those that cascade are removed too. One with Soft delete is marked as deleted instead, but its row stays only if the Entity it depends on has Soft delete as well: when that Entity's row is really deleted, the database normally deletes the rows that depend on it. Those that do not cascade, because their foreign key is optional, lose their link to the Entity.
 - **Owned types:** a soft-deleted Entity keeps the values it owns. A change to only an owned value does not stamp the owner, because EF Core does not count the owner as changed.
 - **`ExecuteUpdate` and `ExecuteDelete`** go straight to the database without `SaveChanges`, so this interceptor does not see them. Set the values in those calls yourself.
 
