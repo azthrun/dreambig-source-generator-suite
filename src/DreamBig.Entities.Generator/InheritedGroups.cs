@@ -94,7 +94,7 @@ internal sealed class InheritedGroups
                 : null;
 
         EntityProblem? Type(string setting, SettingType? type, SettingType? inheritedType, params string[] groups) =>
-            type is not null && inheritedType is not null && type.Identity != inheritedType.Identity
+            type is not null && inheritedType is not null && type.ComparisonKey != inheritedType.ComparisonKey
                 ? Conflict(setting, TypeNames.ForMessage(type.Name), TypeNames.ForMessage(inheritedType.Name), groups)
                 : null;
 

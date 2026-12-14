@@ -41,10 +41,15 @@ internal static class TypeNames
     public static string ForMessage(string type) => type.Replace("global::", string.Empty);
 
     /// <summary>
-    /// The type without what an attribute in a referenced assembly does not have: the nullable annotations of reference
-    /// types and the names of tuple elements. <c>List&lt;int?&gt;</c> and <c>List&lt;int&gt;</c> stay different types.
+    /// What tells whether two types are the same. It leaves out what an attribute in a referenced assembly does not have:
+    /// the nullable annotations of reference types and the names of tuple elements. <c>List&lt;int?&gt;</c> and
+    /// <c>List&lt;int&gt;</c> stay different types.
     /// </summary>
-    public static string Identity(ITypeSymbol type) => DocumentationCommentId.CreateReferenceId(type);
+    public static string ComparisonKey(ITypeSymbol type) => DocumentationCommentId.CreateReferenceId(type);
+
+    /// <summary>The <see cref="ComparisonKey"/> for a member that is always nullable, where <c>int</c> and <c>int?</c> give the same type.</summary>
+    public static string NullableComparisonKey(ITypeSymbol type) =>
+        ComparisonKey(type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable ? nullable.TypeArguments[0] : type);
 
     /// <summary>Whether the type is, or is built from, a type that does not exist, e.g. <c>List&lt;Missing[]&gt;</c>.</summary>
     public static bool HasMissingType(ITypeSymbol type) => type switch

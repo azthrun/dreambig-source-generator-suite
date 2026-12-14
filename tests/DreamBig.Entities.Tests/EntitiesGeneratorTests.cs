@@ -2070,10 +2070,7 @@ public sealed class EntitiesGeneratorTests
         var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
 
         var diagnostic = Assert.Single(diagnostics);
-        Assert.Equal(source.LastIndexOf(dog, StringComparison.Ordinal), diagnostic.Location.SourceSpan.Start);
-        Assert.Equal(dog.Length, diagnostic.Location.SourceSpan.Length);
-        Assert.Equal("DBENT010", diagnostic.Id);
-        Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
+        AssertReported(diagnostic, "DBENT010", source, dog, line: 5, "[Entity(".Length);
         var setting = dog.Split(' ')[0];
         Assert.Equal(
             $"The Entity 'Dog' sets {setting}, which gives '{given}', but its base Entity 'Animal' already has '{inherited}'; remove {setting} from 'Dog', or change it on 'Animal' instead",
@@ -2130,6 +2127,8 @@ public sealed class EntitiesGeneratorTests
     [InlineData("IdType = typeof((int a, int b))", "IdType = typeof((int a, int b))")]
     [InlineData("IdType = typeof((int a, int b))", "IdType = typeof((int, int))")]
     [InlineData("IdType = typeof(System.Collections.Generic.Dictionary<nint, int?[]>.KeyCollection)", "IdType = typeof(System.Collections.Generic.Dictionary<nint, int?[]>.KeyCollection)")]
+    [InlineData("ActorType = typeof(int)", "ActorType = typeof(int?)")]
+    [InlineData("ActorType = typeof(int?)", "ActorType = typeof(int)")]
     [InlineData("IdName = \"{Entity}Id\"", "IdName = \"AnimalId\"")]
     [InlineData("", "UseSoftDelete = false, IsDeletedName = \"Gone\", UseConcurrencyToken = false, ConcurrencyTokenType = typeof(long)")]
     [InlineData("SetterAccess = SetterAccess.Private", "SetterAccess = SetterAccess.Init, Virtual = true")]
@@ -2164,6 +2163,66 @@ public sealed class EntitiesGeneratorTests
 
         Assert.Equal(expected, Reported(diagnostics, source));
         Assert.Empty(GeneratorHarness.Problems(output));
+    }
+
+    /// <summary>The members are nullable either way, so the type with and without <c>?</c> is one setting.</summary>
+    [Theory]
+    [InlineData("int", "int?")]
+    [InlineData("int?", "int")]
+    public void An_ActorType_agrees_with_its_nullable_form_on_the_Entity_defaults_of_the_base_Entity(string libraryType, string type)
+    {
+        var library = GeneratorHarness.EmitLibrary($"#pragma warning disable CS1591\nusing DreamBig.Entities;\n[assembly: EntityDefaults(ActorType = typeof({libraryType}))]\n[Entity] public partial class Animal;");
+        var source = $"#pragma warning disable CS1591\n[DreamBig.Entities.Entity(ActorType = typeof({type}))] public partial class Dog : Animal;";
+
+        var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(source).AddReferences(MetadataReference.CreateFromImage(library)));
+
+        Assert.Empty(diagnostics);
+        Assert.Empty(GeneratorHarness.Problems(output));
+    }
+
+    /// <summary>
+    /// The base Entity's type can be in an assembly that the project does not reference. The compiler then reports the
+    /// missing reference on the generated member that needs the type; no other type takes its place.
+    /// </summary>
+    [Theory]
+    [InlineData("", "ActorType = typeof(Staff.Who)")]
+    [InlineData("[assembly: EntityDefaults(ActorType = typeof(Staff.Who))]", "")]
+    public void A_type_of_the_base_Entity_in_an_assembly_that_is_not_referenced_is_reported_only_where_it_is_needed(string libraryDefaults, string animal)
+    {
+        var staff = GeneratorHarness.EmitLibrary("#pragma warning disable CS1591\nnamespace Staff { public class Who; }", "Staff");
+        var library = GeneratorHarness.EmitLibrary($"#pragma warning disable CS1591\nusing DreamBig.Entities;\n{libraryDefaults}\n[Entity({animal})] public partial class Animal;", "Library", staff);
+
+        var (missing, missingDiagnostics) = RunDog("UseSoftDelete = true");
+        Assert.Empty(missingDiagnostics);
+        Assert.All(GeneratorHarness.Problems(missing), problem =>
+        {
+            Assert.Equal("CS0400", problem.Id);
+            Assert.Contains("'Staff'", problem.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        });
+        Assert.NotEmpty(GeneratorHarness.Problems(missing));
+
+        var (complete, completeDiagnostics) = RunDog("UseSoftDelete = true", staff);
+        Assert.Empty(completeDiagnostics);
+        Assert.Empty(GeneratorHarness.Problems(complete));
+        Assert.Equal("Who?", ShortName(PublicProperties(complete.GetTypeByMetadataName("Dog")!).Single(property => property.Name == "DeletedBy").Type));
+
+        foreach (var dog in new[] { "", "UseConcurrencyToken = true" })
+        {
+            var (output, diagnostics) = RunDog(dog);
+            Assert.Empty(diagnostics);
+            Assert.Empty(GeneratorHarness.Problems(output));
+        }
+
+        var (_, conflict) = RunDog("ActorType = typeof(string)");
+        Assert.Contains("already has 'Staff.Who?'", Assert.Single(conflict).GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+
+        (Compilation Output, IEnumerable<Diagnostic> Diagnostics) RunDog(string dog, params byte[][] references)
+        {
+            var compilation = GeneratorHarness.Compile($"#pragma warning disable CS1591\n[DreamBig.Entities.Entity({dog})] public partial class Dog : Animal;")
+                .AddReferences(references.Append(library).Select(reference => MetadataReference.CreateFromImage(reference)));
+            var (output, diagnostics, _) = GeneratorHarness.Run(compilation);
+            return (output, diagnostics);
+        }
     }
 
     /// <summary>
@@ -2429,12 +2488,13 @@ public sealed class EntitiesGeneratorTests
         Assert.Equal(["CreatedAt", "UpdatedAt", "CreatedBy", "UpdatedBy"], EntityInterfaces(output, "Target"));
     }
 
-    /// <summary>Asserts the diagnostic's ID, its help page, and that it covers the first <paramref name="text"/> in the source, at the given line and column.</summary>
+    /// <summary>Asserts the diagnostic's ID, its help page, and that it covers <paramref name="text"/> in the source at the given line and column.</summary>
     private static void AssertReported(Diagnostic diagnostic, string id, string source, string text, int line, int column, DiagnosticSeverity severity = DiagnosticSeverity.Error)
     {
         Assert.Equal(id, diagnostic.Id);
         Assert.Equal(severity, diagnostic.Severity);
-        Assert.Equal(new(source.IndexOf(text, StringComparison.Ordinal), text.Length), diagnostic.Location.SourceSpan);
+        var span = diagnostic.Location.SourceSpan;
+        Assert.Equal(text, source.Substring(span.Start, span.Length));
         var lineSpan = diagnostic.Location.GetLineSpan();
         Assert.Equal("Source0.cs", lineSpan.Path);
         Assert.Equal(new LinePosition(line, column), lineSpan.StartLinePosition);

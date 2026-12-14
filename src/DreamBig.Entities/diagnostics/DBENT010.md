@@ -25,6 +25,7 @@ A derived Entity inherits the Member groups of its base Entity, and inherited me
 - What the base Entity has follows from its own `[Entity]`, then the Entity defaults of its assembly, then the built-in defaults.
 - Names are compared after `{Entity}` is filled in. With `IdName = "{Entity}Id"` on both Entities above, `Dog` asks for `DogId`, but it inherits `AnimalId`.
 - `TimestampType` belongs to Timestamps and Soft delete, and `ActorType` to Actor and `DeletedBy`. When the base Entity has one of the groups and the derived Entity adds another, both use the type of the base Entity.
+- `ActorType = typeof(int)` and `ActorType = typeof(int?)` are the same setting, since the members are nullable either way.
 - A setting with the value the base Entity already has is no error, and neither is a setting of a Member group the base Entity lacks.
 - Only the settings on `[Entity]` itself count. Entity defaults that differ from what the base Entity has, such as those of another project, do not apply to the inherited groups and are not reported.
 

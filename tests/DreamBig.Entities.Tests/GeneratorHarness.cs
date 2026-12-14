@@ -59,10 +59,13 @@ internal static class GeneratorHarness
         return (output, diagnostics, driver);
     }
 
-    /// <summary>Builds the source, generated code included, as a library that a Consumer project can reference.</summary>
-    public static byte[] EmitLibrary(string source)
+    /// <summary>
+    /// Builds the source, generated code included, as a library that a Consumer project can reference.
+    /// <paramref name="references"/> are the libraries it references itself.
+    /// </summary>
+    public static byte[] EmitLibrary(string source, string name = "Library", params byte[][] references)
     {
-        var (output, diagnostics, _) = Run(Compile(source).WithAssemblyName("Library"));
+        var (output, diagnostics, _) = Run(Compile(source).WithAssemblyName(name).AddReferences(references.Select(reference => MetadataReference.CreateFromImage(reference))));
         Assert.DoesNotContain(diagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
         Assert.Empty(Problems(output));
 

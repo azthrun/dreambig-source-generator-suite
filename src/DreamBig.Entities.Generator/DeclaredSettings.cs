@@ -79,16 +79,22 @@ internal sealed record DeclaredSettings(
         ConcurrencyTokenNameSetting,
     ];
 
-    public static DeclaredSettings From(AttributeData attribute) => new(
+    /// <param name="attribute">The attribute to read.</param>
+    /// <param name="isReferenced">
+    /// Whether the attribute is in a referenced assembly. A type that does not exist is then one whose assembly the
+    /// project does not reference. Nothing reports that, so the type is kept, and the compiler reports it where the
+    /// generated code needs it.
+    /// </param>
+    public static DeclaredSettings From(AttributeData attribute, bool isReferenced = false) => new(
         Argument(attribute, UseIdSetting) as bool?,
         Argument(attribute, UseTimestampsSetting) as bool?,
         Argument(attribute, UseActorSetting) as bool?,
         Argument(attribute, UseSoftDeleteSetting) as bool?,
         Argument(attribute, UseConcurrencyTokenSetting) as bool?,
-        TypeArgument(attribute, IdTypeSetting, TypeNames.Uninitialised),
-        TypeArgument(attribute, TimestampTypeSetting, TypeNames.Display),
-        TypeArgument(attribute, ActorTypeSetting, TypeNames.Nullable),
-        TypeArgument(attribute, ConcurrencyTokenTypeSetting, TypeNames.Uninitialised),
+        TypeArgument(attribute, IdTypeSetting, TypeNames.Uninitialised, TypeNames.ComparisonKey, isReferenced),
+        TypeArgument(attribute, TimestampTypeSetting, TypeNames.Display, TypeNames.ComparisonKey, isReferenced),
+        TypeArgument(attribute, ActorTypeSetting, TypeNames.Nullable, TypeNames.NullableComparisonKey, isReferenced),
+        TypeArgument(attribute, ConcurrencyTokenTypeSetting, TypeNames.Uninitialised, TypeNames.ComparisonKey, isReferenced),
         Argument(attribute, VirtualSetting) as bool?,
 
         // A number cast to the enum that is none of its choices counts as not set.
@@ -99,7 +105,7 @@ internal sealed record DeclaredSettings(
             .Select(template => new NameTemplate(template.Setting, template.Pattern!))]),
         new([.. attribute.NamedArguments
             .Select(argument => argument.Key)
-            .Where(setting => Find(attribute, setting) is not { } value || !IsSupported(setting, value))]));
+            .Where(setting => Find(attribute, setting, isReferenced) is not { } value || !IsSupported(setting, value))]));
 
     /// <summary>The Name template of one setting, or <see langword="null"/> when it is not set.</summary>
     public string? NamePattern(string setting) => NameTemplates.FirstOrDefault(template => template.Setting == setting)?.Pattern;
@@ -203,23 +209,23 @@ internal sealed record DeclaredSettings(
             or { Name: "DateTimeOffset", ContainingType: null, ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } };
 
     /// <summary>The value of a named argument, or <see langword="null"/> when it is not set or cannot be used.</summary>
-    private static object? Argument(AttributeData attribute, string name) =>
-        Find(attribute, name) is { } value && IsSupported(name, value) ? value.Value : null;
+    private static object? Argument(AttributeData attribute, string name, bool keepMissingType = false) =>
+        Find(attribute, name, keepMissingType) is { } value && IsSupported(name, value) ? value.Value : null;
 
-    private static SettingType? TypeArgument(AttributeData attribute, string name, Func<ITypeSymbol, string> write) =>
-        Argument(attribute, name) is ITypeSymbol type ? new(write(type), TypeNames.Identity(type)) : null;
+    private static SettingType? TypeArgument(AttributeData attribute, string name, Func<ITypeSymbol, string> write, Func<ITypeSymbol, string> comparisonKey, bool keepMissingType) =>
+        Argument(attribute, name, keepMissingType) is ITypeSymbol type ? new(write(type), comparisonKey(type)) : null;
 
     /// <summary>
     /// A named argument. One that does not compile counts as not set, so the Consumer sees only the compiler's own error
-    /// for it.
+    /// for it; <paramref name="keepMissingType"/> is for an attribute where there is no such error.
     /// </summary>
-    private static TypedConstant? Find(AttributeData attribute, string name)
+    private static TypedConstant? Find(AttributeData attribute, string name, bool keepMissingType = false)
     {
         foreach (var argument in attribute.NamedArguments)
         {
             if (argument.Key == name
                 && argument.Value.Kind != TypedConstantKind.Error
-                && !(argument.Value.Value is ITypeSymbol type && TypeNames.HasMissingType(type)))
+                && (keepMissingType || !(argument.Value.Value is ITypeSymbol type && TypeNames.HasMissingType(type))))
             {
                 return argument.Value;
             }
@@ -231,8 +237,8 @@ internal sealed record DeclaredSettings(
 
 /// <summary>A type that a setting gives, or its built-in default.</summary>
 /// <param name="Name">The type of the member, as the generated code writes it.</param>
-/// <param name="Identity">What tells whether two settings give the same type; see <see cref="TypeNames.Identity"/>.</param>
-internal sealed record SettingType(string Name, string Identity);
+/// <param name="ComparisonKey">What tells whether two settings give the same type; see <see cref="TypeNames.ComparisonKey"/>.</param>
+internal sealed record SettingType(string Name, string ComparisonKey);
 
 /// <summary>The place in the Consumer's code of one argument of <c>[Entity]</c>.</summary>
 /// <param name="Setting">The argument's name.</param>

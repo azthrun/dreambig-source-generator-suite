@@ -4,7 +4,7 @@ using Microsoft.CodeAnalysis;
 namespace DreamBig.Entities.Generator;
 
 /// <summary>An Entity that another Entity derives from, as data in the derived Entity's pipeline model.</summary>
-/// <param name="Name">See <see cref="EntityTarget"/>; likewise the next two.</param>
+/// <param name="Name">See <see cref="EntityTarget"/>.</param>
 /// <param name="DisplayName">The base Entity's name as a message shows it.</param>
 /// <param name="Settings">The settings written on the base Entity's <c>[Entity]</c>.</param>
 /// <param name="InaccessibleMembers">The names of the members the base Entity has without the generator, its own or inherited, that the derived Entity cannot access; only for one in the same project, since the compiler does not load all of them from a referenced assembly.</param>
@@ -27,7 +27,7 @@ internal sealed record BaseEntity(string Name, string DisplayName, DeclaredSetti
                 bases.Insert(0, new(
                     type.Name,
                     type.OriginalDefinition.ToDisplayString(),
-                    DeclaredSettings.From(attribute),
+                    DeclaredSettings.From(attribute, isReferenced: !sameProject),
                     sameProject ? new([.. FindInaccessibleMembers(type, entity, compilation, cancellationToken)]) : default,
                     sameProject ? null : DefaultsOf(type.ContainingAssembly, entityAttribute)));
             }
@@ -63,6 +63,6 @@ internal sealed record BaseEntity(string Name, string DisplayName, DeclaredSetti
         var attribute = assembly.GetAttributes().FirstOrDefault(candidate =>
             candidate.AttributeClass is { Name: "EntityDefaultsAttribute" } type
             && SymbolEqualityComparer.Default.Equals(type.ContainingNamespace, entityAttribute.ContainingNamespace));
-        return attribute is null ? DeclaredSettings.None : DeclaredSettings.From(attribute);
+        return attribute is null ? DeclaredSettings.None : DeclaredSettings.From(attribute, isReferenced: true);
     }
 }

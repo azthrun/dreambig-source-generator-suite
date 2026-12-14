@@ -326,7 +326,7 @@ The base Entity decides the types and names of its Member groups for the whole h
 - **A Member group that the base Entity switches off** is generated on the derived Entity, unless the derived Entity switches it off too.
 - **Shared types** come from the base Entity: if `Animal` has `TimestampType = typeof(DateTime)`, `Dog` gets `DateTime? DeletedAt`.
 
-The base Entity can be in another project or package. It then has the [Entity defaults](#entity-defaults) of its own assembly, and those of your project apply only to the Member groups it lacks.
+The base Entity can be in another project or package. It then has the [Entity defaults](#entity-defaults) of its own assembly, and those of your project apply only to the Member groups it lacks. If a member generated for the derived Entity needs a type of the base Entity from an assembly your project does not reference, such as its `ActorType` for `DeletedBy`, the compiler reports the missing type in the generated code; add the reference.
 
 ## Setting the values
 
