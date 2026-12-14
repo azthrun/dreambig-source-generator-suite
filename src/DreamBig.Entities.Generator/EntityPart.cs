@@ -88,10 +88,11 @@ internal sealed record EntityPart(
                 {
                     implementsInterface = false;
 
-                    // With a missing type on both sides the generated member's type is only a fallback, and the compiler
-                    // already reports the setting.
-                    var isTypeUnknown = existing.HasMissingType && group.TypeSettingOf(member) is { } setting && inherited.IsTypeUnusable(target, setting);
-                    if (existing.Use != ConsumerMemberUse.Unknown && !isTypeUnknown)
+                    // When the setting for the generated member's type names the same missing type, that member has only a
+                    // fallback type, and the compiler already reports the setting. It does not report one that names
+                    // another type missing here, if another generator emits that type.
+                    var isSameMissingType = existing.MissingTypes is { } missing && group.TypeSettingOf(member) is { } setting && inherited.MissingTypesOf(target, setting) == missing;
+                    if (existing.Use != ConsumerMemberUse.Unknown && !isSameMissingType)
                     {
                         problems.Add(CannotStandIn(target, existing, member));
                     }

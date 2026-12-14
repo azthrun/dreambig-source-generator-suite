@@ -2543,14 +2543,18 @@ public sealed class EntitiesGeneratorTests
     }
 
     /// <summary>
-    /// When the setting for the generated member's type has a missing type too, that type is not known, so there is
-    /// nothing to compare the inherited member with. The compiler reports the setting.
+    /// When the setting for the generated member's type names the same missing type, the two do not differ. The compiler
+    /// reports the setting.
     /// </summary>
     [Theory]
     [InlineData("Staff.Who? DeletedBy", "[Entity(UseSoftDelete = true, ActorType = typeof(Staff.Who))] public partial class Dog : ThatBase;")]
     [InlineData("Staff.Who? DeletedBy", "[Entity(UseSoftDelete = true, ActorType = typeof(Who))] public partial class Dog : ThatBase;", "using Staff;")]
     [InlineData("Loner? DeletedBy", "[Entity(UseSoftDelete = true, ActorType = typeof(Loner))] public partial class Dog : ThatBase;")]
     [InlineData("System.Collections.Generic.List<Staff.Who>? DeletedBy", "[Entity(UseSoftDelete = true, ActorType = typeof(System.Collections.Generic.List<Staff.Who>))] public partial class Dog : ThatBase;")]
+    [InlineData("Staff.Who[]? DeletedBy", "[Entity(UseSoftDelete = true, ActorType = typeof(Who[]))] public partial class Dog : ThatBase;", "using Staff;")]
+    [InlineData("System.Collections.Generic.List<Staff.Who>.Enumerator DeletedBy", "[Entity(UseSoftDelete = true, ActorType = typeof(System.Collections.Generic.List<Staff.Who>.Enumerator))] public partial class Dog : ThatBase;")]
+    [InlineData("Staff.Box<Staff.Who>? DeletedBy", "[Entity(UseSoftDelete = true, ActorType = typeof(Box<Who>))] public partial class Dog : ThatBase;", "using Staff;")]
+    [InlineData("Staff.Box<int>.Inner? DeletedBy", "[Entity(UseSoftDelete = true, ActorType = typeof(Staff.Box<int>.Inner))] public partial class Dog : ThatBase;")]
     [InlineData("Staff.Who? CreatedBy", "[Entity(ActorType = typeof(Staff.Who))] public partial class Dog : ThatBase;")]
     [InlineData("Staff.Who? Id", "[Entity(IdType = typeof(Staff.Who))] public partial class Dog : ThatBase;")]
     [InlineData("Staff.Who? UpdatedAt", "[Entity(TimestampType = typeof(Staff.Who))] public partial class Dog : ThatBase;")]
@@ -2566,6 +2570,43 @@ public sealed class EntitiesGeneratorTests
         {
             Assert.Empty(diagnostics);
             Assert.Equal(["CS0246"], GeneratorHarness.Problems(output).Select(problem => problem.Id).Distinct());
+        }
+    }
+
+    /// <summary>
+    /// A type that another generator emits is missing to this one, but the compiler finds it and reports nothing, so the
+    /// error on the inherited member is the only one.
+    /// </summary>
+    [Theory]
+    [InlineData("Staff.Who? DeletedBy", "[Entity(UseSoftDelete = true, ActorType = typeof(Gen))] public partial class Dog : ThatBase;")]
+    [InlineData("Staff.Who? DeletedBy", "[Entity(UseSoftDelete = true)] public partial class Dog : ThatBase;", "[assembly: EntityDefaults(ActorType = typeof(Gen))]")]
+    [InlineData("Staff.Who? DeletedBy", "[Entity(ActorType = typeof(Gen))] public partial class Animal : ThatBase; [Entity(UseSoftDelete = true)] public partial class Dog : Animal;")]
+    [InlineData("System.Collections.Generic.List<Staff.Who>? DeletedBy", "[Entity(UseSoftDelete = true, ActorType = typeof(System.Collections.Generic.List<Gen>))] public partial class Dog : ThatBase;")]
+    [InlineData("Staff.Who? DeletedBy", "[Entity(UseSoftDelete = true, ActorType = typeof(Who<int>))] public partial class Dog : ThatBase;")]
+    [InlineData("Staff.Who? Id", "[Entity(IdType = typeof(Gen))] public partial class Dog : ThatBase;")]
+    public void An_inherited_member_of_a_missing_type_is_reported_when_another_generator_emits_the_type_of_the_setting(string member, string entities, string top = "")
+    {
+        var generated = CSharpSyntaxTree.ParseText(
+            "#pragma warning disable CS1591\npublic class Gen; public class Who<T>;",
+            GeneratorHarness.ConsumerParseOptions,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        foreach (var (source, output, diagnostics) in RunWithUnreferencedStaff(member, entities, top))
+        {
+            AssertReportedOnDog(Assert.Single(diagnostics), source);
+            Assert.Empty(GeneratorHarness.Problems(output.AddSyntaxTrees(generated)));
+        }
+    }
+
+    /// <summary>A setting that cannot be used for another reason than a missing type does not hide the error on the inherited member.</summary>
+    [Theory]
+    [InlineData("Staff.Who? DeletedBy", "[Entity(UseSoftDelete = true, ActorType = 5)] public partial class Dog : ThatBase;")]
+    [InlineData("Staff.Who? DeletedAt", "[Entity(TimestampType = typeof(int))] public partial class Animal : ThatBase; [Entity(UseSoftDelete = true)] public partial class Dog : Animal;")]
+    public void An_inherited_member_of_a_missing_type_is_reported_when_the_setting_for_it_has_another_error(string member, string entities)
+    {
+        foreach (var (source, _, diagnostics) in RunWithUnreferencedStaff(member, entities, top: ""))
+        {
+            AssertReportedOnDog(Assert.Single(diagnostics, diagnostic => diagnostic.Id == "DBENT009"), source);
         }
     }
 
@@ -3303,7 +3344,7 @@ public sealed class EntitiesGeneratorTests
     }
 
     /// <summary>The assembly that a library references and the project does not.</summary>
-    private const string StaffSource = "#pragma warning disable CS1591\npublic class Loner; namespace Staff { public class Who; }";
+    private const string StaffSource = "#pragma warning disable CS1591\npublic class Loner; namespace Staff { public class Who; public class Box<T> { public class Inner; } }";
 
     /// <summary>Each diagnostic as its ID and the source text it covers, in a stable order.</summary>
     private static IEnumerable<string> Reported(IEnumerable<Diagnostic> diagnostics, string source) =>

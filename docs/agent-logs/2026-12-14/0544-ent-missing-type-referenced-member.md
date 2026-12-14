@@ -11,6 +11,7 @@ Triage and implement #30: an Entity lost a Member group's interface without any 
 - DBENT009 for a member of a project reference is on the Entity's name too. In an IDE it was placed in the referenced project's source.
 - F1 (review fix): a library's member whose type is missing because the project wrote it in the base class (`Dog : ThatBase<Missing>`) is left to the compiler again, without a misleading DBENT009.
 - F2 (review fix): no DBENT009 when the setting that decides the generated member's type has a missing type too; it compared the inherited member with the fallback type. The tests now assert the path and position of DBENT009.
+- F3 (review fix): DBENT009 is left out only when the setting and the inherited member have the same missing type. With a setting type that another generator emits, F2 reported nothing at all: the type is missing to this generator, but not to the compiler.
 
 ## Decisions
 
@@ -19,6 +20,7 @@ Triage and implement #30: an Entity lost a Member group's interface without any 
 - When the missing type is also the generated member's (an `ActorType` inherited from a base Entity), the member stands in and the compiler reports CS0400 and a follow-on CS0738. No diagnostic of our own is added.
 - A missing type that a library wrote in its own base class (`Mid : ThatBase<Staff.Who>`, `Dog : Mid`) gives DBENT009 next to the compiler's CS0012. Both are kept: CS0012 asks for the reference, which alone does not make the types match.
 - The setting that decides can be a base Entity's, such as its `ActorType` for a `DeletedBy` that only the derived Entity gets. A missing type in any other setting does not hide DBENT009. The check is in the comparison and uses `DeclaredSettings.Unusable`; how settings resolve is unchanged.
+- Missing types are compared by simple name and arity, also those in arrays, type arguments and containing types: an unresolved `typeof(Who)` under `using Staff;` has no namespace. Accepted limit: when another generator emits a type with the same simple name as the library's missing one, nothing is reported. A setting that is unusable for another reason, such as `ActorType = 5`, has no missing type and does not hide DBENT009.
 - Abandoned: telling a type missing in source from a missing reference by the missing symbol's `ContainingAssembly`. An unresolved name in source can have the project, null or any referenced assembly there (`Lib.Missing` has the library), so it looks the same as a missing reference.
 
 ## Open follow-ups

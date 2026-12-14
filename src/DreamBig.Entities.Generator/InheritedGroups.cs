@@ -113,7 +113,7 @@ internal sealed class InheritedGroups
 
         // A base Entity's value that is itself an error, or the compiler's, gives nothing to conflict with.
         EntityProblem? Conflict(string setting, string given, string existing, params string[] groups) =>
-            OwnerOf(groups) is { } owner && !HasUnusable(owner, setting)
+            OwnerOf(groups) is { } owner && FindUnusable(owner, setting) is null
                 ? new(Diagnostics.ConflictsWithBaseEntity, LocationOf(setting), target.DisplayName, setting, given, owner.DisplayName, existing)
                 : null;
 
@@ -121,12 +121,13 @@ internal sealed class InheritedGroups
     }
 
     /// <summary>
-    /// Whether the type setting that decides the type of a member the Entity gets does not compile, so that the type is
-    /// only a fallback. A base Entity decides the types it shares with a group that only the Entity has.
+    /// The missing types in the setting that decides the type of a member the Entity gets, whose type is then only a
+    /// fallback; <see langword="null"/> when there are none. A base Entity decides the types it shares with a group that
+    /// only the Entity has.
     /// </summary>
     /// <param name="target">The Entity.</param>
     /// <param name="setting">The setting, from <see cref="MemberGroup.TypeSettingOf"/>.</param>
-    public bool IsTypeUnusable(EntityTarget target, string setting)
+    public string? MissingTypesOf(EntityTarget target, string setting)
     {
         var owner = setting switch
         {
@@ -137,15 +138,15 @@ internal sealed class InheritedGroups
             _ => null,
         };
 
-        return owner is null ? HasUnusable(target.Settings, _defaults, setting) : HasUnusable(owner, setting);
+        return (owner is null ? FindUnusable(target.Settings, _defaults, setting) : FindUnusable(owner, setting))?.MissingTypes;
     }
 
     /// <summary>The base Entity that has the first of the given groups in the hierarchy, or <see langword="null"/> when none has one.</summary>
     private BaseEntity? OwnerOf(params string[] interfaces) => _groups.FirstOrDefault(group => interfaces.Contains(group.Interface)).Owner;
 
-    /// <summary>Whether the base Entity's value for the setting, its own or from the Entity defaults it has, counts as not set.</summary>
-    private bool HasUnusable(BaseEntity entity, string setting) => HasUnusable(entity.Settings, entity.AssemblyDefaults ?? _defaults, setting);
+    /// <summary>The base Entity's value for the setting, its own or from the Entity defaults it has, if it counts as not set.</summary>
+    private UnusableSetting? FindUnusable(BaseEntity entity, string setting) => FindUnusable(entity.Settings, entity.AssemblyDefaults ?? _defaults, setting);
 
-    private static bool HasUnusable(DeclaredSettings own, DeclaredSettings defaults, string setting) =>
-        own.Unusable.Contains(setting) || (!own.Sets(setting) && defaults.Unusable.Contains(setting));
+    private static UnusableSetting? FindUnusable(DeclaredSettings own, DeclaredSettings defaults, string setting) =>
+        own.Unusable.Concat(own.Sets(setting) ? [] : defaults.Unusable).FirstOrDefault(unusable => unusable.Setting == setting);
 }

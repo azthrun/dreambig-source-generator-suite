@@ -22,7 +22,7 @@ namespace DreamBig.Entities.Generator;
 /// <param name="Virtual">Whether the generated members are virtual.</param>
 /// <param name="SetterAccess">Who can set the generated members.</param>
 /// <param name="NameTemplates">The Name templates that are set, at most one per setting.</param>
-/// <param name="Unusable">The names of the arguments that are written but count as not set, because the value does not compile or is a type or Name template the setting cannot have.</param>
+/// <param name="Unusable">The arguments that are written but count as not set, because the value does not compile or is a type or Name template the setting cannot have.</param>
 internal sealed record DeclaredSettings(
     bool? UseId,
     bool? UseTimestamps,
@@ -37,7 +37,7 @@ internal sealed record DeclaredSettings(
     bool? Virtual,
     SetterAccess? SetterAccess,
     EquatableArray<NameTemplate> NameTemplates,
-    EquatableArray<string> Unusable)
+    EquatableArray<UnusableSetting> Unusable)
 {
     /// <summary>Nothing set, as when the assembly has no Entity defaults.</summary>
     public static DeclaredSettings None { get; } = new(null, null, null, null, null, null, null, null, null, null, null, null, default, default);
@@ -108,8 +108,10 @@ internal sealed record DeclaredSettings(
             .Where(template => template.Pattern is not null)
             .Select(template => new NameTemplate(template.Setting, template.Pattern!))]),
         new([.. attribute.NamedArguments
-            .Select(argument => argument.Key)
-            .Where(setting => Find(attribute, setting, isReferenced) is not { } value || !IsSupported(setting, value))]));
+            .Where(argument => Find(attribute, argument.Key, isReferenced) is not { } value || !IsSupported(argument.Key, value))
+            .Select(argument => new UnusableSetting(
+                argument.Key,
+                argument.Value is { Kind: TypedConstantKind.Type, Value: ITypeSymbol type } ? TypeNames.MissingTypes(type) : null))]));
 
     /// <summary>The Name template of one setting, or <see langword="null"/> when it is not set.</summary>
     public string? NamePattern(string setting) => NameTemplates.FirstOrDefault(template => template.Setting == setting)?.Pattern;
@@ -258,6 +260,11 @@ internal sealed record SettingType(string Name, string ComparisonKey, string Key
         return new(name, comparisonKey(type), isNullableForm ? key + "?" : key);
     }
 }
+
+/// <summary>An argument that is written but counts as not set.</summary>
+/// <param name="Setting">The argument's name.</param>
+/// <param name="MissingTypes">The types in its value that do not exist, or <see langword="null"/> when that is not what is wrong; see <see cref="TypeNames.MissingTypes"/>.</param>
+internal sealed record UnusableSetting(string Setting, string? MissingTypes);
 
 /// <summary>The place in the Consumer's code of one argument of <c>[Entity]</c>.</summary>
 /// <param name="Setting">The argument's name.</param>

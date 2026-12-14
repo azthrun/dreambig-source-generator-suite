@@ -76,17 +76,28 @@ internal static class TypeNames
         };
 
     /// <summary>Whether the type is, or is built from, a type that does not exist, e.g. <c>List&lt;Missing[]&gt;</c>.</summary>
-    public static bool HasMissingType(ITypeSymbol type) => type switch
-    {
-        { TypeKind: TypeKind.Error } => true,
-        IArrayTypeSymbol array => HasMissingType(array.ElementType),
-        IPointerTypeSymbol pointer => HasMissingType(pointer.PointedAtType),
+    public static bool HasMissingType(ITypeSymbol type) => FindMissing(type).Any();
 
-        // The omitted type arguments of List<> are error types too, but nothing is missing.
-        INamedTypeSymbol { IsUnboundGenericType: false } named =>
-            named.TypeArguments.Any(HasMissingType) || (named.ContainingType is { } containing && HasMissingType(containing)),
-        _ => false,
+    /// <summary>
+    /// The types that do not exist in the type, or <see langword="null"/> when there are none, to compare with those of
+    /// another type. Each is only its simple name and number of type parameters: one that is found through a
+    /// <c>using</c> does not have its namespace.
+    /// </summary>
+    public static string? MissingTypes(ITypeSymbol type) =>
+        string.Join(",", FindMissing(type)) is { Length: > 0 } missing ? missing : null;
+
+    private static IEnumerable<string> FindMissing(ITypeSymbol type) => type switch
+    {
+        IArrayTypeSymbol array => FindMissing(array.ElementType),
+        IPointerTypeSymbol pointer => FindMissing(pointer.PointedAtType),
+        INamedTypeSymbol { TypeKind: TypeKind.Error } missing => new[] { $"{missing.Name}`{missing.Arity}" }.Concat(FindMissingArguments(missing)),
+        INamedTypeSymbol { IsUnboundGenericType: false } named => FindMissingArguments(named).Concat(named.ContainingType is { } containing ? FindMissing(containing) : []),
+        _ => [],
     };
+
+    // The omitted type arguments of List<> are error types too, but nothing is missing.
+    private static IEnumerable<string> FindMissingArguments(INamedTypeSymbol type) =>
+        type.IsUnboundGenericType ? [] : type.TypeArguments.SelectMany(FindMissing);
 
     private static bool IsMissingGlobalType(ISymbol? symbol) =>
         symbol is INamedTypeSymbol { TypeKind: TypeKind.Error, ContainingType: null, ContainingNamespace.IsGlobalNamespace: true };
