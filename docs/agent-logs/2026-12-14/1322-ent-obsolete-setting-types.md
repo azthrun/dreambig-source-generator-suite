@@ -10,6 +10,7 @@ Triage and implement #33: the compiler repeated its report of an obsolete `IdTyp
 - Nothing is generated for an Entity whose file would use a type marked `[Obsolete("...", true)]`.
 - F1 (review fixes): nothing is generated either when the Entity itself names the error type that its obsolete base Entity also names, since the compiler reports it there. README and XML docs name the two cases where the generated code still has the report. The test for custom IDs that a `#pragma` cannot name asserts the IDs and files; the compiler treats an empty ID as CS0618.
 - F2 (review fix): the same holds when the Entity defaults or another base Entity in the project name the error type that the obsolete base Entity also names. The check now looks at every place that names the type, not only the Entity's own setting.
+- F3 (review fix): the check compares the type of the group with every type setting in those places. It went through the members still to generate, so it missed an Entity that has them all and would only get the interface (a regression from F2), and it compared only the same setting, so it missed a type named on another one.
 
 ## Decisions
 

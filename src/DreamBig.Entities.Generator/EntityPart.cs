@@ -103,7 +103,7 @@ internal sealed record EntityPart(
         }
 
         // The compiler reports an error on the setting, and would repeat it at every use in the generated code.
-        if (!target.IsInObsoleteCode && groups.Any(group => group.UsesType && IsTypeReportedAsError(group)))
+        if (!target.IsInObsoleteCode && groups.Any(group => group.UsesType && IsReportedAsError(group.Type)))
         {
             return Create(settings: null, groups: default, idEquality: null, problems: default);
         }
@@ -117,12 +117,11 @@ internal sealed record EntityPart(
         return Create(settings, new(groups.ToImmutable()), idEquality, new(problems.ToImmutable()));
 
         // The type can come from an obsolete base Entity, where the compiler reports no error, while another place in the
-        // project names the same type and gets the error there. So every place counts, not only the one that decides.
-        bool IsTypeReportedAsError(MemberGroup group) =>
+        // project names the same type, on any setting, and gets the error there. So every place counts, not only the one that
+        // decides.
+        bool IsReportedAsError(SettingType type) =>
             target.Bases.Select(entity => entity.Settings).Concat([target.Settings, defaults.Settings])
-                .Any(declared => group.Members.Any(member => group.TypeSettingOf(member) is { } setting
-                    && declared.TypeOf(setting) is { IsReportedAsError: true } type
-                    && type.ComparisonKey == group.Type.ComparisonKey));
+                .Any(declared => declared.ReportsAsError(type));
 
         void Keep(ConsumerMember existing)
         {

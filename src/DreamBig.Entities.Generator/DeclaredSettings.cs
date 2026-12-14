@@ -125,19 +125,21 @@ internal sealed record DeclaredSettings(
     /// <summary>Whether the setting holds a Name template.</summary>
     public static bool IsNameSetting(string setting) => NameSettings.Contains(setting);
 
-    /// <summary>The type that one setting gives, or <see langword="null"/> when it is not set or does not hold a type.</summary>
-    public SettingType? TypeOf(string setting) => setting switch
-    {
-        IdTypeSetting => IdType,
-        TimestampTypeSetting => TimestampType,
-        ActorTypeSetting => ActorType,
-        ConcurrencyTokenTypeSetting => ConcurrencyTokenType,
-        _ => null,
-    };
+    /// <summary>Whether the compiler reports the type as an error on one of the settings, whichever it is; see <see cref="SettingType.IsReportedAsError"/>.</summary>
+    public bool ReportsAsError(SettingType type) =>
+        new[] { IdType, TimestampType, ActorType, ConcurrencyTokenType }
+            .Any(declared => declared is { IsReportedAsError: true } && declared.ComparisonKey == type.ComparisonKey);
 
     /// <summary>Whether the attribute itself sets the given type, Name template or <c>SetterAccess</c>, rather than leaving it to a default.</summary>
-    public bool Sets(string setting) =>
-        TypeOf(setting) is not null || NamePattern(setting) is not null || (setting == SetterAccessSetting && SetterAccess is not null);
+    public bool Sets(string setting) => setting switch
+    {
+        IdTypeSetting => IdType is not null,
+        TimestampTypeSetting => TimestampType is not null,
+        ActorTypeSetting => ActorType is not null,
+        ConcurrencyTokenTypeSetting => ConcurrencyTokenType is not null,
+        SetterAccessSetting => SetterAccess is not null,
+        _ => NamePattern(setting) is not null,
+    };
 
     /// <summary>
     /// The arguments with a value the setting cannot have: a <c>TimestampType</c> that is not a supported type, a
