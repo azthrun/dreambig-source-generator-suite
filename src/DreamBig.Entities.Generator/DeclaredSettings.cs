@@ -89,30 +89,35 @@ internal sealed record DeclaredSettings(
     /// generated code needs it.
     /// </param>
     /// <param name="isInObsoleteCode">Whether the attribute is on obsolete code, where the compiler reports no obsolete type.</param>
-    public static DeclaredSettings From(AttributeData attribute, bool isReferenced = false, bool isInObsoleteCode = false) => new(
-        Argument(attribute, UseIdSetting) as bool?,
-        Argument(attribute, UseTimestampsSetting) as bool?,
-        Argument(attribute, UseActorSetting) as bool?,
-        Argument(attribute, UseSoftDeleteSetting) as bool?,
-        Argument(attribute, UseConcurrencyTokenSetting) as bool?,
-        Argument(attribute, UseIdEqualitySetting) as bool?,
-        TypeArgument(attribute, IdTypeSetting, TypeNames.Uninitialised, TypeNames.ComparisonKey, isReferenced, isInObsoleteCode),
-        TypeArgument(attribute, TimestampTypeSetting, TypeNames.Display, TypeNames.ComparisonKey, isReferenced, isInObsoleteCode),
-        TypeArgument(attribute, ActorTypeSetting, TypeNames.Nullable, TypeNames.NullableComparisonKey, isReferenced, isInObsoleteCode),
-        TypeArgument(attribute, ConcurrencyTokenTypeSetting, TypeNames.Uninitialised, TypeNames.ComparisonKey, isReferenced, isInObsoleteCode),
-        Argument(attribute, VirtualSetting) as bool?,
+    public static DeclaredSettings From(AttributeData attribute, bool isReferenced = false, bool isInObsoleteCode = false)
+    {
+        // It reports none on an attribute in a referenced assembly either, since it does not compile that one.
+        var reportsObsoleteTypes = !isReferenced && !isInObsoleteCode;
+        return new(
+            Argument(attribute, UseIdSetting) as bool?,
+            Argument(attribute, UseTimestampsSetting) as bool?,
+            Argument(attribute, UseActorSetting) as bool?,
+            Argument(attribute, UseSoftDeleteSetting) as bool?,
+            Argument(attribute, UseConcurrencyTokenSetting) as bool?,
+            Argument(attribute, UseIdEqualitySetting) as bool?,
+            TypeArgument(attribute, IdTypeSetting, TypeNames.Uninitialised, TypeNames.ComparisonKey, isReferenced, reportsObsoleteTypes),
+            TypeArgument(attribute, TimestampTypeSetting, TypeNames.Display, TypeNames.ComparisonKey, isReferenced, reportsObsoleteTypes),
+            TypeArgument(attribute, ActorTypeSetting, TypeNames.Nullable, TypeNames.NullableComparisonKey, isReferenced, reportsObsoleteTypes),
+            TypeArgument(attribute, ConcurrencyTokenTypeSetting, TypeNames.Uninitialised, TypeNames.ComparisonKey, isReferenced, reportsObsoleteTypes),
+            Argument(attribute, VirtualSetting) as bool?,
 
-        // A number cast to the enum that is none of its choices counts as not set.
-        Argument(attribute, SetterAccessSetting) is int access && Enum.IsDefined(typeof(SetterAccess), access) ? (SetterAccess)access : null,
-        new([.. NameSettings
-            .Select(setting => (Setting: setting, Pattern: Argument(attribute, setting) as string))
-            .Where(template => template.Pattern is not null)
-            .Select(template => new NameTemplate(template.Setting, template.Pattern!))]),
-        new([.. attribute.NamedArguments
-            .Where(argument => Find(attribute, argument.Key, isReferenced) is not { } value || !IsSupported(argument.Key, value))
-            .Select(argument => new UnusableSetting(
-                argument.Key,
-                argument.Value is { Kind: TypedConstantKind.Type, Value: ITypeSymbol type } ? TypeNames.MissingTypes(type) : null))]));
+            // A number cast to the enum that is none of its choices counts as not set.
+            Argument(attribute, SetterAccessSetting) is int access && Enum.IsDefined(typeof(SetterAccess), access) ? (SetterAccess)access : null,
+            new([.. NameSettings
+                .Select(setting => (Setting: setting, Pattern: Argument(attribute, setting) as string))
+                .Where(template => template.Pattern is not null)
+                .Select(template => new NameTemplate(template.Setting, template.Pattern!))]),
+            new([.. attribute.NamedArguments
+                .Where(argument => Find(attribute, argument.Key, isReferenced) is not { } value || !IsSupported(argument.Key, value))
+                .Select(argument => new UnusableSetting(
+                    argument.Key,
+                    argument.Value is { Kind: TypedConstantKind.Type, Value: ITypeSymbol type } ? TypeNames.MissingTypes(type) : null))]));
+    }
 
     /// <summary>The Name template of one setting, or <see langword="null"/> when it is not set.</summary>
     public string? NamePattern(string setting) => NameTemplates.FirstOrDefault(template => template.Setting == setting)?.Pattern;
@@ -120,16 +125,19 @@ internal sealed record DeclaredSettings(
     /// <summary>Whether the setting holds a Name template.</summary>
     public static bool IsNameSetting(string setting) => NameSettings.Contains(setting);
 
-    /// <summary>Whether the attribute itself sets the given type, Name template or <c>SetterAccess</c>, rather than leaving it to a default.</summary>
-    public bool Sets(string setting) => setting switch
+    /// <summary>The type that one setting gives, or <see langword="null"/> when it is not set or does not hold a type.</summary>
+    public SettingType? TypeOf(string setting) => setting switch
     {
-        IdTypeSetting => IdType is not null,
-        TimestampTypeSetting => TimestampType is not null,
-        ActorTypeSetting => ActorType is not null,
-        ConcurrencyTokenTypeSetting => ConcurrencyTokenType is not null,
-        SetterAccessSetting => SetterAccess is not null,
-        _ => NamePattern(setting) is not null,
+        IdTypeSetting => IdType,
+        TimestampTypeSetting => TimestampType,
+        ActorTypeSetting => ActorType,
+        ConcurrencyTokenTypeSetting => ConcurrencyTokenType,
+        _ => null,
     };
+
+    /// <summary>Whether the attribute itself sets the given type, Name template or <c>SetterAccess</c>, rather than leaving it to a default.</summary>
+    public bool Sets(string setting) =>
+        TypeOf(setting) is not null || NamePattern(setting) is not null || (setting == SetterAccessSetting && SetterAccess is not null);
 
     /// <summary>
     /// The arguments with a value the setting cannot have: a <c>TimestampType</c> that is not a supported type, a
@@ -219,9 +227,9 @@ internal sealed record DeclaredSettings(
     private static object? Argument(AttributeData attribute, string name, bool keepMissingType = false) =>
         Find(attribute, name, keepMissingType) is { } value && IsSupported(name, value) ? value.Value : null;
 
-    private static SettingType? TypeArgument(AttributeData attribute, string name, Func<ITypeSymbol, string> write, Func<ITypeSymbol, string> comparisonKey, bool isReferenced, bool isInObsoleteCode) =>
+    private static SettingType? TypeArgument(AttributeData attribute, string name, Func<ITypeSymbol, string> write, Func<ITypeSymbol, string> comparisonKey, bool isReferenced, bool reportsObsoleteTypes) =>
         Argument(attribute, name, isReferenced) is ITypeSymbol type
-            ? SettingType.From(type, write, comparisonKey) with { IsReportedAsError = !isReferenced && !isInObsoleteCode && ObsoleteAttributes.IsErrorToUse(type) }
+            ? SettingType.From(type, write, comparisonKey) with { IsReportedAsError = reportsObsoleteTypes && ObsoleteAttributes.IsErrorToUse(type) }
             : null;
 
     /// <summary>

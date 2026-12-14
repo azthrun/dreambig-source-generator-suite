@@ -1578,13 +1578,16 @@ public sealed class EntitiesGeneratorTests
         Assert.Equal(("EXP001", "Source0.cs"), (problem.Id, problem.Location.SourceTree!.FilePath));
     }
 
-    /// <summary>A custom ID is free text; one that a <c>#pragma</c> cannot name stays reported, and adds no problem of its own.</summary>
+    /// <summary>
+    /// A custom ID is free text; one that a <c>#pragma</c> cannot name stays reported in the generated code too, and adds no
+    /// problem of its own. The compiler treats an empty one as not set.
+    /// </summary>
     [Theory]
-    [InlineData("LIB-001")]
-    [InlineData("LIB 001")]
-    [InlineData("restore")]
-    [InlineData("")]
-    public void A_custom_ID_that_a_pragma_cannot_name_does_not_break_the_generated_code(string id)
+    [InlineData("LIB-001", "LIB-001", true)]
+    [InlineData("LIB 001", "LIB 001", true)]
+    [InlineData("restore", "restore", true)]
+    [InlineData("", "CS0618", false)]
+    public void A_custom_ID_that_a_pragma_cannot_name_does_not_break_the_generated_code(string id, string reportedId, bool isReportedInGeneratedCode)
     {
         var source = $$"""
             #pragma warning disable CS1591
@@ -1592,10 +1595,16 @@ public sealed class EntitiesGeneratorTests
             [System.Obsolete("Use New.", DiagnosticId = "{{id}}")] public class Old;
             """;
 
-        var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+        var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
 
         Assert.Empty(diagnostics);
-        Assert.All(GeneratorHarness.Problems(output), problem => Assert.Contains("'Old' is obsolete", problem.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal));
+        var generated = Assert.Single(driver.GetRunResult().GeneratedTrees).FilePath;
+        var problems = GeneratorHarness.Problems(output).ToList();
+        Assert.All(problems, problem => Assert.Equal(reportedId, problem.Id));
+        Assert.Single(problems, problem => problem.Location.SourceTree!.FilePath == "Source0.cs");
+        Assert.Equal(
+            isReportedInGeneratedCode ? ["Source0.cs", generated] : ["Source0.cs"],
+            problems.Select(problem => problem.Location.SourceTree!.FilePath).Distinct().Order(StringComparer.Ordinal).Reverse());
     }
 
     /// <summary>
@@ -1688,6 +1697,36 @@ public sealed class EntitiesGeneratorTests
         var problems = GeneratorHarness.Problems(output).ToList();
         Assert.NotEmpty(problems);
         Assert.All(problems, problem => Assert.Equal("CS0619", problem.Id));
+    }
+
+    /// <summary>
+    /// The compiler reports the type on the derived Entity's own setting, so the generated code must not repeat it, even
+    /// though the type of its members comes from the obsolete base Entity.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Nothing_is_generated_when_the_Entity_names_the_error_type_of_an_obsolete_base_Entity(bool isReferenced)
+    {
+        const string Base = """
+            #pragma warning disable CS1591, CS0612
+            [System.Obsolete, DreamBig.Entities.Entity(ActorType = typeof(Old))] public partial class Animal;
+            [System.Obsolete("Use New.", true)] public class Old;
+            """;
+        const string Derived = """
+            #pragma warning disable CS1591, CS0612
+            [DreamBig.Entities.Entity(UseSoftDelete = true, ActorType = typeof(Old))] public partial class Target : Animal;
+            """;
+        var compilation = isReferenced
+            ? GeneratorHarness.Compile(Derived).AddReferences(MetadataReference.CreateFromImage(GeneratorHarness.EmitLibrary(Base)))
+            : GeneratorHarness.Compile(Derived, Base);
+
+        var (output, diagnostics, driver) = GeneratorHarness.Run(compilation);
+
+        Assert.Empty(diagnostics);
+        Assert.DoesNotContain(driver.GetRunResult().GeneratedTrees, tree => tree.FilePath.EndsWith("Target.ENT.g.cs", StringComparison.Ordinal));
+        var problem = Assert.Single(GeneratorHarness.Problems(output));
+        Assert.Equal(("CS0619", "Source0.cs", Derived.IndexOf("Old", StringComparison.Ordinal)), (problem.Id, problem.Location.SourceTree!.FilePath, problem.Location.SourceSpan.Start));
     }
 
     /// <summary>

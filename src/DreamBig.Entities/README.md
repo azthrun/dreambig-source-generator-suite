@@ -129,7 +129,7 @@ The interfaces follow the types you choose:
 
 An `Id` of a reference type is nullable, because a new Entity has no `Id` yet: `IdType = typeof(string)` gives `string? Id` and `IHasId<string?>`.
 
-If a type you set is marked `[Obsolete]` or `[Experimental]`, the compiler reports it on the setting, where you can suppress it, and not again in the generated code. A type marked `[Obsolete("...", true)]` is an error that cannot be suppressed: an Entity whose members would have that type gets no generated code until you set another, unless the Entity is obsolete itself.
+If a type you set is marked `[Obsolete]` or `[Experimental]`, the compiler reports it on the setting, where you can suppress it, and not again in the generated code. The exception is a custom diagnostic ID that a `#pragma` cannot name, such as `LIB-001`: it is still reported in the generated code. A type marked `[Obsolete("...", true)]` is an error that cannot be suppressed: an Entity whose members would have that type gets no generated code until you set another, unless the Entity is obsolete itself. When only an obsolete base Entity names the type, the derived Entity's code is generated and contains the compiler's error.
 
 If the Entity lists one of these interfaces itself, the interface keeps the nullability you give it there, also when you list it through an interface of your own. The generated members keep their types:
 

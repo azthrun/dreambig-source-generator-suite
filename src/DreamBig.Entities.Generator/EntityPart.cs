@@ -103,7 +103,7 @@ internal sealed record EntityPart(
         }
 
         // The compiler reports an error on the setting, and would repeat it at every use in the generated code.
-        if (!target.IsInObsoleteCode && groups.Any(group => group.UsesType && group.Type.IsReportedAsError))
+        if (!target.IsInObsoleteCode && groups.Any(group => group.UsesType && (group.Type.IsReportedAsError || IsReportedOnEntity(group))))
         {
             return Create(settings: null, groups: default, idEquality: null, problems: default);
         }
@@ -115,6 +115,13 @@ internal sealed record EntityPart(
         }
 
         return Create(settings, new(groups.ToImmutable()), idEquality, new(problems.ToImmutable()));
+
+        // The type can come from an obsolete base Entity, where the compiler reports no error, while the Entity names the
+        // same type itself and gets the error there.
+        bool IsReportedOnEntity(MemberGroup group) =>
+            group.Members.Any(member => group.TypeSettingOf(member) is { } setting
+                && target.Settings.TypeOf(setting) is { IsReportedAsError: true } own
+                && own.ComparisonKey == group.Type.ComparisonKey);
 
         void Keep(ConsumerMember existing)
         {

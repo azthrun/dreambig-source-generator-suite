@@ -32,7 +32,8 @@ namespace DreamBig.Entities;
 /// Switch a Member group off with <see cref="UseId"/>, <see cref="UseTimestamps"/> or <see cref="UseActor"/>, and
 /// change its type with <see cref="IdType"/>, <see cref="TimestampType"/>, <see cref="ActorType"/> or
 /// <see cref="ConcurrencyTokenType"/>. Nothing is generated for an Entity whose members would have a type that is an
-/// error to use, one marked <c>[Obsolete("...", true)]</c>, unless the Entity is obsolete itself.
+/// error to use, one marked <c>[Obsolete("...", true)]</c>, unless the Entity is obsolete itself. When only an obsolete base
+/// Entity names the type, the derived Entity's code is generated and contains the compiler's error.
 /// </para>
 /// <para>
 /// Rename a member with its Name template: <see cref="IdName"/>, <see cref="CreatedAtName"/>,
