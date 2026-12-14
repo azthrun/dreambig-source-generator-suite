@@ -1,6 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <PackageReference Include="Basic.Reference.Assemblies.NetStandard20" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" />
+    <PackageReference Include="NHibernate" />
+  </ItemGroup>
+
+  <!-- The Product README, whose examples the tests compile. -->
+  <ItemGroup>
+    <EmbeddedResource Include="../../src/DreamBig.Entities/README.md" LogicalName="README.md" />
   </ItemGroup>
 
   <ItemGroup>

@@ -97,6 +97,8 @@ internal static class GeneratorHarness
                 context.LoadFromStream(new MemoryStream(library));
             }
 
+            // Lets a library that looks a type up by name, as NHibernate does, find the Consumer's types.
+            using var reflection = context.EnterContextualReflection();
             return context.LoadFromStream(assembly).GetType(type, throwOnError: true)!.GetMethod(method)!.Invoke(null, null);
         }
         finally

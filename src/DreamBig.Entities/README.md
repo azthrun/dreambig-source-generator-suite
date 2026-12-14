@@ -10,7 +10,9 @@ DreamBig.Entities only declares the members. It never sets their values, adds OR
 dotnet add package DreamBig.Entities
 ```
 
-The package holds the `[Entity]` and `[assembly: EntityDefaults]` attributes and the interfaces, plus the generator, which runs in the compiler. Your project needs **C# 8 or later** (on .NET Framework, set `<LangVersion>8.0</LangVersion>` or later); below that the generator reports [DBENT003](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT003.md) and generates nothing.
+The package holds the `[Entity]` and `[assembly: EntityDefaults]` attributes and the interfaces, plus the generator, which runs in the compiler. Your project needs **C# 8 or later** (on .NET Framework, set `<LangVersion>8.0</LangVersion>` or later); below that the generator reports [DBENT003](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT003.md) and generates nothing. One setting needs more: [`SetterAccess.Init`](#setter-access) needs C# 9 and the type `IsExternalInit`, which .NET 5 and later have.
+
+The examples below assume implicit usings and `using DreamBig.Entities;`, and use some newer C#: before C# 12, write `{ }` instead of the `;` after a class without members.
 
 ## Usage
 
@@ -142,23 +144,7 @@ On top of its other members, `Document` gets:
 
 `DeletedAt` is the nullable form of `TimestampType`, and `DeletedBy` has the type from `ActorType`.
 
-As with the other members, DreamBig.Entities only declares these. Your code marks the Entity instead of deleting it, through the interfaces, and leaves deleted ones out of your queries:
-
-```csharp
-void MarkDeleted(object entity, DateTimeOffset now, string? user)
-{
-    if (entity is ISoftDeletable<DateTimeOffset> deletion)
-    {
-        deletion.IsDeleted = true;
-        deletion.DeletedAt = now;
-    }
-
-    if (entity is IDeletionActorStamped<string?> actor)
-    {
-        actor.DeletedBy = user;
-    }
-}
-```
+As with the other members, DreamBig.Entities only declares these. Your code marks the Entity instead of deleting it, as `Deleted` in the [Stamping](#stamping) example does, and leaves deleted ones out of your queries, for example with a query filter in [EF Core](#ef-core).
 
 ## Concurrency token
 
@@ -189,7 +175,7 @@ public partial class Shipment;
 public partial class Contract;
 ```
 
-As with `Id`, a token of a reference type is nullable, because a new Entity has no token yet. DreamBig.Entities adds no mapping attributes such as `[Timestamp]` or `[ConcurrencyCheck]`, so tell your ORM in its own configuration that the member is the concurrency token.
+As with `Id`, a token of a reference type is nullable, because a new Entity has no token yet. DreamBig.Entities adds no mapping attributes such as `[Timestamp]` or `[ConcurrencyCheck]`, so tell your ORM in its own configuration that the member is the concurrency token, as shown for [EF Core](#ef-core) and [NHibernate](#nhibernate).
 
 ## Id equality
 
@@ -244,7 +230,7 @@ A template that does not give a valid C# identifier, such as `"{Name}Id"` or `"{
 
 ## Virtual members
 
-`Virtual = true` makes every generated member `virtual`, so that a subclass can override them. ORMs with lazy-loading proxies, such as NHibernate, need this:
+`Virtual = true` makes every generated member `virtual`, so that a subclass can override them. ORMs with lazy-loading proxies, such as [NHibernate](#nhibernate), need this:
 
 ```csharp
 [Entity(Virtual = true)]
@@ -269,7 +255,7 @@ With [another setter](#setter-access), `Protected` is the one to combine with `V
 | `Private` | `{ get; private set; }` | The Entity. |
 | `Init` | `{ get; init; }` | Any code, but only while it creates the Entity. |
 
-The interfaces can set the members with every choice, so the code that [sets the values](#setting-the-values) does not change:
+The interfaces can set the members with every choice, so the code that [sets the values](#stamping) does not change:
 
 ```csharp
 [Entity(SetterAccess = SetterAccess.Private)]
@@ -360,33 +346,299 @@ The base Entity decides the types and names of its Member groups for the whole h
 
 The base Entity can be in another project or package. It then has the [Entity defaults](#entity-defaults) of its own assembly, and those of your project apply only to the Member groups it lacks. If a member generated for the derived Entity needs a type of the base Entity from an assembly your project does not reference, such as its `ActorType` for `DeletedBy`, the compiler reports the missing type in the generated code; add the reference.
 
-## Setting the values
+## Stamping
 
-Set the values in one place, through the interfaces, whatever ORM you use. For example, before saving:
+Stamping is setting an Entity's timestamps, actors and soft-delete values when it is saved. DreamBig.Entities leaves it to you, and the interfaces let you write it once for every Entity, whatever ORM you use and whatever the members are called:
 
 ```csharp
-void Stamp(object entity, bool isNew, DateTimeOffset now, string? user)
+public sealed class EntityStamper
 {
-    if (isNew && entity is IHasId<Guid> identity)
+    private readonly TimeProvider clock;
+    private readonly Func<string?> currentUser;
+
+    public EntityStamper(TimeProvider clock, Func<string?> currentUser)
     {
-        identity.Id = Guid.NewGuid();
+        this.clock = clock;
+        this.currentUser = currentUser;
     }
 
-    if (entity is ITimestamped<DateTimeOffset> timestamps)
+    /// <summary>Call before a new Entity is inserted.</summary>
+    public void Created(object entity)
     {
-        if (isNew) timestamps.CreatedAt = now;
-        else timestamps.UpdatedAt = now;
+        if (entity is IHasId<Guid> identity && identity.Id == Guid.Empty)
+        {
+            identity.Id = Guid.NewGuid();
+        }
+
+        if (entity is ITimestamped<DateTimeOffset> timestamps)
+        {
+            timestamps.CreatedAt = clock.GetUtcNow();
+        }
+
+        if (entity is IActorStamped<string?> actors)
+        {
+            actors.CreatedBy = currentUser();
+        }
     }
 
-    if (entity is IActorStamped<string?> actors)
+    /// <summary>Call before a changed Entity is updated.</summary>
+    public void Updated(object entity)
     {
-        if (isNew) actors.CreatedBy = user;
-        else actors.UpdatedBy = user;
+        if (entity is ITimestamped<DateTimeOffset> timestamps)
+        {
+            timestamps.UpdatedAt = clock.GetUtcNow();
+        }
+
+        if (entity is IActorStamped<string?> actors)
+        {
+            actors.UpdatedBy = currentUser();
+        }
+    }
+
+    /// <summary>Call instead of deleting. Returns false if the Entity has no Soft delete, so its row must be deleted.</summary>
+    public bool Deleted(object entity)
+    {
+        if (!(entity is ISoftDeletable<DateTimeOffset> deletion))
+        {
+            return false;
+        }
+
+        deletion.IsDeleted = true;
+        deletion.DeletedAt = clock.GetUtcNow();
+
+        if (entity is IDeletionActorStamped<string?> actor)
+        {
+            actor.DeletedBy = currentUser();
+        }
+
+        return true;
     }
 }
 ```
 
-An Entity with other types implements the interfaces with those types, so match on them too: for the `Invoice` above, `IHasId<long>`, `ITimestamped<DateTime>` and `IActorStamped<Guid?>`.
+- **The clock** is a `TimeProvider`, so a test can pass a fixed one; your application passes `TimeProvider.System`. .NET 8 and later have the type, and the `Microsoft.Bcl.TimeProvider` package adds it to older targets.
+- **Other types** need their own matches, because an Entity implements the interfaces with the types it has: for the `Invoice` [above](#settings), `IHasId<long>`, `ITimestamped<DateTime>` and `IActorStamped<Guid?>`.
+- **With Dapper or plain SQL**, call the stamper right before you run the `INSERT` or `UPDATE`. With an ORM, call it from the ORM's own hook, as shown below for [EF Core](#ef-core) and [NHibernate](#nhibernate).
+
+## EF Core
+
+DreamBig.Entities adds no mapping, so what EF Core does not find by convention goes in your `DbContext`:
+
+```csharp
+using Microsoft.EntityFrameworkCore;
+
+[Entity(UseSoftDelete = true, UseConcurrencyToken = true)]
+public partial class Order
+{
+    public decimal Total { get; set; }
+}
+
+public class ShopContext : DbContext
+{
+    public ShopContext(DbContextOptions<ShopContext> options)
+        : base(options)
+    {
+    }
+
+    public DbSet<Order> Orders => Set<Order>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<Order>(order =>
+        {
+            order.HasKey(o => o.Id);
+            order.Property(o => o.Total).HasPrecision(18, 2);
+            order.Property(o => o.CreatedBy).HasMaxLength(100);
+
+            // The Concurrency token: a rowversion column on SQL Server.
+            order.Property(o => o.RowVersion).IsRowVersion();
+
+            // Soft delete: leave deleted orders out of every query.
+            order.HasQueryFilter(o => !o.IsDeleted);
+        });
+    }
+}
+```
+
+- **The key:** EF Core finds `Id` and `OrderId` by itself. Any other name from `IdName` needs the `HasKey`.
+- **The Concurrency token:** `IsRowVersion()` is for a token that the database changes, such as `rowversion` on SQL Server or a `uint` mapped to `xmin` on PostgreSQL. For a version number that you count up yourself, use `IsConcurrencyToken()`.
+
+An interceptor calls the [stamper](#stamping) on every save:
+
+```csharp
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+
+public sealed class StampingInterceptor : SaveChangesInterceptor
+{
+    private readonly EntityStamper stamper;
+
+    public StampingInterceptor(EntityStamper stamper) => this.stamper = stamper;
+
+    public override InterceptionResult<int> SavingChanges(DbContextEventData eventData, InterceptionResult<int> result)
+    {
+        Stamp(eventData.Context);
+        return result;
+    }
+
+    public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+        DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+    {
+        Stamp(eventData.Context);
+        return new ValueTask<InterceptionResult<int>>(result);
+    }
+
+    private void Stamp(DbContext? context)
+    {
+        if (context is null)
+        {
+            return;
+        }
+
+        foreach (var entry in context.ChangeTracker.Entries().ToList())
+        {
+            switch (entry.State)
+            {
+                case EntityState.Added:
+                    stamper.Created(entry.Entity);
+                    break;
+                case EntityState.Modified:
+                    stamper.Updated(entry.Entity);
+                    break;
+                case EntityState.Deleted when stamper.Deleted(entry.Entity):
+                    entry.State = EntityState.Modified; // Update the row instead of deleting it.
+                    break;
+            }
+        }
+    }
+}
+```
+
+Add it where you configure the context, next to your database provider:
+
+```csharp
+using Microsoft.EntityFrameworkCore;
+
+void Configure(DbContextOptionsBuilder options, Func<string?> currentUser)
+{
+    options.AddInterceptors(new StampingInterceptor(new EntityStamper(TimeProvider.System, currentUser)));
+}
+```
+
+Removing an Entity also removes its dependents that the context tracks and that cascade. Each of those is kept only if it has Soft delete itself; otherwise its row is deleted.
+
+Interceptors do not see `ExecuteUpdate` and `ExecuteDelete`, which go straight to the database. Set the values in those calls yourself.
+
+## NHibernate
+
+NHibernate's lazy-loading proxies override the members of your Entity, so switch on [`Virtual`](#virtual-members) and make your own members `virtual` too:
+
+```csharp
+using NHibernate;
+using NHibernate.Mapping.ByCode;
+using NHibernate.Mapping.ByCode.Conformist;
+
+[Entity(Virtual = true, UseConcurrencyToken = true)]
+public partial class Shipment
+{
+    public virtual string? Carrier { get; set; }
+}
+
+public class ShipmentMapping : ClassMapping<Shipment>
+{
+    public ShipmentMapping()
+    {
+        Id(s => s.Id, id => id.Generator(Generators.GuidComb));
+
+        // The Concurrency token: a rowversion column on SQL Server, which the database changes on every save.
+        Version(s => s.RowVersion, version =>
+        {
+            version.Type(NHibernateUtil.Binary);
+            version.Generated(VersionGeneration.Always);
+            version.Column(column => column.SqlType("rowversion"));
+        });
+
+        Property(s => s.Carrier);
+        Property(s => s.CreatedAt);
+        Property(s => s.UpdatedAt);
+        Property(s => s.CreatedBy);
+        Property(s => s.UpdatedBy);
+    }
+}
+```
+
+For a version number, such as `ConcurrencyTokenType = typeof(long)`, `Version(s => s.RowVersion, version => { })` is enough, and NHibernate counts it up.
+
+NHibernate has already read the values it will write when it calls a listener, so the listener that calls the [stamper](#stamping) also copies what the stamper changed into them:
+
+```csharp
+using NHibernate.Event;
+using NHibernate.Persister.Entity;
+
+public sealed class StampingListener : IPreInsertEventListener, IPreUpdateEventListener
+{
+    private readonly EntityStamper stamper;
+
+    public StampingListener(EntityStamper stamper) => this.stamper = stamper;
+
+    public bool OnPreInsert(PreInsertEvent e)
+    {
+        Stamp(stamper.Created, e.Entity, e.Persister, e.State);
+        return false; // true would cancel the insert
+    }
+
+    public bool OnPreUpdate(PreUpdateEvent e)
+    {
+        Stamp(stamper.Updated, e.Entity, e.Persister, e.State);
+        return false;
+    }
+
+    public Task<bool> OnPreInsertAsync(PreInsertEvent e, CancellationToken cancellationToken) =>
+        Task.FromResult(OnPreInsert(e));
+
+    public Task<bool> OnPreUpdateAsync(PreUpdateEvent e, CancellationToken cancellationToken) =>
+        Task.FromResult(OnPreUpdate(e));
+
+    private static void Stamp(Action<object> stamp, object entity, IEntityPersister persister, object?[] state)
+    {
+        var before = persister.GetPropertyValues(entity);
+        stamp(entity);
+        var after = persister.GetPropertyValues(entity);
+
+        for (var i = 0; i < state.Length; i++)
+        {
+            if (!Equals(before[i], after[i]))
+            {
+                state[i] = after[i];
+            }
+        }
+    }
+}
+```
+
+Register the mapping and the listener on your `Configuration`:
+
+```csharp
+using NHibernate.Cfg;
+using NHibernate.Event;
+using NHibernate.Mapping.ByCode;
+
+public static class NHibernateSetup
+{
+    public static void Configure(Configuration configuration, EntityStamper stamper)
+    {
+        var mapper = new ModelMapper();
+        mapper.AddMapping<ShipmentMapping>();
+        configuration.AddMapping(mapper.CompileMappingForAllExplicitlyAddedEntities());
+
+        var listener = new StampingListener(stamper);
+        configuration.SetListener(ListenerType.PreInsert, listener);
+        configuration.SetListener(ListenerType.PreUpdate, listener);
+    }
+}
+```
+
+To soft-delete an Entity, call `stamper.Deleted(entity)` instead of `session.Delete(entity)`; the change is saved with the next flush. `Where("IsDeleted = 0")` in the mapping leaves deleted rows out of your queries.
 
 ## Diagnostics
 
