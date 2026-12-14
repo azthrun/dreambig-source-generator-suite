@@ -25,6 +25,14 @@ Implement #27: `IdType`, `ActorType` and `ConcurrencyTokenType` accepted any typ
 - `Nullable<>` was shown as `T?`. One helper, `TypeNames.ForMessage`, now writes types for messages, so DBENT005 is fixed too.
 - Cleanup: `WrittenName` is now `DisplayName`, the three settings are listed once (`MemberTypeSettings`), doc comments.
 
+## F2: fixes from review R2
+
+The spec review found nothing to fix; the standards review found three small things:
+
+- The `IdType` remarks left `ref struct` out of the types that are an error. They now list what `DBENT015.md` lists; the README and `EntityDefaultsAttribute` already agreed.
+- The local function `FindReason` in `EntityPart.FindInaccessibleTypes` shared its name with `UnusableType.FindReason`, which checks something else. It is now `FindAccessReason`.
+- A header comment in `Diagnostics.cs` was rewrapped unevenly; wrapped again.
+
 ## Open follow-ups
 
 - An interface with static abstract members, such as `INumber<int>`, still fails in the generated file (CS8920): #37, since #27 does not list it.

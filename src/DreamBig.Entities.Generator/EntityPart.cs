@@ -150,7 +150,7 @@ internal sealed record EntityPart(
         foreach (var group in groups.Where(group => group.Members.Any(member => member.IsGenerated)).GroupBy(group => group.TypeSetting).Select(sameType => sameType.First()))
         {
             var (setting, type) = (group.TypeSetting, group.Type);
-            if (FindReason(type) is not { } reason)
+            if (FindAccessReason(type) is not { } reason)
             {
                 continue;
             }
@@ -163,7 +163,7 @@ internal sealed record EntityPart(
                 : new(isOwn ? Diagnostics.InaccessibleMemberType : Diagnostics.InaccessibleDefaultMemberType, location, target.DisplayName, setting, type.DisplayName, reason);
         }
 
-        string? FindReason(SettingType type) =>
+        string? FindAccessReason(SettingType type) =>
             type.IsFileLocal ? "it is file-local; remove the file modifier and make it at least as accessible as the Entity"
             : type.AccessLimits.Any(limit => !target.AccessScopes.Any(scope => scope.IsWithin(limit))) ? "it is less accessible than the Entity; make it at least as accessible"
             : null;

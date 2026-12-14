@@ -16,9 +16,9 @@ internal static class Diagnostics
     // one for the Entity defaults, DBENT009 one for a member of another type and one for a member that cannot be set,
     // DBENT011 one for a Member group and one for Id equality. DBENT015 has five: for a type no Entity can have, on the
     // Entity and on the Entity defaults, and for one this Entity cannot have, from its own setting, the Entity defaults or
-    // a base Entity. Everything else those of one ID share comes from these consts, so
-    // they cannot drift apart. (Release tracking needs each descriptor created with constant arguments in place, so a
-    // shared factory method would hide the rule from it.)
+    // a base Entity. Everything else those of one ID share comes from these consts, so they cannot drift apart.
+    // (Release tracking needs each descriptor created with constant arguments in place, so a shared factory method
+    // would hide the rule from it.)
     private const string NoEffectId = "DBENT011";
     private const string NoEffectTitle = "A setting on a derived Entity has no effect";
     private const string NoEffectCategory = "Usage";
