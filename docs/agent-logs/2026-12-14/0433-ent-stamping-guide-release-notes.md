@@ -10,6 +10,7 @@ Implement #23: a README that explains Stamping and the EF Core and NHibernate ma
 - `ReadmeTests` compiles every C# example of the README through the existing harness, checks that the generated code shown is what the generator writes, and runs the stamper and both hooks.
 - Release notes `v1.0.0-beta.1.md`; the release gate passes for that tag.
 - No new snapshot: the Product stays at five.
+- F1 (review fixes): the NHibernate version number gets its type (NHibernate took it for an `int`), the listener is appended instead of replacing existing ones, and the EF Core interceptor keeps the owned values of a soft-deleted Entity, which were wiped. The README now states the interceptor's limits, `--prerelease`, and that `Where` is raw SQL; the notes link to the tag instead of `main`. The tests cover these, and compare the whole generated `Order` with the README. The interceptor and the `long` version were also run once against SQLite in a throwaway project.
 
 ## Decisions
 

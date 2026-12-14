@@ -10,6 +10,8 @@ DreamBig.Entities only declares the members. It never sets their values, adds OR
 dotnet add package DreamBig.Entities
 ```
 
+Add `--prerelease` to the command as long as [nuget.org](https://www.nuget.org/packages/DreamBig.Entities) has no stable version.
+
 The package holds the `[Entity]` and `[assembly: EntityDefaults]` attributes and the interfaces, plus the generator, which runs in the compiler. Your project needs **C# 8 or later** (on .NET Framework, set `<LangVersion>8.0</LangVersion>` or later); below that the generator reports [DBENT003](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT003.md) and generates nothing. One setting needs more: [`SetterAccess.Init`](#setter-access) needs C# 9 and the type `IsExternalInit`, which .NET 5 and later have.
 
 The examples below assume implicit usings and `using DreamBig.Entities;`, and use some newer C#: before C# 12, write `{ }` instead of the `;` after a class without members.
@@ -467,6 +469,7 @@ An interceptor calls the [stamper](#stamping) on every save:
 
 ```csharp
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 
 public sealed class StampingInterceptor : SaveChangesInterceptor
@@ -507,8 +510,22 @@ public sealed class StampingInterceptor : SaveChangesInterceptor
                     break;
                 case EntityState.Deleted when stamper.Deleted(entry.Entity):
                     entry.State = EntityState.Modified; // Update the row instead of deleting it.
+                    KeepOwned(entry);
                     break;
             }
+        }
+    }
+
+    // Removing an Entity also marks the values it owns (OwnsOne, OwnsMany) as deleted.
+    private static void KeepOwned(EntityEntry owner)
+    {
+        var targets = owner.References.Select(reference => reference.TargetEntry)
+            .Concat(owner.Collections.SelectMany(items => items.CurrentValue?.Cast<object>().Select(items.FindEntry) ?? []));
+
+        foreach (var target in targets.OfType<EntityEntry>().Where(t => t.Metadata.IsOwned() && t.State == EntityState.Deleted).ToList())
+        {
+            target.State = EntityState.Modified;
+            KeepOwned(target);
         }
     }
 }
@@ -525,9 +542,11 @@ void Configure(DbContextOptionsBuilder options, Func<string?> currentUser)
 }
 ```
 
-Removing an Entity also removes its dependents that the context tracks and that cascade. Each of those is kept only if it has Soft delete itself; otherwise its row is deleted.
+What to know about this interceptor:
 
-Interceptors do not see `ExecuteUpdate` and `ExecuteDelete`, which go straight to the database. Set the values in those calls yourself.
+- **Dependents:** removing an Entity, also one with Soft delete, affects the dependents that the context tracks. Those that cascade are removed too, and kept only if they have Soft delete themselves. Those that do not cascade, because their foreign key is optional, lose their link to the Entity.
+- **Owned types:** a soft-deleted Entity keeps the values it owns. A change to only an owned value does not stamp the owner, because EF Core does not count the owner as changed.
+- **`ExecuteUpdate` and `ExecuteDelete`** go straight to the database without `SaveChanges`, so this interceptor does not see them. Set the values in those calls yourself.
 
 ## NHibernate
 
@@ -567,7 +586,27 @@ public class ShipmentMapping : ClassMapping<Shipment>
 }
 ```
 
-For a version number, such as `ConcurrencyTokenType = typeof(long)`, `Version(s => s.RowVersion, version => { })` is enough, and NHibernate counts it up.
+A version number is counted up by NHibernate. Give its type in the mapping, because NHibernate takes it for an `int` otherwise:
+
+```csharp
+using NHibernate;
+using NHibernate.Mapping.ByCode;
+using NHibernate.Mapping.ByCode.Conformist;
+
+[Entity(Virtual = true, UseConcurrencyToken = true, ConcurrencyTokenType = typeof(long))]
+public partial class Parcel;
+
+public class ParcelMapping : ClassMapping<Parcel>
+{
+    public ParcelMapping()
+    {
+        Id(p => p.Id, id => id.Generator(Generators.GuidComb));
+        Version(p => p.RowVersion, version => version.Type(NHibernateUtil.Int64));
+
+        // The other members as above.
+    }
+}
+```
 
 NHibernate has already read the values it will write when it calls a listener, so the listener that calls the [stamper](#stamping) also copies what the stamper changed into them:
 
@@ -632,13 +671,13 @@ public static class NHibernateSetup
         configuration.AddMapping(mapper.CompileMappingForAllExplicitlyAddedEntities());
 
         var listener = new StampingListener(stamper);
-        configuration.SetListener(ListenerType.PreInsert, listener);
-        configuration.SetListener(ListenerType.PreUpdate, listener);
+        configuration.AppendListeners(ListenerType.PreInsert, new[] { listener });
+        configuration.AppendListeners(ListenerType.PreUpdate, new[] { listener });
     }
 }
 ```
 
-To soft-delete an Entity, call `stamper.Deleted(entity)` instead of `session.Delete(entity)`; the change is saved with the next flush. `Where("IsDeleted = 0")` in the mapping leaves deleted rows out of your queries.
+To soft-delete an Entity, call `stamper.Deleted(entity)` instead of `session.Delete(entity)`; the change is saved with the next flush. `Where("IsDeleted = 0")` in the mapping leaves deleted rows out of your queries. It is raw SQL, so write it for your database: PostgreSQL, for example, needs `NOT IsDeleted`.
 
 ## Diagnostics
 

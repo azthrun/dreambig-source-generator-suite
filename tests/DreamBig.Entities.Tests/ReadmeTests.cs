@@ -24,12 +24,30 @@ public sealed partial class ReadmeTests
 
     private const string StampingSection = "Stamping";
 
+    /// <summary>Added to a probe that builds an NHibernate session factory.</summary>
+    private const string NoDriver = """
+
+        /// <summary>A driver for a session factory that never opens a connection.</summary>
+        public sealed class NoDriver : NHibernate.Driver.DriverBase
+        {
+            public override System.Data.Common.DbConnection CreateConnection() => throw new NotSupportedException();
+            public override System.Data.Common.DbCommand CreateCommand() => throw new NotSupportedException();
+            public override bool UseNamedPrefixInSql => true;
+            public override bool UseNamedPrefixInParameter => true;
+            public override string NamedPrefix => "@";
+        }
+        """;
+
     /// <summary>The sections whose examples use the stamper from the Stamping section.</summary>
     private static readonly string[] SectionsOnStamping = ["EF Core", "NHibernate"];
 
     private static readonly (string Section, string Code)[] Blocks = [.. ReadBlocks()];
 
     public static TheoryData<string> SectionsWithExamples => [.. Blocks.Select(block => block.Section).Distinct()];
+
+    /// <summary>Without any, the theory that uses this fails: xUnit does not accept a theory without data.</summary>
+    public static TheoryData<string> SectionsWithGeneratedCode =>
+        [.. Blocks.Where(block => IsGenerated(block.Code)).Select(block => block.Section).Distinct()];
 
     [Theory]
     [MemberData(nameof(SectionsWithExamples))]
@@ -45,7 +63,7 @@ public sealed partial class ReadmeTests
     }
 
     [Theory]
-    [MemberData(nameof(SectionsWithExamples))]
+    [MemberData(nameof(SectionsWithGeneratedCode))]
     public void The_generated_code_shown_is_what_the_examples_generate(string section)
     {
         var (_, _, driver) = GeneratorHarness.Run(CompileSection(section));
@@ -54,6 +72,18 @@ public sealed partial class ReadmeTests
         Assert.All(
             Blocks.Where(block => block.Section == section && IsGenerated(block.Code)).SelectMany(block => CodeLines(block.Code)),
             line => Assert.Contains(line, generated));
+    }
+
+    /// <summary>The other sections show an excerpt; this one shows the whole file, so it must not miss a member either.</summary>
+    [Fact]
+    public void The_Usage_section_shows_everything_that_is_generated()
+    {
+        const string Usage = "Usage";
+        var (_, _, driver) = GeneratorHarness.Run(CompileSection(Usage));
+
+        Assert.Equal(
+            CodeLines(Assert.Single(driver.GetRunResult().GeneratedTrees).ToString()),
+            CodeLines(Assert.Single(Blocks, block => block.Section == Usage && IsGenerated(block.Code)).Code));
     }
 
     [Fact]
@@ -138,6 +168,102 @@ public sealed partial class ReadmeTests
                 }
                 """));
 
+    /// <summary>Uses a second model, because the example's <c>Order</c> owns nothing and has no dependents.</summary>
+    [Fact]
+    public void The_EF_Core_hook_treats_owned_values_and_dependents_as_the_README_says() =>
+        Assert.Equal(
+            "only an owned value changed: -\n"
+            + "deleted: True, Oslo (59.9), lines A (red) B (blue)\n"
+            + "optional dependent: unlinked",
+            RunProbe("EF Core", """
+                [Entity(UseSoftDelete = true)]
+                public partial class Cart
+                {
+                    public Address? Address { get; set; }
+                    public List<Line> Lines { get; } = new();
+                }
+
+                public class Address
+                {
+                    public string City { get; set; } = "";
+                    public Position? Position { get; set; }
+                }
+
+                public class Position
+                {
+                    public double Latitude { get; set; }
+                }
+
+                public class Line
+                {
+                    public string Product { get; set; } = "";
+                    public List<Option> Options { get; } = new();
+                }
+
+                public class Option
+                {
+                    public string Name { get; set; } = "";
+                }
+
+                public class Coupon
+                {
+                    public int Id { get; set; }
+                    public Cart? Cart { get; set; }
+                }
+
+                public class CartContext : Microsoft.EntityFrameworkCore.DbContext
+                {
+                    public CartContext(Microsoft.EntityFrameworkCore.DbContextOptions<CartContext> options)
+                        : base(options)
+                    {
+                    }
+
+                    protected override void OnModelCreating(Microsoft.EntityFrameworkCore.ModelBuilder modelBuilder)
+                    {
+                        modelBuilder.Entity<Cart>().OwnsOne(cart => cart.Address, address => address.OwnsOne(a => a.Position));
+                        modelBuilder.Entity<Cart>().OwnsMany(cart => cart.Lines, line => line.OwnsMany(l => l.Options));
+                        modelBuilder.Entity<Coupon>();
+                    }
+                }
+
+                public static class Probe
+                {
+                    public static string Run()
+                    {
+                        var clock = new Clock();
+                        var options = new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<CartContext>();
+                        Microsoft.EntityFrameworkCore.InMemoryDbContextOptionsExtensions.UseInMemoryDatabase(options, "readme-owned");
+                        options.AddInterceptors(new StampingInterceptor(new EntityStamper(clock, () => "alice")));
+
+                        using var context = new CartContext(options.Options);
+                        var cart = new Cart { Address = new Address { City = "Bergen", Position = new Position { Latitude = 59.9 } } };
+                        cart.Lines.Add(new Line { Product = "A", Options = { new Option { Name = "red" } } });
+                        cart.Lines.Add(new Line { Product = "B", Options = { new Option { Name = "blue" } } });
+                        cart.Lines.Add(new Line { Product = "C" });
+                        context.Add(cart);
+                        context.Add(new Coupon { Cart = cart });
+                        context.SaveChanges();
+
+                        cart.Address.City = "Oslo";
+                        context.SaveChanges();
+                        var updated = Clock.Day(cart.UpdatedAt);
+
+                        // A line that was removed before the cart is not brought back.
+                        cart.Lines.RemoveAt(2);
+                        context.Remove(cart);
+                        context.SaveChanges();
+                        context.ChangeTracker.Clear();
+
+                        var row = context.Set<Cart>().Single();
+                        var lines = string.Join(" ", row.Lines.Select(line => $"{line.Product} ({string.Join(" ", line.Options.Select(option => option.Name))})"));
+                        var coupon = Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.Include(context.Set<Coupon>(), c => c.Cart).Single();
+                        return $"only an owned value changed: {updated}"
+                            + $"\ndeleted: {row.IsDeleted}, {row.Address?.City} ({FormattableString.Invariant($"{row.Address?.Position?.Latitude}")}), lines {lines}"
+                            + $"\noptional dependent: {(coupon.Cart is null ? "unlinked" : "linked")}";
+                    }
+                }
+                """));
+
     /// <summary>
     /// Builds the session factory, which checks that a proxy can be made for the Entity, and calls the listener as
     /// NHibernate does: with the values it is about to write, in which the next Concurrency token is already set.
@@ -148,7 +274,8 @@ public sealed partial class ReadmeTests
             "key: Id, version: RowVersion\n"
             + "entity: 01/01|alice|-|-\nwritten: 01/01|alice|-|-\n"
             + "entity: 01/01|alice|01/02|alice\nwritten: 01/01|alice|01/02|alice\n"
-            + "token written: 2",
+            + "token written: 2\n"
+            + "listeners kept: True",
             RunProbe("NHibernate", """
                 public static class Probe
                 {
@@ -159,7 +286,12 @@ public sealed partial class ReadmeTests
                         configuration.SetProperty("dialect", "NHibernate.Dialect.MsSql2012Dialect");
                         configuration.SetProperty("connection.driver_class", typeof(NoDriver).AssemblyQualifiedName);
                         configuration.SetProperty("hbm2ddl.keywords", "none");
+                        var existing = new StampingListener(new EntityStamper(clock, () => "bob"));
+                        configuration.EventListeners.PreInsertEventListeners = new NHibernate.Event.IPreInsertEventListener[] { existing };
+                        configuration.EventListeners.PreUpdateEventListeners = new NHibernate.Event.IPreUpdateEventListener[] { existing };
                         NHibernateSetup.Configure(configuration, new EntityStamper(clock, () => "alice"));
+                        var kept = configuration.EventListeners.PreInsertEventListeners[0] == existing
+                            && configuration.EventListeners.PreUpdateEventListeners[0] == existing;
                         using var factory = (NHibernate.Engine.ISessionFactoryImplementor)configuration.BuildSessionFactory();
                         var persister = factory.GetEntityPersister(typeof(Shipment).FullName);
 
@@ -172,32 +304,45 @@ public sealed partial class ReadmeTests
                             + "\n" + Show("written", name => state[Array.IndexOf(persister.PropertyNames, name)]);
 
                         var state = Values();
-                        var vetoed = configuration.EventListeners.PreInsertEventListeners.Single().OnPreInsert(
+                        var vetoed = configuration.EventListeners.PreInsertEventListeners.Last().OnPreInsert(
                             new NHibernate.Event.PreInsertEvent(shipment, Guid.NewGuid(), state, persister, null));
                         var created = Both(state);
 
                         clock.NextDay();
                         state = Values();
                         state[persister.VersionProperty] = new byte[] { 2 };
-                        vetoed |= configuration.EventListeners.PreUpdateEventListeners.Single().OnPreUpdate(
+                        vetoed |= configuration.EventListeners.PreUpdateEventListeners.Last().OnPreUpdate(
                             new NHibernate.Event.PreUpdateEvent(shipment, Guid.NewGuid(), state, Values(), persister, null));
                         if (vetoed) return "vetoed";
 
                         return $"key: {persister.IdentifierPropertyName}, version: {persister.PropertyNames[persister.VersionProperty]}"
-                            + $"\n{created}\n{Both(state)}\ntoken written: {((byte[])state[persister.VersionProperty])[0]}";
+                            + $"\n{created}\n{Both(state)}\ntoken written: {((byte[])state[persister.VersionProperty])[0]}\nlisteners kept: {kept}";
                     }
                 }
+                """ + NoDriver));
 
-                /// <summary>A driver for a session factory that never opens a connection.</summary>
-                public sealed class NoDriver : NHibernate.Driver.DriverBase
+    /// <summary>NHibernate derives <c>Int32</c> for a version without a type, whatever the property is.</summary>
+    [Fact]
+    public void The_NHibernate_mapping_of_a_version_number_has_the_type_of_the_member() =>
+        Assert.Equal(
+            typeof(long),
+            RunProbe("NHibernate", """
+                public static class Probe
                 {
-                    public override System.Data.Common.DbConnection CreateConnection() => throw new NotSupportedException();
-                    public override System.Data.Common.DbCommand CreateCommand() => throw new NotSupportedException();
-                    public override bool UseNamedPrefixInSql => true;
-                    public override bool UseNamedPrefixInParameter => true;
-                    public override string NamedPrefix => "@";
+                    public static Type Run()
+                    {
+                        var mapper = new NHibernate.Mapping.ByCode.ModelMapper();
+                        mapper.AddMapping<ParcelMapping>();
+                        var configuration = new NHibernate.Cfg.Configuration();
+                        configuration.SetProperty("dialect", "NHibernate.Dialect.MsSql2012Dialect");
+                        configuration.SetProperty("connection.driver_class", typeof(NoDriver).AssemblyQualifiedName);
+                        configuration.SetProperty("hbm2ddl.keywords", "none");
+                        configuration.AddMapping(mapper.CompileMappingForAllExplicitlyAddedEntities());
+                        using var factory = (NHibernate.Engine.ISessionFactoryImplementor)configuration.BuildSessionFactory();
+                        return factory.GetEntityPersister(typeof(Parcel).FullName).VersionType.ReturnedClass;
+                    }
                 }
-                """));
+                """ + NoDriver));
 
     private static object? RunProbe(string section, string probe)
     {
