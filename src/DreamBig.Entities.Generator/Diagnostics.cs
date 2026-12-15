@@ -347,6 +347,16 @@ internal static class Diagnostics
         description: MemberTypeDescription,
         helpLinkUri: MemberTypeHelpLink);
 
+    public static readonly DiagnosticDescriptor UnusableMemberName = new(
+        id: "DBENT016",
+        title: "A generated member cannot have the name from a Name template",
+        messageFormat: "The Entity '{0}' cannot have a member named '{1}' from {2}, because {3}; use a Name template to choose another name",
+        category: "Usage",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "A name that is a valid identifier can still be one that the Entity cannot give a generated member: the name of another generated member or of an accessor, the Entity's own name or that of its type parameter, or Clone on a record.",
+        helpLinkUri: HelpLinkBase + "DBENT016.md");
+
     /// <summary>
     /// Every descriptor, for a problem stored as data in a pipeline model: it holds a descriptor's index here, not its
     /// ID, since DBENT001, DBENT004 to DBENT007, DBENT009, DBENT011 and DBENT015 each have several messages.
@@ -379,5 +389,6 @@ internal static class Diagnostics
         InaccessibleMemberType,
         InaccessibleDefaultMemberType,
         InaccessibleInheritedMemberType,
+        UnusableMemberName,
     ];
 }

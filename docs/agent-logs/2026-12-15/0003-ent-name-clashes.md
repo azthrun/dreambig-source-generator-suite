@@ -1,0 +1,24 @@
+# An error for generated member names that the Entity cannot have
+
+## Goal
+
+Implement #28: a Name template could give a valid identifier that the generated part still cannot use (two members of one name, the Entity's own name, its type parameter, an accessor's name, `Clone` on a record), so the compiler errors appeared in the generated file.
+
+## Done
+
+- DBENT016, decided in `EntityPart.FindUnusableNames` over the members that are generated, in the order they are emitted. It joins DBENT015's "this Entity cannot have it" path: the problem is reported and nothing is generated for that Entity.
+- `EntityTarget` carries the Entity's type parameter names and `OwnAccessors`: the accessors of the properties, indexers and events it declares itself, also those the compiler declares (positional record properties, `EqualityContract`).
+- `MemberSpec.NameSetting` maps a member to its Name template setting, for the location and the message.
+- Help page, `AnalyzerReleases.Unshipped.md`, links from DBENT006, the README and the `IdName` XML docs; the unpublished beta.1 notes now say `DBENT001` to `DBENT016`.
+
+## Decisions
+
+- One descriptor; the reason is a message argument, as DBENT015 does for access reasons. The message names the Name template setting(s), so a Consumer whose name comes from the built-in default (`class Id`) still sees which template to set.
+- Only the Entity's own accessors count. The compiler accepts a member `get_Foo` beside an inherited `Foo` (checked), so inherited accessors would be false errors.
+- Three or more members of one name: one error on each member after the first, each paired with the first.
+- A member that is both a duplicate and, say, the Entity's name gets the more specific reason, so each member gets one error.
+
+## Open follow-ups
+
+- With `SetterAccess.Init`, the backing field `_generated<Member>` can clash with a generated member's name or with a Consumer member of that name. Not in #28; filed separately.
+- A Consumer's own method or property named like a generated accessor (`get_Id`) stays with #32.

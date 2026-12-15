@@ -114,9 +114,9 @@ internal sealed record EntityPart(
             problems.Insert(0, new(Diagnostics.MembersAlreadyDeclared, target.Location, target.DisplayName, string.Join(", ", kept.Select(name => $"'{name}'"))));
         }
 
-        var inaccessibleTypes = FindInaccessibleTypes(target, inherited, groups).ToList();
-        problems.AddRange(inaccessibleTypes);
-        return inaccessibleTypes.Count > 0
+        var unusable = FindInaccessibleTypes(target, inherited, groups).Concat(FindUnusableNames(target, groups)).ToList();
+        problems.AddRange(unusable);
+        return unusable.Count > 0
             ? Create(settings: null, groups: default, idEquality: null, new(problems.ToImmutable()))
             : Create(settings, new(groups.ToImmutable()), idEquality, new(problems.ToImmutable()));
 
@@ -167,6 +167,42 @@ internal sealed record EntityPart(
             type.IsFileLocal ? "it is file-local; remove the file modifier and make it at least as accessible as the Entity"
             : type.AccessLimits.Any(limit => !target.AccessScopes.Any(scope => scope.IsWithin(limit))) ? "it is less accessible than the Entity; make it at least as accessible"
             : null;
+    }
+
+    /// <summary>
+    /// The generated members with a name that is a valid identifier but one this Entity cannot give them, one problem for
+    /// each. Two members of one name are one problem, on the later one, as are more on each after the first. A member the
+    /// Entity already has is not generated, so its name is no problem here.
+    /// </summary>
+    private static IEnumerable<EntityProblem> FindUnusableNames(EntityTarget target, IEnumerable<MemberGroup> groups)
+    {
+        // In the order they are emitted.
+        var generated = groups.SelectMany(group => group.Members).Where(member => member.IsGenerated).ToList();
+        var names = generated.Select(member => member.Name.TrimStart('@')).ToList();
+        for (var i = 0; i < names.Count; i++)
+        {
+            var (member, name) = (generated[i], names[i]);
+            var first = names.IndexOf(name);
+            var earlier = first < i ? generated[first] : null;
+            var accessorOf = names.FirstOrDefault(other => name == "get_" + other || name == "set_" + other);
+            var reason = name == target.Name ? "it is the Entity's own name"
+                : target.TypeParameters.Contains(name) ? "it is the name of a type parameter of the Entity"
+                : target.IsRecord && name == "Clone" ? "a record cannot have a member of that name"
+                : earlier is not null ? "two members cannot have one name"
+                : accessorOf is not null ? $"it is the name of an accessor of the generated member '{accessorOf}'"
+                : target.OwnAccessors.FirstOrDefault(accessor => accessor.Name == name) is { } own ? $"it is the name of an accessor of the Entity's member '{own.Member}'"
+                : null;
+            if (reason is null)
+            {
+                continue;
+            }
+
+            // On the Name template that gives the name, if the Entity sets it: for two members, the later one's first.
+            var isPair = earlier is not null && reason == "two members cannot have one name";
+            var settings = isPair ? $"{earlier!.NameSetting} and {member.NameSetting}" : member.NameSetting;
+            var location = isPair && !target.Settings.Sets(member.NameSetting) ? target.LocationOf(earlier!.NameSetting) : target.LocationOf(member.NameSetting);
+            yield return new(Diagnostics.UnusableMemberName, location, target.DisplayName, name, settings, reason);
+        }
     }
 
     private static EntityProblem CannotStandIn(EntityTarget target, ConsumerMember existing, MemberSpec member)

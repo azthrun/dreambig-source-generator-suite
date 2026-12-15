@@ -37,6 +37,8 @@ Until this is fixed, nothing is generated for:
 
 Other Entities are not affected.
 
+A template that gives a valid identifier can still give a name that an Entity cannot use, such as the Entity's own name or that of another generated member. That is [DBENT016](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT016.md).
+
 ## How to fix
 
 Correct the template, or remove it: an Entity then gets the name from the Entity defaults, or the built-in name if they set none.

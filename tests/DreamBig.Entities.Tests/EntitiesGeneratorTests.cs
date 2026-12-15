@@ -3881,6 +3881,132 @@ public sealed class EntitiesGeneratorTests
         Assert.Empty(GeneratorHarness.Problems(output));
     }
 
+    /// <summary>
+    /// A generated member whose name the Entity cannot have is reported once, on the Name template that gives it, else
+    /// on the Entity's name; <paramref name="reported"/> is the first text after <c>[Entity</c> that the error covers.
+    /// </summary>
+    [Theory]
+    [InlineData("CreatedAtName = \"Stamp\", UpdatedAtName = \"Stamp\"", "class Order", "UpdatedAtName = \"Stamp\"")]
+    [InlineData("CreatedAtName = \"UpdatedAt\"", "class Order", "CreatedAtName = \"UpdatedAt\"")]
+    [InlineData("UpdatedAtName = \"CreatedBy\"", "class Order", "UpdatedAtName = \"CreatedBy\"")]
+    [InlineData("IdName = \"{Entity}\"", "class Order", "IdName = \"{Entity}\"")]
+    [InlineData("", "class Id", "Id")]
+    [InlineData("UseActor = false, UseSoftDelete = true, IsDeletedName = \"{Entity}\"", "class Order", "IsDeletedName = \"{Entity}\"")]
+    [InlineData("IdName = \"TKey\"", "class Order<TKey>", "IdName = \"TKey\"")]
+    [InlineData("", "class Order<Id>", "Order")]
+    [InlineData("", "class Order<@CreatedAt>", "Order")]
+    [InlineData("IdName = \"get_CreatedAt\"", "class Order", "IdName = \"get_CreatedAt\"")]
+    [InlineData("CreatedAtName = \"set_Id\"", "class Order", "CreatedAtName = \"set_Id\"")]
+    [InlineData("IdName = \"{Entity}Key\", CreatedAtName = \"get_{Entity}Key\"", "class Order", "CreatedAtName = \"get_{Entity}Key\"")]
+    [InlineData("IdName = \"Clone\"", "record Order", "IdName = \"Clone\"")]
+    [InlineData("IdName = \"get_Foo\"", "class Order { public int Foo { get; set; } }", "IdName = \"get_Foo\"")]
+    [InlineData("IdName = \"set_Foo\"", "record Order(int Foo)", "IdName = \"set_Foo\"")]
+    [InlineData("IdName = \"add_Changed\"", "class Order { public event System.Action? Changed; }", "IdName = \"add_Changed\"")]
+    [InlineData("IdName = \"get_Item\"", "class Order { public int this[int i] => i; }", "IdName = \"get_Item\"")]
+    public void Reports_DBENT016_on_a_generated_member_name_that_the_Entity_cannot_have(string settings, string declaration, string reported)
+    {
+        var source = $"using DreamBig.Entities;\n#pragma warning disable CS1591, CS0067\n[Entity({settings})] public partial {declaration};";
+
+        var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+
+        var diagnostic = Assert.Single(diagnostics);
+        var start = source.IndexOf(reported, source.IndexOf("[Entity", StringComparison.Ordinal), StringComparison.Ordinal);
+        var before = source[..start];
+        AssertReported(diagnostic, "DBENT016", source, reported, before.Count(character => character == '\n'), start - before.LastIndexOf('\n') - 1);
+        Assert.Empty(driver.GetRunResult().GeneratedTrees);
+        Assert.Empty(GeneratorHarness.Problems(output));
+    }
+
+    [Theory]
+    [InlineData("CreatedAtName = \"Stamp\", UpdatedAtName = \"Stamp\"", "class Order", "The Entity 'Order' cannot have a member named 'Stamp' from CreatedAtName and UpdatedAtName, because two members cannot have one name; use a Name template to choose another name")]
+    [InlineData("", "class Id", "The Entity 'Id' cannot have a member named 'Id' from IdName, because it is the Entity's own name; use a Name template to choose another name")]
+    [InlineData("IdName = \"TKey\"", "class Order<TKey>", "The Entity 'Order<TKey>' cannot have a member named 'TKey' from IdName, because it is the name of a type parameter of the Entity; use a Name template to choose another name")]
+    [InlineData("IdName = \"Clone\"", "record Order", "The Entity 'Order' cannot have a member named 'Clone' from IdName, because a record cannot have a member of that name; use a Name template to choose another name")]
+    [InlineData("IdName = \"get_CreatedAt\"", "class Order", "The Entity 'Order' cannot have a member named 'get_CreatedAt' from IdName, because it is the name of an accessor of the generated member 'CreatedAt'; use a Name template to choose another name")]
+    [InlineData("IdName = \"get_Foo\"", "class Order { public int Foo { get; set; } }", "The Entity 'Order' cannot have a member named 'get_Foo' from IdName, because it is the name of an accessor of the Entity's member 'Foo'; use a Name template to choose another name")]
+    public void DBENT016_names_the_Entity_the_name_and_what_it_clashes_with(string settings, string declaration, string message)
+    {
+        var source = $"using DreamBig.Entities;\n#pragma warning disable CS1591\n[Entity({settings})] public partial {declaration};";
+
+        var (_, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+
+        Assert.Equal(message, Assert.Single(diagnostics).GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>Three members of one name give an error on each member after the first.</summary>
+    [Fact]
+    public void Reports_DBENT016_on_every_member_that_repeats_an_earlier_name()
+    {
+        const string Source = "using DreamBig.Entities;\n#pragma warning disable CS1591\n[Entity(IdName = \"Stamp\", CreatedAtName = \"Stamp\", UpdatedAtName = \"Stamp\")] public partial class Order;";
+
+        var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(Source));
+
+        Assert.Equal(["DBENT016 CreatedAtName = \"Stamp\"", "DBENT016 UpdatedAtName = \"Stamp\""], Reported(diagnostics, Source));
+        Assert.Empty(driver.GetRunResult().GeneratedTrees);
+        Assert.Empty(GeneratorHarness.Problems(output));
+    }
+
+    [Fact]
+    public void Reports_DBENT016_from_the_Entity_defaults_on_the_name_of_each_Entity_that_uses_them()
+    {
+        const string Source = """
+            using DreamBig.Entities;
+            [assembly: EntityDefaults(IdName = "{Entity}")]
+            #pragma warning disable CS1591
+            [Entity] public partial class Order;
+            [Entity] public partial class Invoice;
+            [Entity(IdName = "Key")] public partial class Customer;
+            """;
+
+        var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(Source));
+
+        Assert.Equal(["DBENT016 Invoice", "DBENT016 Order"], Reported(diagnostics, Source));
+        Assert.Equal("Customer.ENT.g.cs", Path.GetFileName(Assert.Single(driver.GetRunResult().GeneratedTrees).FilePath));
+        Assert.Contains("Key", PublicPropertyNames(output.GetTypeByMetadataName("Customer")!));
+        Assert.Empty(GeneratorHarness.Problems(output));
+    }
+
+    /// <summary>Only the names of members that are generated count, and only on the Entity itself.</summary>
+    [Theory]
+    [InlineData("[Entity(UseTimestamps = false, IdName = \"CreatedAt\")] public partial class Order;")]
+    [InlineData("[Entity(UseId = false, IdName = \"{Entity}\")] public partial class Order;")]
+    [InlineData("[Entity(IdName = \"Clone\")] public partial class Order;")]
+    [InlineData("public partial class Id { [Entity] public partial class Order; }")]
+    [InlineData("public partial class Outer<TKey> { [Entity(IdName = \"TKey\")] public partial class Order; }")]
+    [InlineData("[Entity] public partial class Animal; [Entity] public partial class Id : Animal;")]
+    [InlineData("public class Pet { public int Foo { get; set; } } [Entity(IdName = \"get_Foo\")] public partial class Order : Pet;")]
+    [InlineData("[Entity] public partial class Animal; [Entity(UseSoftDelete = true)] public partial class CreatedAt : Animal;")]
+    public void A_name_that_no_generated_member_clashes_with_still_generates(string entities)
+    {
+        var source = $"using DreamBig.Entities;\n#pragma warning disable CS1591\n{entities}";
+
+        var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+
+        Assert.Empty(diagnostics);
+        Assert.NotEmpty(driver.GetRunResult().GeneratedTrees);
+        Assert.Empty(GeneratorHarness.Problems(output));
+    }
+
+    /// <summary>A name that a member the Entity already has takes stays DBENT009, which was reported before DBENT016 existed.</summary>
+    [Theory]
+    [InlineData("GetType", "class")]
+    [InlineData("Equals", "class")]
+    [InlineData("ToString", "class")]
+    [InlineData("MemberwiseClone", "class")]
+    [InlineData("EqualityContract", "record")]
+    [InlineData("PrintMembers", "record")]
+    [InlineData("Equals", "record")]
+    [InlineData("ToString", "record")]
+    public void A_name_of_a_member_that_every_Entity_has_stays_DBENT009(string name, string keyword)
+    {
+        var source = $"using DreamBig.Entities;\n#pragma warning disable CS1591\n[Entity(IdName = \"{name}\")] public partial {keyword} Order;";
+
+        var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+
+        Assert.Equal(["DBENT009 Order"], Reported(diagnostics, source));
+        Assert.Empty(GeneratorHarness.Problems(output));
+    }
+
     /// <summary>Asserts the diagnostic's ID, its help page, and that it covers <paramref name="text"/> in the source at the given line and column.</summary>
     private static void AssertReported(Diagnostic diagnostic, string id, string source, string text, int line, int column, DiagnosticSeverity severity = DiagnosticSeverity.Error)
     {

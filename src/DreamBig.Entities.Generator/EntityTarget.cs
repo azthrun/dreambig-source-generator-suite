@@ -20,6 +20,8 @@ namespace DreamBig.Entities.Generator;
 /// <param name="ImplementedMembers">The interface members the Entity implements explicitly, without nullability, e.g. <c>global::DreamBig.Entities.IHasId&lt;long&gt;.Id</c>.</param>
 /// <param name="ListedInterfaces">The interfaces the Entity already has, whose nullability the generated part follows.</param>
 /// <param name="OwnEquality">The equality the Entity has without the generator; see <see cref="IdEquality.FindOwn"/>.</param>
+/// <param name="TypeParameters">The names of the Entity's own type parameters, without keyword escaping.</param>
+/// <param name="OwnAccessors">The accessors of the members the Entity declares itself, which take up a name a generated member cannot have.</param>
 /// <param name="IsRecord">Whether the Entity is a record.</param>
 /// <param name="IsSealed">Whether the Entity is sealed, on any of its parts, so no type can derive from it.</param>
 /// <param name="IsInObsoleteCode">Whether the Entity or a containing type is obsolete, so that its code may use any obsolete type.</param>
@@ -41,6 +43,8 @@ internal sealed record EntityTarget(
     EquatableArray<string> ImplementedMembers,
     EquatableArray<ListedInterface> ListedInterfaces,
     EquatableArray<string> OwnEquality,
+    EquatableArray<string> TypeParameters,
+    EquatableArray<OwnAccessor> OwnAccessors,
     bool IsRecord,
     bool IsSealed,
     bool IsInObsoleteCode,
@@ -118,6 +122,8 @@ internal sealed record EntityTarget(
             new([.. ListedInterface.FindImplementedMembers(symbol)]),
             ListedInterface.FindAll(symbol),
             new([.. IdEquality.FindOwn(symbol, context.SemanticModel.Compilation, cancellationToken)]),
+            new([.. symbol.TypeParameters.Select(parameter => parameter.Name)]),
+            new([.. OwnAccessor.FindAll(symbol)]),
             symbol.IsRecord,
             symbol.IsSealed,
             isInObsoleteCode,
@@ -214,4 +220,24 @@ internal sealed record TypeDeclaration(string? Modifier, string Keyword, string 
 {
     /// <summary>The partial declaration, e.g. <c>ref partial struct Outer</c> or <c>partial class Order&lt;T&gt;</c>.</summary>
     public string ToPartial() => $"{(Modifier is null ? string.Empty : Modifier + " ")}partial {Keyword} {Name}";
+}
+
+/// <summary>An accessor of a member the Entity declares itself, such as <c>get_Total</c> of <c>Total</c>.</summary>
+/// <param name="Name">The accessor's name.</param>
+/// <param name="Member">The name of the member it belongs to, as a message shows it.</param>
+internal sealed record OwnAccessor(string Name, string Member)
+{
+    /// <summary>
+    /// The accessors of the Entity's own properties, indexers and events, also those the compiler declares, such as
+    /// those of a record's positional properties. An inherited one, or one that implements an interface member
+    /// explicitly, leaves its name free.
+    /// </summary>
+    public static IEnumerable<OwnAccessor> FindAll(INamedTypeSymbol entity) =>
+        entity.GetMembers()
+            .OfType<IMethodSymbol>()
+            .Where(method => method.MethodKind is MethodKind.PropertyGet or MethodKind.PropertySet or MethodKind.EventAdd or MethodKind.EventRemove
+                && method.ExplicitInterfaceImplementations.IsEmpty
+                && method.AssociatedSymbol is not null)
+            .Select(method => new OwnAccessor(method.Name, method.AssociatedSymbol!.Name))
+            .OrderBy(accessor => accessor.Name, StringComparer.Ordinal);
 }

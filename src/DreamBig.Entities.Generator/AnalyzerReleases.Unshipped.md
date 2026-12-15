@@ -20,3 +20,4 @@ DBENT012 | Usage | Error | Diagnostics
 DBENT013 | Usage | Error | Diagnostics
 DBENT014 | Usage | Warning | Diagnostics
 DBENT015 | Usage | Error | Diagnostics
+DBENT016 | Usage | Error | Diagnostics

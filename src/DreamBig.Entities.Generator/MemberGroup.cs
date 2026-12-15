@@ -201,4 +201,7 @@ internal sealed record MemberSpec(string Summary, string SetBy, string Type, str
 
     /// <summary>Whether the Entity itself has an explicit implementation of the interface's member, which need not reach this one.</summary>
     public bool IsImplementedByEntity { get; init; }
+
+    /// <summary>The Name template setting that names the member, e.g. <c>IdName</c>.</summary>
+    public string NameSetting => InterfaceName + "Name";
 }

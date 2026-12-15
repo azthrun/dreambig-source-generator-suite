@@ -245,7 +245,8 @@ public sealed class EntityAttribute : Attribute
     /// </summary>
     /// <remarks>
     /// <see cref="IHasId{TId}.Id"/> keeps its name and reads and sets the renamed member. <c>{Entity}</c> is the only
-    /// placeholder; a template that does not give a valid C# identifier is an error (DBENT006).
+    /// placeholder; a template that does not give a valid C# identifier is an error (DBENT006), and so is a name
+    /// that the Entity cannot give the member, such as its own name or that of another generated member (DBENT016).
     /// </remarks>
     public string IdName { get; set; } = "Id";
 

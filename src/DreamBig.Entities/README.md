@@ -247,7 +247,7 @@ global::System.Guid global::DreamBig.Entities.IHasId<global::System.Guid>.Id { g
 
 So code written against the interfaces works whatever the members are called: `((IHasId<Guid>)article).Id = id` sets `article.ArticleId`.
 
-A template that does not give a valid C# identifier, such as `"{Name}Id"` or `"{Entity}-Id"`, is an error ([DBENT006](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT006.md)). To use a C# keyword as a name, write it without `@`.
+A template that does not give a valid C# identifier, such as `"{Name}Id"` or `"{Entity}-Id"`, is an error ([DBENT006](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT006.md)). To use a C# keyword as a name, write it without `@`. A valid name that the Entity cannot use is an error too ([DBENT016](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT016.md)): the name of another generated member or of an accessor, such as `get_CreatedAt`, the Entity's own name or that of its type parameter, or `Clone` on a record.
 
 ## Virtual members
 
