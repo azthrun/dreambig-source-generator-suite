@@ -25,7 +25,11 @@ Implement #28: a Name template could give a valid identifier that the generated 
 - Help page table header reworded.
 - Not changed: one message for all sources of the name, since the issue asks it to say "use a Name template"; two members that both take the Entity's name still give one error each, since each member clashes on its own; an indexer is shown as `this[]` also with `[IndexerName]`, which still names it.
 
+## Review
+
+R2 (full review) found nothing to fix. Its one optional point: `MemberSpec.NameSetting` builds the setting name as `InterfaceName + "Name"`, which holds for every member today, including the Concurrency token, whose default name is `RowVersion`.
+
 ## Open follow-ups
 
-- With `SetterAccess.Init`, the backing field `_generated<Member>` can clash with a generated member's name or with a Consumer member of that name. Not in #28; filed separately.
+- With `SetterAccess.Init`, the backing field `_generated<Member>` can clash with a generated member's name or with a Consumer member of that name. Not in #28; filed as #38.
 - A Consumer's own method or property named like a generated accessor (`get_Id`) stays with #32.
