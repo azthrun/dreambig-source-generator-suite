@@ -188,20 +188,20 @@ internal sealed record EntityPart(
             var reason = name == target.Name ? "it is the Entity's own name"
                 : target.TypeParameters.Contains(name) ? "it is the name of a type parameter of the Entity"
                 : target.IsRecord && name == "Clone" ? "a record cannot have a member of that name"
-                : earlier is not null ? "two members cannot have one name"
+                : earlier is not null ? null
                 : accessorOf is not null ? $"it is the name of an accessor of the generated member '{accessorOf}'"
                 : target.OwnAccessors.FirstOrDefault(accessor => accessor.Name == name) is { } own ? $"it is the name of an accessor of the Entity's member '{own.Member}'"
                 : null;
-            if (reason is null)
+            if (reason is not null)
             {
-                continue;
+                yield return new(Diagnostics.UnusableMemberName, target.LocationOf(member.NameSetting), target.DisplayName, name, member.NameSetting, reason);
             }
-
-            // On the Name template that gives the name, if the Entity sets it: for two members, the later one's first.
-            var isPair = earlier is not null && reason == "two members cannot have one name";
-            var settings = isPair ? $"{earlier!.NameSetting} and {member.NameSetting}" : member.NameSetting;
-            var location = isPair && !target.Settings.Sets(member.NameSetting) ? target.LocationOf(earlier!.NameSetting) : target.LocationOf(member.NameSetting);
-            yield return new(Diagnostics.UnusableMemberName, location, target.DisplayName, name, settings, reason);
+            else if (earlier is not null)
+            {
+                // On the later member's Name template if the Entity sets it, else on the earlier one's.
+                var location = target.LocationOf(target.Settings.Sets(member.NameSetting) ? member.NameSetting : earlier.NameSetting);
+                yield return new(Diagnostics.UnusableMemberName, location, target.DisplayName, name, $"{earlier.NameSetting} and {member.NameSetting}", "two members cannot have one name");
+            }
         }
     }
 

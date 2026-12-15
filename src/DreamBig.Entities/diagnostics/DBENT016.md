@@ -20,9 +20,9 @@ public partial class Id;
 
 ## Rule description
 
-A generated member cannot be named:
+The name of a generated member cannot be that of:
 
-| Like | Example |
+| What | Example |
 | --- | --- |
 | Another generated member | `CreatedAtName = "Stamp", UpdatedAtName = "Stamp"`, or `CreatedAtName = "UpdatedAt"` |
 | The Entity itself | `IdName = "{Entity}"`, or the built-in `Id` on a class named `Id` |

@@ -3910,9 +3910,7 @@ public sealed class EntitiesGeneratorTests
         var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
 
         var diagnostic = Assert.Single(diagnostics);
-        var start = source.IndexOf(reported, source.IndexOf("[Entity", StringComparison.Ordinal), StringComparison.Ordinal);
-        var before = source[..start];
-        AssertReported(diagnostic, "DBENT016", source, reported, before.Count(character => character == '\n'), start - before.LastIndexOf('\n') - 1);
+        AssertReportedAt(diagnostic, "DBENT016", source, reported, source.IndexOf(reported, source.IndexOf("[Entity", StringComparison.Ordinal), StringComparison.Ordinal));
         Assert.Empty(driver.GetRunResult().GeneratedTrees);
         Assert.Empty(GeneratorHarness.Problems(output));
     }
@@ -4021,6 +4019,13 @@ public sealed class EntitiesGeneratorTests
         Assert.True(File.Exists(Path.Combine(RepoRoot(), "src", "DreamBig.Entities", "diagnostics", $"{id}.md")), $"Help page for {id} is missing.");
     }
 
+    /// <summary>As <see cref="AssertReported"/>, with the line and column worked out from where <paramref name="text"/> starts in the source.</summary>
+    private static void AssertReportedAt(Diagnostic diagnostic, string id, string source, string text, int start)
+    {
+        var before = source[..start];
+        AssertReported(diagnostic, id, source, text, before.Count(character => character == '\n'), start - before.LastIndexOf('\n') - 1);
+    }
+
     /// <summary>Runs the generator for an Entity beside the types of <see cref="MemberTypes"/>. The attribute is on line 4 of the source, counted from 0.</summary>
     private static (string Source, Compilation Output, ImmutableArray<Diagnostic> Diagnostics, GeneratorDriver Driver) RunWithMemberTypes(string attribute, string declaration)
     {
@@ -4040,8 +4045,7 @@ public sealed class EntitiesGeneratorTests
     /// </summary>
     private static void AssertReportedOnDog(Diagnostic diagnostic, string source)
     {
-        var before = source[..(source.LastIndexOf("class Dog", StringComparison.Ordinal) + "class ".Length)];
-        AssertReported(diagnostic, "DBENT009", source, "Dog", before.Count(character => character == '\n'), before.Length - before.LastIndexOf('\n') - 1);
+        AssertReportedAt(diagnostic, "DBENT009", source, "Dog", source.LastIndexOf("class Dog", StringComparison.Ordinal) + "class ".Length);
     }
 
     /// <summary>

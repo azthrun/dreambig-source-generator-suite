@@ -18,6 +18,13 @@ Implement #28: a Name template could give a valid identifier that the generated 
 - Three or more members of one name: one error on each member after the first, each paired with the first.
 - A member that is both a duplicate and, say, the Entity's name gets the more specific reason, so each member gets one error.
 
+## F1: fixes from review R1
+
+- `FindUnusableNames` no longer compares the reason text to decide whether a problem is a pair; the pair has its own branch.
+- Tests: `AssertReportedAt` works out the line and column from an offset, shared by the DBENT009 and DBENT016 tests.
+- Help page table header reworded.
+- Not changed: one message for all sources of the name, since the issue asks it to say "use a Name template"; two members that both take the Entity's name still give one error each, since each member clashes on its own; an indexer is shown as `this[]` also with `[IndexerName]`, which still names it.
+
 ## Open follow-ups
 
 - With `SetterAccess.Init`, the backing field `_generated<Member>` can clash with a generated member's name or with a Consumer member of that name. Not in #28; filed separately.
