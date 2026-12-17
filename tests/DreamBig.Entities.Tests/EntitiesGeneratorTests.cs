@@ -3720,22 +3720,24 @@ public sealed class EntitiesGeneratorTests
                 public static string Run()
                 {
                     IEquatable<Outer<Exception?>.Target> saved = new Outer<Exception>.Target { Id = 1 };
-                    return $"{saved.Equals(new Outer<Exception?>.Target { Id = 1 })} {saved.Equals(new Outer<Exception?>.Target { Id = 2 })} {saved.Equals(null)}";
+                    return $"{saved.Equals(new Outer<Exception?>.Target { Id = 1 })} {saved.Equals(new Outer<Exception?>.Target { Id = 2 })} {saved.Equals(null!)}";
                 }
             }
             """;
 
         foreach (var version in new[] { LanguageVersion.CSharp8, LanguageVersion.Latest })
         {
-            // C# 8 takes T? only for a type parameter that is known to be a non-nullable reference type.
-            var source = version == LanguageVersion.CSharp8 ? Source.Replace("T : Exception?", "T : Exception", StringComparison.Ordinal) : Source;
+            // C# 8 takes T? only for a type parameter that is known to be a non-nullable reference type. The Consumer then gets CS8631 for T? itself.
+            var source = version == LanguageVersion.CSharp8
+                ? "#pragma warning disable CS8631\n" + Source.Replace("T : Exception?", "T : Exception", StringComparison.Ordinal)
+                : Source;
             var compilation = GeneratorHarness.Compile(GeneratorHarness.ConsumerParseOptions.WithLanguageVersion(version), source);
             foreach (var project in new[] { compilation, GeneratorHarness.OnNetStandard20(compilation) })
             {
                 var (output, diagnostics, _) = GeneratorHarness.Run(project);
 
                 Assert.Empty(diagnostics);
-                Assert.DoesNotContain(GeneratorHarness.Problems(output), problem => problem.Location.GetLineSpan().Path.EndsWith(".g.cs", StringComparison.Ordinal));
+                Assert.Empty(GeneratorHarness.Problems(output));
                 Assert.Equal("True False False", GeneratorHarness.Invoke(output, "Probe", "Run"));
             }
         }

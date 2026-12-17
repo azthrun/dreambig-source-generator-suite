@@ -150,7 +150,7 @@ public partial class Voucher : IActorStamped<string>
 This does not cover a Member group that the Entity inherits from [another Entity](#entity-hierarchies). If `Animal` is an Entity and `Dog : Animal` lists `IActorStamped<string>`, the compiler gives warning CS8766 on `Dog`, as it does for any subclass, because the inherited `CreatedBy` and `UpdatedBy` are `string?`. To avoid it, do one of these:
 
 - List `IActorStamped<string?>` instead.
-- Implement both members explicitly on `Dog`, such as `string IActorStamped<string>.CreatedBy { get => CreatedBy!; set => CreatedBy = value; }`.
+- Implement both members explicitly on `Dog`, such as `string IActorStamped<string>.CreatedBy { get => CreatedBy!; set => CreatedBy = value; }`. This needs a setter that `Dog` can use, so `SetterAccess` of `Animal` must be `Public` or `Protected`.
 - Put `#pragma warning disable CS8766` before the declaration of `Dog`.
 
 ## Soft delete
