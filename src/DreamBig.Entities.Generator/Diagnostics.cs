@@ -304,7 +304,7 @@ internal static class Diagnostics
 
     public static readonly DiagnosticDescriptor EqualityAlreadyDeclared = new(
         id: "DBENT014",
-        title: "The Entity already has an equality of its own",
+        title: "The Entity already has something that is in the way of Id equality",
         messageFormat: "The Entity '{0}' already has {1}, so DreamBig.Entities generates no Id equality for it; remove or rename your own to get the generated one, or set UseIdEquality to false",
         category: "Usage",
         defaultSeverity: DiagnosticSeverity.Warning,

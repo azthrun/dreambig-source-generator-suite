@@ -1,4 +1,4 @@
-# DBENT014: The Entity already has an equality of its own
+# DBENT014: The Entity already has something that is in the way of Id equality
 
 | Property | Value |
 | --- | --- |
@@ -8,7 +8,7 @@
 
 ## Cause
 
-`UseIdEquality` is `true` for an Entity that already has equality members that Id equality would collide with or replace. The warning is on that argument, or on the Entity's name when the setting comes from the Entity defaults, and lists what is there: "The Entity 'Order' already has 'Equals', 'GetHashCode', so DreamBig.Entities generates no Id equality for it; remove or rename your own to get the generated one, or set UseIdEquality to false".
+`UseIdEquality` is `true` for an Entity that already has something that Id equality would collide with or replace: an equality member of its own or from a base class, or a type parameter, another member or a name of its own that is the name of a generated equality member, such as `Equals`. The warning is on that argument, or on the Entity's name when the setting comes from the Entity defaults, and lists what is there: "The Entity 'Order' already has 'Equals', 'GetHashCode', so DreamBig.Entities generates no Id equality for it; remove or rename your own to get the generated one, or set UseIdEquality to false".
 
 ```csharp
 [Entity(UseIdEquality = true)] // DBENT014
@@ -30,7 +30,6 @@ These count, on an Entity `Order`:
 - `Equals(Order)`, also as an explicit implementation of `IEquatable<Order>`, declared on the Entity or inherited, for example from a generic base class `Base<Order>` that declares `Equals(T)`. An inherited one counts also when it is `abstract`.
 - The operators `==` and `!=` between two `Order`s.
 - Any member named `Equals` or `GetHashCode` that is not a method, such as a property, declared on the Entity or inherited from a base class and accessible in the Entity.
-
 - Anything else of the Entity with the name of a generated method or operator (`Equals`, `GetHashCode`, `op_Equality` or `op_Inequality`), which leaves no room for that one: a type parameter, as in `Order<Equals>`, the Entity's own name, or a property, field, event or nested type it declares named `op_Equality` or `op_Inequality`.
 
 An overload with other parameters, such as `Equals(string)`, does not count.

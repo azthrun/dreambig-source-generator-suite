@@ -20,8 +20,8 @@ internal sealed record IdEquality(string EntityType, string IdType, string IdInt
     /// <summary>The names of the generated methods and operators, as the Entity's members have them.</summary>
     private static readonly string[] MemberNames = ["Equals", "GetHashCode", WellKnownMemberNames.EqualityOperatorName, WellKnownMemberNames.InequalityOperatorName];
 
-    /// <summary>What a message can list as the Entity's own equality, in the order it does.</summary>
-    private static readonly string[] Names = ["Equals", "GetHashCode", "==", "!=", WellKnownMemberNames.EqualityOperatorName, WellKnownMemberNames.InequalityOperatorName];
+    /// <summary>What a message calls the members that can be in the way, in the order it lists them.</summary>
+    private static readonly string[] MessageNames = ["Equals", "GetHashCode", "==", "!=", WellKnownMemberNames.EqualityOperatorName, WellKnownMemberNames.InequalityOperatorName];
 
     /// <summary>Whether the name is that of a generated operator, which no other member beside it can have.</summary>
     public static bool IsOperatorName(string name) => name is WellKnownMemberNames.EqualityOperatorName or WellKnownMemberNames.InequalityOperatorName;
@@ -62,9 +62,9 @@ internal sealed record IdEquality(string EntityType, string IdType, string IdInt
             return null;
         }
 
-        if (!target.OwnEquality.IsEmpty)
+        if (!target.EqualityObstacles.IsEmpty)
         {
-            problems.Add(new(Diagnostics.EqualityAlreadyDeclared, location, target.DisplayName, string.Join(", ", target.OwnEquality)));
+            problems.Add(new(Diagnostics.EqualityAlreadyDeclared, location, target.DisplayName, string.Join(", ", target.EqualityObstacles)));
             return null;
         }
 
@@ -88,7 +88,7 @@ internal sealed record IdEquality(string EntityType, string IdType, string IdInt
     /// abstract override in a base class: it has no code to keep, and the generated method implements it. Any other
     /// abstract method of a base class does count.
     /// </summary>
-    public static IEnumerable<string> FindOwn(INamedTypeSymbol entity, Compilation compilation, CancellationToken cancellationToken)
+    public static IEnumerable<string> FindObstacles(INamedTypeSymbol entity, Compilation compilation, CancellationToken cancellationToken)
     {
         var found = new HashSet<string>(StringComparer.Ordinal);
         var abstractMethods = new HashSet<string>(StringComparer.Ordinal);
@@ -117,7 +117,7 @@ internal sealed record IdEquality(string EntityType, string IdType, string IdInt
             }
         }
 
-        return Names.Where(found.Contains).Select(name => $"'{name}'")
+        return MessageNames.Where(found.Contains).Select(name => $"'{name}'")
             .Concat(entity.TypeParameters.Where(parameter => MemberNames.Contains(parameter.Name)).Select(parameter => $"the type parameter '{parameter.Name}'"))
             .Concat(MemberNames.Where(name => name == entity.Name).Select(name => $"the name '{name}'"));
     }

@@ -284,6 +284,9 @@ internal sealed record DeclaredSettings(
 /// <param name="DisplayName">The type as a message shows it.</param>
 internal sealed record SettingType(string Name, string ComparisonKey, string KeyName, string DisplayName)
 {
+    /// <summary>What tells whether a signature with the type of the member is the same to C#. Unlike <see cref="ComparisonKey"/>, it always keeps <c>int</c> and <c>int?</c> apart.</summary>
+    public string SignatureKey { get; init; } = ComparisonKey;
+
     /// <summary>The custom IDs under which the compiler reports every use of the type; see <see cref="ObsoleteAttributes.FindCustomIds"/>.</summary>
     public EquatableArray<string> CustomIds { get; init; }
 
@@ -304,11 +307,13 @@ internal sealed record SettingType(string Name, string ComparisonKey, string Key
     {
         var name = write(type);
         var key = TypeNames.WithoutNullability(type);
+        var signatureKey = TypeNames.ComparisonKey(type);
 
         // The nullable form of a value type is another type, so there the mark counts.
         var isNullableForm = !type.IsReferenceType && name.EndsWith("?", StringComparison.Ordinal) && !key.EndsWith("?", StringComparison.Ordinal);
         return new(name, comparisonKey(type), isNullableForm ? key + "?" : key, TypeNames.ForMessage(type))
         {
+            SignatureKey = isNullableForm ? TypeNames.KeyOfNullable(signatureKey) : signatureKey,
             CustomIds = new([.. ObsoleteAttributes.FindCustomIds(type)]),
             IsFileLocal = TypeNames.NamedTypesIn(type).Any(named => named.IsFileLocal),
             AccessLimits = new([.. AccessLimit.FindAll(type, project)]),

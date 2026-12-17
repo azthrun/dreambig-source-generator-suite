@@ -43,12 +43,6 @@ internal sealed record MemberGroup(string Interface, string TypeParameter, Setti
     /// <summary>The setting that gives the type of one of the group's members, or <see langword="null"/> for <c>IsDeleted</c>, which is always a <c>bool</c>.</summary>
     public string? TypeSettingOf(MemberSpec member) => Interface == SoftDelete && member.InterfaceName == "IsDeleted" ? null : TypeSetting;
 
-    /// <summary>The type of one of the group's members without the nullable annotations of reference types; see <see cref="TypeNames.WithoutNullability"/>.</summary>
-    public string KeyNameOf(MemberSpec member) =>
-        member.Type == Type.Name ? Type.KeyName
-        : member.Type == Type.Name + "?" ? Type.KeyName + "?"
-        : member.Type;
-
     /// <summary>
     /// The group with the nullability that the Entity already has the interface with. Its members keep their types, so
     /// the interface can then return <see langword="null"/> for a type that does not allow it.
@@ -77,6 +71,7 @@ internal sealed record MemberGroup(string Interface, string TypeParameter, Setti
                         "Gets or sets the identifier of this Entity.",
                         "Your code or your database assigns it; DreamBig.Entities only declares it.",
                         id,
+                        idType.SignatureKey,
                         "Id",
                         settings.IdName),
                 ]));
@@ -93,12 +88,14 @@ internal sealed record MemberGroup(string Interface, string TypeParameter, Setti
                         "Gets or sets when this Entity was created.",
                         "Set it when the Entity is first saved; DreamBig.Entities only declares it.",
                         timestamp,
+                        timestampType.SignatureKey,
                         "CreatedAt",
                         settings.CreatedAtName),
                     new(
                         "Gets or sets when this Entity was last updated, or <see langword=\"null\"/> if it never was.",
                         "Set it whenever the Entity is saved again; DreamBig.Entities only declares it.",
                         timestamp + "?",
+                        TypeNames.KeyOfNullable(timestampType.SignatureKey),
                         "UpdatedAt",
                         settings.UpdatedAtName),
                 ]));
@@ -115,12 +112,14 @@ internal sealed record MemberGroup(string Interface, string TypeParameter, Setti
                         "Gets or sets who created this Entity, or <see langword=\"null\"/> if that is not known.",
                         "Set it when the Entity is first saved; DreamBig.Entities only declares it.",
                         actor,
+                        actorType.SignatureKey,
                         "CreatedBy",
                         settings.CreatedByName),
                     new(
                         "Gets or sets who last updated this Entity, or <see langword=\"null\"/> if that is not known.",
                         "Set it whenever the Entity is saved again; DreamBig.Entities only declares it.",
                         actor,
+                        actorType.SignatureKey,
                         "UpdatedBy",
                         settings.UpdatedByName),
                 ]));
@@ -137,12 +136,14 @@ internal sealed record MemberGroup(string Interface, string TypeParameter, Setti
                         "Gets or sets whether this Entity is deleted.",
                         "Set it instead of removing the Entity; DreamBig.Entities only declares it.",
                         "bool",
+                        "System.Boolean",
                         "IsDeleted",
                         settings.IsDeletedName),
                     new(
                         "Gets or sets when this Entity was deleted, or <see langword=\"null\"/> if it is not deleted.",
                         "Set it when the Entity is marked as deleted; DreamBig.Entities only declares it.",
                         deletionTimestamp + "?",
+                        TypeNames.KeyOfNullable(deletionTimestampType.SignatureKey),
                         "DeletedAt",
                         settings.DeletedAtName),
                 ]));
@@ -159,6 +160,7 @@ internal sealed record MemberGroup(string Interface, string TypeParameter, Setti
                         "Gets or sets who deleted this Entity, or <see langword=\"null\"/> if it is not deleted or that is not known.",
                         "Set it when the Entity is marked as deleted; DreamBig.Entities only declares it.",
                         deletionActor,
+                        deletionActorType.SignatureKey,
                         "DeletedBy",
                         settings.DeletedByName),
                 ]));
@@ -175,6 +177,7 @@ internal sealed record MemberGroup(string Interface, string TypeParameter, Setti
                         "Gets or sets the Concurrency token of this Entity: a value that changes every time the Entity is saved, so that a save based on outdated data can be detected.",
                         "Your code or your database assigns it; DreamBig.Entities only declares it.",
                         token,
+                        tokenType.SignatureKey,
                         "ConcurrencyToken",
                         settings.ConcurrencyTokenName),
                 ]));
@@ -186,9 +189,10 @@ internal sealed record MemberGroup(string Interface, string TypeParameter, Setti
 /// <param name="Summary">The XML doc summary: what the member holds.</param>
 /// <param name="SetBy">The start of the XML doc remarks: who sets the member.</param>
 /// <param name="Type">The member's type, <c>global::</c>-qualified.</param>
+/// <param name="TypeKey">What tells whether a signature with that type is the same to C#; see <see cref="SettingType.SignatureKey"/>.</param>
 /// <param name="InterfaceName">The name of the interface's member that exposes it.</param>
 /// <param name="Name">The member's name on the Entity, keywords escaped.</param>
-internal sealed record MemberSpec(string Summary, string SetBy, string Type, string InterfaceName, string Name)
+internal sealed record MemberSpec(string Summary, string SetBy, string Type, string TypeKey, string InterfaceName, string Name)
 {
     /// <summary>The type of the interface's member, which can differ from <see cref="Type"/> in nullability.</summary>
     public string InterfaceType { get; init; } = Type;

@@ -62,7 +62,8 @@ internal static class TypeNames
 
     /// <summary>
     /// What tells whether two types are the same. It leaves out what an attribute in a referenced assembly does not have:
-    /// the nullable annotations of reference types and the names of tuple elements. <c>List&lt;int?&gt;</c> and
+    /// the nullable annotations of reference types and the names of tuple elements. C# ignores those in a signature too,
+    /// and so does this, as well as the difference between <c>object</c> and <c>dynamic</c>. <c>List&lt;int?&gt;</c> and
     /// <c>List&lt;int&gt;</c> stay different types.
     /// </summary>
     public static string ComparisonKey(ITypeSymbol type) => DocumentationCommentId.CreateReferenceId(type);
@@ -70,6 +71,9 @@ internal static class TypeNames
     /// <summary>The <see cref="ComparisonKey"/> for a member that is always nullable, where <c>int</c> and <c>int?</c> give the same type.</summary>
     public static string NullableComparisonKey(ITypeSymbol type) =>
         ComparisonKey(type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable ? nullable.TypeArguments[0] : type);
+
+    /// <summary>The <see cref="ComparisonKey"/> of the nullable form of a value type, from that of the type itself.</summary>
+    public static string KeyOfNullable(string comparisonKey) => $"System.Nullable{{{comparisonKey}}}";
 
     /// <summary>Whether a reference type in the type says if it can be null, which none does in code without nullable annotations.</summary>
     public static bool HasNullability(ITypeSymbol type) =>

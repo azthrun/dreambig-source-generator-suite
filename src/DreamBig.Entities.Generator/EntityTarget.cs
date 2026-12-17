@@ -19,10 +19,10 @@ namespace DreamBig.Entities.Generator;
 /// <param name="ConsumerMembers">The members the Entity already has, which the generated ones must not collide with.</param>
 /// <param name="ImplementedMembers">The interface members the Entity implements explicitly, without nullability, e.g. <c>global::DreamBig.Entities.IHasId&lt;long&gt;.Id</c>.</param>
 /// <param name="ListedInterfaces">The interfaces the Entity already has, whose nullability the generated part follows.</param>
-/// <param name="OwnEquality">What the Entity has that is in the way of Id equality, as a message lists it; see <see cref="IdEquality.FindOwn"/>.</param>
+/// <param name="EqualityObstacles">What the Entity has that is in the way of Id equality, as a message lists it; see <see cref="IdEquality.FindObstacles"/>.</param>
 /// <param name="TypeParameters">The names of the Entity's own type parameters, without keyword escaping.</param>
 /// <param name="OwnAccessors">The accessors of the members the Entity declares itself, which take up a name a generated member cannot have.</param>
-/// <param name="AccessorNames">The members the Entity declares itself that have a name like that of an accessor, which an accessor of a generated member then cannot have.</param>
+/// <param name="AccessorNamedMembers">The members the Entity declares itself that have a name like that of an accessor, which an accessor of a generated member then cannot have.</param>
 /// <param name="IsRecord">Whether the Entity is a record.</param>
 /// <param name="IsSealed">Whether the Entity is sealed, on any of its parts, so no type can derive from it.</param>
 /// <param name="IsInObsoleteCode">Whether the Entity or a containing type is obsolete, so that its code may use any obsolete type.</param>
@@ -43,10 +43,10 @@ internal sealed record EntityTarget(
     EquatableArray<ConsumerMember> ConsumerMembers,
     EquatableArray<string> ImplementedMembers,
     EquatableArray<ListedInterface> ListedInterfaces,
-    EquatableArray<string> OwnEquality,
+    EquatableArray<string> EqualityObstacles,
     EquatableArray<string> TypeParameters,
     EquatableArray<OwnAccessor> OwnAccessors,
-    EquatableArray<AccessorNamedMember> AccessorNames,
+    EquatableArray<AccessorNamedMember> AccessorNamedMembers,
     bool IsRecord,
     bool IsSealed,
     bool IsInObsoleteCode,
@@ -129,7 +129,7 @@ internal sealed record EntityTarget(
             ConsumerMember.FindAll(symbol, context.Attributes[0].AttributeClass!, context.SemanticModel.Compilation, cancellationToken),
             new([.. ListedInterface.FindImplementedMembers(symbol)]),
             ListedInterface.FindAll(symbol),
-            new([.. IdEquality.FindOwn(symbol, context.SemanticModel.Compilation, cancellationToken)]),
+            new([.. IdEquality.FindObstacles(symbol, context.SemanticModel.Compilation, cancellationToken)]),
             new([.. symbol.TypeParameters.Select(parameter => parameter.Name)]),
             new([.. OwnAccessor.FindAll(symbol)]),
             new([.. AccessorNamedMember.FindAll(symbol)]),
@@ -254,8 +254,8 @@ internal sealed record OwnAccessor(string Name, string Member)
 /// <summary>A member the Entity declares itself that is no accessor but has a name like that of one, such as a method <c>get_Id</c>.</summary>
 /// <param name="Name">The member's name.</param>
 /// <param name="IsMethod">Whether it is a method, which an accessor with other parameters can stand beside.</param>
-/// <param name="ParameterType">The type of the method's parameter, without nullability, or <see langword="null"/> when it has none.</param>
-internal sealed record AccessorNamedMember(string Name, bool IsMethod, string? ParameterType)
+/// <param name="ParameterTypeKey">The type of the method's parameter, to compare with <see cref="MemberSpec.TypeKey"/>, or <see langword="null"/> when it has none.</param>
+internal sealed record AccessorNamedMember(string Name, bool IsMethod, string? ParameterTypeKey)
 {
     /// <summary>
     /// The members that could be in the way of an accessor. The compiler ignores a method's type parameters and return
@@ -267,17 +267,17 @@ internal sealed record AccessorNamedMember(string Name, bool IsMethod, string? P
             .Select(From)
             .OfType<AccessorNamedMember>()
             .OrderBy(member => member.Name, StringComparer.Ordinal)
-            .ThenBy(member => member.ParameterType, StringComparer.Ordinal);
+            .ThenBy(member => member.ParameterTypeKey, StringComparer.Ordinal);
 
     /// <summary>Whether the member leaves no room for an accessor of the given name, with a parameter of the given type if it is a setter.</summary>
-    public bool Blocks(string accessor, string? parameterType) => Name == accessor && (!IsMethod || ParameterType == parameterType);
+    public bool Blocks(string accessor, string? parameterTypeKey) => Name == accessor && (!IsMethod || ParameterTypeKey == parameterTypeKey);
 
     private static AccessorNamedMember? From(ISymbol member) => member switch
     {
-        IMethodSymbol { MethodKind: MethodKind.Ordinary, Parameters.Length: 0 } => new(member.Name, IsMethod: true, ParameterType: null),
+        IMethodSymbol { MethodKind: MethodKind.Ordinary, Parameters.Length: 0 } => new(member.Name, IsMethod: true, ParameterTypeKey: null),
         IMethodSymbol { MethodKind: MethodKind.Ordinary, Parameters.Length: 1 } method when method.Parameters[0] is { RefKind: RefKind.None, Type: var type } =>
-            new(member.Name, IsMethod: true, TypeNames.WithoutNullability(type)),
+            new(member.Name, IsMethod: true, TypeNames.ComparisonKey(type)),
         IMethodSymbol => null,
-        _ => new(member.Name, IsMethod: false, ParameterType: null),
+        _ => new(member.Name, IsMethod: false, ParameterTypeKey: null),
     };
 }

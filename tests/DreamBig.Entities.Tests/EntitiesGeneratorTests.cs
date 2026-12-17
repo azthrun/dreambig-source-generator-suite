@@ -3904,8 +3904,7 @@ public sealed class EntitiesGeneratorTests
     [InlineData("class Target : Base { } public class Base { public int op_Equality { get; set; } }")]
     public void A_member_that_leaves_room_for_the_generated_operators_keeps_Id_equality(string declaration)
     {
-        var entity = declaration.StartsWith("class Outer", StringComparison.Ordinal) ? "" : "[DreamBig.Entities.Entity(UseIdEquality = true)] ";
-        var source = $"#pragma warning disable CS1591\n{entity}public partial {declaration}";
+        var source = $"#pragma warning disable CS1591\n[DreamBig.Entities.Entity(UseIdEquality = true)] public partial {declaration}";
 
         var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
 
@@ -3998,6 +3997,11 @@ public sealed class EntitiesGeneratorTests
     [InlineData("", "class Order { public void set_CreatedBy(string value) { } }", "Order")]
     [InlineData("ActorType = typeof(int)", "class Order { public void set_CreatedBy(int? value) { } }", "Order")]
     [InlineData("UseSoftDelete = true", "class Order { public void set_IsDeleted(bool value) { } }", "Order")]
+    // Types that C# takes for the same one in a signature.
+    [InlineData("IdType = typeof(object)", "class Order { public void set_Id(dynamic value) { } }", "Order")]
+    [InlineData("IdType = typeof((int, int))", "class Order { public void set_Id((int A, int B) value) { } }", "Order")]
+    [InlineData("IdType = typeof(System.Collections.Generic.List<object>)", "class Order { public void set_Id(System.Collections.Generic.List<dynamic> value) { } }", "Order")]
+    [InlineData("ActorType = typeof((int, int))", "class Order { public void set_CreatedBy((int A, int B)? value) { } }", "Order")]
     [InlineData("", "class Order { public int get_Id { get; set; } }", "Order")]
     [InlineData("", "class Order { public int set_Id; }", "Order")]
     [InlineData("", "class Order { public event System.Action? get_Id; }", "Order")]
@@ -4082,6 +4086,8 @@ public sealed class EntitiesGeneratorTests
     // Overloads of an accessor, and methods with the name of an accessor that is not there or is inherited.
     [InlineData("[Entity] public partial class Order { public int get_Id(int value) => value; public void set_Id(string value) { } public void set_Id() { } }")]
     [InlineData("[Entity] public partial class Order { public void set_Id(in System.Guid value) { } public void set_UpdatedAt(System.DateTimeOffset value) { } }")]
+    [InlineData("[Entity(ActorType = typeof(int))] public partial class Order { public void set_CreatedBy(int value) { } }")]
+    [InlineData("[Entity(IdType = typeof(int))] public partial class Order { public void set_Id(int? value) { } }")]
     [InlineData("[Entity(UseId = false)] public partial class Order { public int get_Id() => 1; }")]
     [InlineData("[Entity(IdName = \"Key\")] public partial class Order { public int get_Id() => 1; }")]
     [InlineData("public class Pet { public int get_Id() => 1; } [Entity] public partial class Order : Pet;")]

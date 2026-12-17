@@ -15,11 +15,17 @@ Triage and implement #32: a name that Id equality or an accessor of a generated 
 
 - CS0695 (`Target<T> : IEquatable<Target<int>>`, `Target<T> : IHasId<T>`) is left to the compiler: the error is on the Consumer's own declaration and names both interfaces, a setting avoids it, and detecting it needs a type unification check of our own.
 - What counts as a clash follows probes of the compiler: for a method it ignores type parameters, `static` and the return type, but not the parameter's type or `in`/`ref`. Inherited members never clash.
-- `EntityTarget.AccessorNames` holds only members named `get_` or `set_` something, so other edits leave the model unchanged.
+- `EntityTarget.AccessorNamedMembers` holds only members named `get_` or `set_` something, so other edits leave the model unchanged.
+
+## F1: fixes from review R1
+
+- Setter clashes compare `TypeNames.ComparisonKey` instead of the written type: to C#, `dynamic` and `object`, or tuples with other element names, are one type in a signature. The `ComparisonKey` of `ActorType` could not be used as it is, because it merges `int` and `int?`, which are different signatures.
+- Each generated member carries that key as data (`MemberSpec.TypeKey`). Working it out afterwards from the written type with a `?` appended would break silently when the way types are written changes.
+- DBENT014 has a title and Cause that also fit a type parameter or the Entity's own name. The rule is unshipped, so its title can still change.
+- `EqualityObstacles` and `FindObstacles` replace `OwnEquality` and `FindOwn`, since what they hold is no longer only an equality.
 
 ## Open follow-ups
 
 Still compiler errors in the generated file, not in #32:
 
-- A method `set_Id(dynamic)` beside an `object` Id, or one whose tuple parameter has element names: same type to the compiler, but not to the string comparison.
-- The Entity's own `operator ==` with a Name template `op_Equality`, and `[IndexerName("Id")]` on its own indexer (both CS0102).
+- The Entity's own `operator ==` with a Name template `op_Equality` (a record gets the same errors, since it has operators of its own), and `[IndexerName("Id")]` on its own indexer (both CS0102).
