@@ -41,8 +41,12 @@ Triage and implement #32: a name that Id equality or an accessor of a generated 
 - This is a separate walk over the base classes (`FindOperatorObstacle`), so that the rules for `Equals` and `GetHashCode` stay as they were.
 - When the Entity itself has such a member, what it inherits under the same operator name is no longer listed in the message; its own decides.
 
+## Review
+
+R5 found nothing to fix. It compared DBENT014 with the compiler's verdict on hand-written operators over about 100,000 combinations of own and inherited members, with no mismatch.
+
 ## Open follow-ups
 
-Still compiler errors in the generated file, not in #32:
+Still compiler errors in the generated file, not in #32; filed as #39:
 
 - The Entity's own `operator ==` with a Name template `op_Equality` (a record gets the same errors, since it has operators of its own), and `[IndexerName("Id")]` on its own indexer (both CS0102).
