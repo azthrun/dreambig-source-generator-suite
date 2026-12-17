@@ -13,6 +13,10 @@ public class UnseenTypeAnalyzerTests
 {
     private const string Emitted = "public class Gen; namespace Other { public class Nested<T>; }";
 
+    private const string GlobalUsing = " because the setting needs a global using that another source generator emits, which DreamBig.Entities cannot see; use the type's full name or write the using in your project (an alias under another name)";
+
+    private const string TypeOrGlobalUsing = " because the setting needs a type or global using that another source generator emits, which DreamBig.Entities cannot see; declare the type in your project or in an assembly it references; for a global using, use the type's full name or write the using in your project (an alias under another name); or use another type";
+
     /// <summary>
     /// The member of the project or of a library's generic base class costs the Entity the interface, so it is reported
     /// like any other member of another type.
@@ -41,10 +45,7 @@ public class UnseenTypeAnalyzerTests
             Assert.Empty(GeneratorHarness.Problems(output));
             Assert.DoesNotContain(output.GetSymbolsWithName("Dog", cancellationToken: TestContext.Current.CancellationToken).OfType<INamedTypeSymbol>().Single().AllInterfaces, candidate => candidate.Name == lostInterface);
 
-            // When nothing emits the type, the compiler's error is the only one.
-            var (missing, missingDiagnostics) = GeneratorHarness.RunWithAnalyzer(Compile(source));
-            Assert.Empty(missingDiagnostics);
-            Assert.Equal(["CS0246"], GeneratorHarness.Problems(missing).Select(problem => problem.Id).Distinct());
+            AssertOnlyMissingWithoutSecondGenerator(source);
         }
     }
 
@@ -111,12 +112,12 @@ public class UnseenTypeAnalyzerTests
     [InlineData("[Entity(IdType = typeof(Gen))] public partial class Dog { public Gen? Id { get; set; } }", "IdType = typeof(Gen)", "The Entity 'Dog' has IdType 'Gen', but DreamBig.Entities uses 'System.Guid'")]
     [InlineData("[Entity(IdType = typeof(Gen))] public partial class Dog : ThatBase<Gen>;", "IdType = typeof(Gen)", "The Entity 'Dog' has IdType 'Gen', but DreamBig.Entities uses 'System.Guid'")]
     [InlineData("[Entity(IdType = typeof(System.Collections.Generic.List<Gen>))] public partial class Dog;", "IdType = typeof(System.Collections.Generic.List<Gen>)", "has IdType 'System.Collections.Generic.List<Gen>', but DreamBig.Entities uses 'System.Guid'")]
-    [InlineData("[Entity(ActorType = typeof(Gen), UseSoftDelete = true)] public partial class Dog;", "ActorType = typeof(Gen)", "has ActorType 'Gen', but DreamBig.Entities uses 'string'")]
-    [InlineData("[Entity(UseConcurrencyToken = true, ConcurrencyTokenType = typeof(Gen))] public partial class Dog;", "ConcurrencyTokenType = typeof(Gen)", "has ConcurrencyTokenType 'Gen', but DreamBig.Entities uses 'byte[]'")]
-    [InlineData("[Entity(TimestampType = typeof(Gen))] public partial class Dog;", "TimestampType = typeof(Gen)", "because another source generator emits the type and DreamBig.Entities cannot see it; use System.DateTimeOffset or System.DateTime")]
-    [InlineData("[Entity(IdType = typeof(Gen))] public partial class Dog;", "IdType = typeof(Gen)", "because another source generator emits the type and DreamBig.Entities cannot see it; declare the type in your project or in an assembly it references, or use another type")]
+    [InlineData("[Entity(ActorType = typeof(Gen), UseSoftDelete = true)] public partial class Dog;", "ActorType = typeof(Gen)", "has ActorType 'Gen', but DreamBig.Entities uses 'string?'")]
+    [InlineData("[Entity(UseConcurrencyToken = true, ConcurrencyTokenType = typeof(Gen))] public partial class Dog;", "ConcurrencyTokenType = typeof(Gen)", "has ConcurrencyTokenType 'Gen', but DreamBig.Entities uses 'byte[]?'")]
+    [InlineData("[Entity(TimestampType = typeof(Gen))] public partial class Dog;", "TimestampType = typeof(Gen)", "because the setting needs a type or global using that another source generator emits, which DreamBig.Entities cannot see; use System.DateTimeOffset or System.DateTime")]
+    [InlineData("[Entity(IdType = typeof(Gen))] public partial class Dog;", "IdType = typeof(Gen)", "because the setting needs a type or global using that another source generator emits, which DreamBig.Entities cannot see; declare the type in your project or in an assembly it references; for a global using, use the type's full name or write the using in your project (an alias under another name); or use another type")]
     [InlineData("[assembly: EntityDefaults(IdType = typeof(long))] [Entity(IdType = typeof(Gen))] public partial class Dog;", "IdType = typeof(Gen)", "uses 'long'")]
-    [InlineData("[assembly: EntityDefaults(ActorType = typeof(Gen))] [Entity] public partial class Dog;", "ActorType = typeof(Gen)", "The Entity defaults have ActorType 'Gen', but DreamBig.Entities uses 'string'")]
+    [InlineData("[assembly: EntityDefaults(ActorType = typeof(Gen))] [Entity] public partial class Dog;", "ActorType = typeof(Gen)", "The Entity defaults have ActorType 'Gen', but DreamBig.Entities uses 'string?'")]
     [InlineData("[assembly: EntityDefaults(ActorType = typeof(Gen))] [Entity] public partial class Cat; [Entity] public partial class Cow; [Entity] public partial class Dog;", "ActorType = typeof(Gen)", "The Entity defaults have ActorType 'Gen'")]
     [InlineData("[Entity(ActorType = typeof(Gen))] public partial class Animal; [Entity(UseSoftDelete = true)] public partial class Dog : Animal { public Gen? DeletedBy { get; set; } }", "ActorType = typeof(Gen)", "The Entity 'Animal' has ActorType 'Gen'")]
     public void A_setting_with_a_type_from_another_generator_is_reported(string entities, string reportedOn, string message)
@@ -128,9 +129,7 @@ public class UnseenTypeAnalyzerTests
             Assert.Contains(message, Message(diagnostic), StringComparison.Ordinal);
             Assert.Empty(GeneratorHarness.Problems(output));
 
-            var (missing, missingDiagnostics) = GeneratorHarness.RunWithAnalyzer(Compile(source));
-            Assert.Empty(missingDiagnostics);
-            Assert.Equal(["CS0246"], GeneratorHarness.Problems(missing).Select(problem => problem.Id).Distinct());
+            AssertOnlyMissingWithoutSecondGenerator(source);
         }
     }
 
@@ -138,12 +137,99 @@ public class UnseenTypeAnalyzerTests
     [Fact]
     public void Each_setting_and_member_is_reported_on_its_own()
     {
-        foreach (var (source, _, diagnostics) in RunWithEmitted("[assembly: EntityDefaults(ActorType = typeof(Gen))] [Entity(UseConcurrencyToken = true, ConcurrencyTokenType = typeof(Gen))] public partial class Dog { public Gen? Id { get; set; } }"))
+        foreach (var (source, output, diagnostics) in RunWithEmitted("[assembly: EntityDefaults(ActorType = typeof(Gen))] [Entity(UseConcurrencyToken = true, ConcurrencyTokenType = typeof(Gen))] public partial class Dog { public Gen? Id { get; set; } }"))
         {
-            Assert.Equal(
-                ["DBENT009 Id", "DBENT017 ActorType = typeof(Gen)", "DBENT017 ConcurrencyTokenType = typeof(Gen)"],
-                diagnostics.Select(diagnostic => $"{diagnostic.Id} {source.Substring(diagnostic.Location.SourceSpan.Start, diagnostic.Location.SourceSpan.Length)}").Order(StringComparer.Ordinal));
+            Assert.Collection(
+                diagnostics.OrderBy(diagnostic => diagnostic.Location.SourceSpan.Start),
+                actor => AssertReported(actor, "DBENT017", source, "ActorType = typeof(Gen)"),
+                token => AssertReported(token, "DBENT017", source, "ConcurrencyTokenType = typeof(Gen)"),
+                id => AssertReported(id, "DBENT009", source, "Id"));
+            Assert.Empty(GeneratorHarness.Problems(output));
         }
+    }
+
+    /// <summary>
+    /// Another generator can emit a global using instead of a type. The member then has the type of the generated one, so
+    /// the message does not ask for a type that matches.
+    /// </summary>
+    [Theory]
+    [InlineData("global using Key = System.Guid;", "[Entity] public partial class Dog { public Key Id { get; set; } }", "Id", "System.Guid")]
+    [InlineData("global using System;", "[Entity] public partial class Dog { public Guid Id { get; set; } }", "Id", "System.Guid")]
+    [InlineData("global using Key = System.Guid;", "public class Plain<T> { public T? Id { get; set; } } [Entity] public partial class Dog : Plain<Key>;", "Id", "System.Guid")]
+    [InlineData("global using Key = System.Guid;", "[Entity] public partial class Dog : ThatBase<Key>;", "Dog", "System.Guid")]
+    [InlineData("global using Key = System.Int32;", "[assembly: EntityDefaults(IdType = typeof(int))] [Entity] public partial class Dog { public Key Id { get; set; } }", "Id", "int")]
+    [InlineData("global using Key = System.Int32;", "[Entity(IdType = typeof(System.Collections.Generic.List<int>))] public partial class Dog { public System.Collections.Generic.List<Key>? Id { get; set; } }", "Id", "System.Collections.Generic.List<int>?")]
+    [InlineData("global using Key = System.String;", "[Entity] public partial class Dog { public Key? CreatedBy { get; set; } }", "CreatedBy", "string?")]
+    [InlineData("global using Key = System.String;", "[Entity] public partial class Dog { public Key CreatedBy { get; set; } = string.Empty; }", "CreatedBy", "string")]
+    public void A_member_of_the_generated_type_through_a_global_using_from_another_generator_is_reported(string emitted, string entity, string reportedOn, string type)
+    {
+        foreach (var (source, output, diagnostics) in RunWithEmitted(entity, emitted))
+        {
+            var diagnostic = Assert.Single(diagnostics);
+            AssertReported(diagnostic, "DBENT009", source, reportedOn);
+            var name = reportedOn == "Dog" ? "Id" : reportedOn;
+            Assert.Equal($"The Entity 'Dog' already has a member '{name}' with the generated member's type '{type}', but DreamBig.Entities cannot see that because the type needs a global using that another source generator emits; use the type's full name or write the using in your project (an alias under another name)", Message(diagnostic));
+            Assert.Empty(GeneratorHarness.Problems(output));
+            AssertOnlyMissingWithoutSecondGenerator(source);
+        }
+    }
+
+    /// <summary>When the types really differ, how the Consumer's code finds the member's type does not matter.</summary>
+    [Fact]
+    public void A_member_of_another_type_through_a_global_using_from_another_generator_is_reported_as_such()
+    {
+        foreach (var (source, output, diagnostics) in RunWithEmitted("[Entity] public partial class Dog { public Key Id { get; set; } }", "global using Key = System.Int32;"))
+        {
+            var diagnostic = Assert.Single(diagnostics);
+            AssertReported(diagnostic, "DBENT009", source, "Id");
+            Assert.Equal("The Entity 'Dog' already has a member 'Id' of type 'int', but the generated member of that name has type 'System.Guid'; change the type of either one so they match, or use a Name template to give the generated member another name", Message(diagnostic));
+            Assert.Empty(GeneratorHarness.Problems(output));
+        }
+    }
+
+    /// <summary>
+    /// For a type from a library, only a global using can be what the generator did not see. One from the project can be
+    /// emitted itself, which nothing in the final compilation shows. The type that is used is named only when it is another.
+    /// </summary>
+    [Theory]
+    [InlineData("global using Key = System.Guid;", "[Entity(IdType = typeof(Key))] public partial class Dog;", "IdType = typeof(Key)", "The Entity 'Dog' has IdType 'System.Guid', but DreamBig.Entities ignores the setting", GlobalUsing)]
+    [InlineData("global using System;", "[Entity(IdType = typeof(Guid))] public partial class Dog;", "IdType = typeof(Guid)", "The Entity 'Dog' has IdType 'System.Guid', but DreamBig.Entities ignores the setting", GlobalUsing)]
+    [InlineData("global using Key = System.Guid;", "[Entity(IdType = typeof(Key))] public partial class Dog { public Key Id { get; set; } }", "IdType = typeof(Key)", "The Entity 'Dog' has IdType 'System.Guid', but DreamBig.Entities ignores the setting", GlobalUsing)]
+    [InlineData("global using Key = System.Int32;", "[Entity(IdType = typeof(Key))] public partial class Dog;", "IdType = typeof(Key)", "The Entity 'Dog' has IdType 'int', but DreamBig.Entities uses 'System.Guid' instead", GlobalUsing)]
+    [InlineData("global using Key = System.Int32;", "[Entity(IdType = typeof(System.Collections.Generic.List<Key>))] public partial class Dog;", "IdType = typeof(System.Collections.Generic.List<Key>)", "The Entity 'Dog' has IdType 'System.Collections.Generic.List<int>', but DreamBig.Entities uses 'System.Guid' instead", GlobalUsing)]
+    [InlineData("global using Key = System.String;", "[Entity(ActorType = typeof(Key))] public partial class Dog;", "ActorType = typeof(Key)", "The Entity 'Dog' has ActorType 'string', but DreamBig.Entities ignores the setting", GlobalUsing)]
+    [InlineData("global using Key = System.Int32;", "[assembly: EntityDefaults(ActorType = typeof(int))] [Entity(ActorType = typeof(Key))] public partial class Dog;", "ActorType = typeof(Key)", "The Entity 'Dog' has ActorType 'int', but DreamBig.Entities ignores the setting", GlobalUsing)]
+    [InlineData("global using Key = System.Guid;", "[assembly: EntityDefaults(IdType = typeof(Key))] [Entity] public partial class Dog;", "IdType = typeof(Key)", "The Entity defaults have IdType 'System.Guid', but DreamBig.Entities ignores the setting", GlobalUsing)]
+    [InlineData("global using System;", "[Entity(TimestampType = typeof(DateTime))] public partial class Dog;", "TimestampType = typeof(DateTime)", "The Entity 'Dog' has TimestampType 'System.DateTime', but DreamBig.Entities uses 'System.DateTimeOffset' instead", GlobalUsing)]
+    [InlineData("global using System;", "[assembly: EntityDefaults(TimestampType = typeof(DateTimeOffset))] [Entity] public partial class Dog;", "TimestampType = typeof(DateTimeOffset)", "The Entity defaults have TimestampType 'System.DateTimeOffset', but DreamBig.Entities ignores the setting", GlobalUsing)]
+    [InlineData("global using Key = System.Guid;", "[Entity(TimestampType = typeof(Key))] public partial class Dog;", "TimestampType = typeof(Key)", "The Entity 'Dog' has TimestampType 'System.Guid', but DreamBig.Entities uses 'System.DateTimeOffset' instead", " because the setting needs a global using that another source generator emits, which DreamBig.Entities cannot see; use System.DateTimeOffset or System.DateTime")]
+    [InlineData("global using Key = Shop.CustomerKey;", "[Entity(IdType = typeof(Key))] public partial class Dog; namespace Shop { public struct CustomerKey; }", "IdType = typeof(Key)", "The Entity 'Dog' has IdType 'Shop.CustomerKey', but DreamBig.Entities uses 'System.Guid' instead", TypeOrGlobalUsing)]
+    public void A_setting_that_needs_a_global_using_from_another_generator_is_reported(string emitted, string entity, string reportedOn, string outcome, string causeAndAdvice)
+    {
+        foreach (var (source, output, diagnostics) in RunWithEmitted(entity, emitted))
+        {
+            var diagnostic = Assert.Single(diagnostics);
+            AssertReported(diagnostic, "DBENT017", source, reportedOn);
+            Assert.Equal(outcome + causeAndAdvice, Message(diagnostic));
+            Assert.Empty(GeneratorHarness.Problems(output));
+            AssertOnlyMissingWithoutSecondGenerator(source);
+        }
+    }
+
+    /// <summary>What the messages about a global using say to do works while the other generator still emits it.</summary>
+    [Theory]
+    [InlineData("global using Key = System.Guid;", "[Entity(IdType = typeof(System.Guid))] public partial class Dog { public System.Guid Id { get; set; } }")]
+    [InlineData("global using Key = System.Guid;", "[Entity(IdType = typeof(OwnKey))] public partial class Dog { public OwnKey Id { get; set; } }", "global using OwnKey = System.Guid;")]
+    [InlineData("global using System;", "[Entity(IdType = typeof(Guid))] public partial class Dog { public Guid Id { get; set; } }", "global using System;")]
+    public void The_advice_about_a_global_using_works(string emitted, string entity, string ownUsing = "")
+    {
+        var compilation = GeneratorHarness.Compile(Source(entity), ownUsing);
+
+        var (output, diagnostics) = GeneratorHarness.RunWithAnalyzer(compilation, new SecondGenerator(emitted));
+
+        Assert.Equal("DBENT008", Assert.Single(diagnostics).Id);
+        Assert.Contains(output.GetTypeByMetadataName("Dog")!.AllInterfaces, candidate => candidate.Name == "IHasId");
+        Assert.Empty(GeneratorHarness.Problems(output));
     }
 
     private static string Source(string code) => $"#pragma warning disable CS1591\nusing DreamBig.Entities;\n{code}";
@@ -154,13 +240,13 @@ public class UnseenTypeAnalyzerTests
     private static MetadataReference[] Library { get; } =
         GeneratorHarness.LibraryReferences("#pragma warning disable CS1591\npublic class ThatBase<T> { public T? Id { get; set; } }");
 
-    /// <summary>Runs the code next to a generator that emits its types, once for each way to reference the library with <c>ThatBase</c>.</summary>
-    private static IEnumerable<(string Source, Compilation Output, ImmutableArray<Diagnostic> Diagnostics)> RunWithEmitted(string code)
+    /// <summary>Runs the code next to a generator that emits what it needs, once for each way to reference the library with <c>ThatBase</c>.</summary>
+    private static IEnumerable<(string Source, Compilation Output, ImmutableArray<Diagnostic> Diagnostics)> RunWithEmitted(string code, string emitted = Emitted)
     {
         var source = Source(code);
         foreach (var library in Library)
         {
-            var (output, diagnostics) = GeneratorHarness.RunWithAnalyzer(Compile(source, library), new SecondGenerator(Emitted));
+            var (output, diagnostics) = GeneratorHarness.RunWithAnalyzer(Compile(source, library), new SecondGenerator(emitted));
             yield return (source, output, diagnostics);
         }
     }
@@ -175,6 +261,14 @@ public class UnseenTypeAnalyzerTests
         Assert.Equal(text, source.Substring(span.Start, span.Length));
         Assert.Equal(source.LastIndexOf(text, StringComparison.Ordinal), span.Start);
         Assert.Equal($"https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/{id}.md", diagnostic.Descriptor.HelpLinkUri);
+    }
+
+    /// <summary>When nothing emits what the code needs, the compiler's error is the only one.</summary>
+    private static void AssertOnlyMissingWithoutSecondGenerator(string source)
+    {
+        var (missing, diagnostics) = GeneratorHarness.RunWithAnalyzer(Compile(source));
+        Assert.Empty(diagnostics);
+        Assert.Equal(["CS0246"], GeneratorHarness.Problems(missing).Select(problem => problem.Id).Distinct());
     }
 
     private static string Message(Diagnostic diagnostic) => diagnostic.GetMessage(CultureInfo.InvariantCulture);

@@ -114,7 +114,7 @@ internal sealed record EntityPart(
         unseen.AddRange(groups
             .GroupBy(group => group.TypeSetting)
             .Where(sameType => inherited.TypeOwnerOf(sameType.Key) is null && inherited.MissingTypesOf(target, sameType.Key) is not null)
-            .Select(sameType => new UnseenType(UnseenTypeOwner.Setting, sameType.Key, sameType.First().Type.DisplayName)));
+            .Select(sameType => new UnseenType(UnseenTypeOwner.Setting, sameType.Key, sameType.First().Type.Name)));
 
         // The compiler reports an error on the setting, and would repeat it at every use in the generated code.
         if (!target.IsInObsoleteCode && groups.Any(group => group.UsesType && IsReportedAsError(group.Type)))

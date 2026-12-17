@@ -37,7 +37,12 @@ internal sealed record ConsumerMember(string Name, ConsumerMemberUse Use, string
         Location: null);
 
     /// <summary>Whether the type is that of the generated member; <c>string</c> and <c>string?</c> are one type to C#.</summary>
-    public bool HasTypeOf(MemberSpec member) => Type == member.Type || NullableType == member.Type;
+    public bool HasTypeOf(MemberSpec member) => IsSameType(Type, NullableType, member.Type);
+
+    /// <summary>As <see cref="HasTypeOf"/>, for a type that the generator did not see.</summary>
+    /// <param name="type">The type.</param>
+    /// <param name="generatedType">The type of the generated member, as the generated code writes it.</param>
+    public static bool IsSameType(ITypeSymbol type, string generatedType) => IsSameType(TypeNames.Display(type), NullableTypeOf(type), generatedType);
 
     /// <summary>Whether the member can take the place of a generated one, so that the interface reaches it.</summary>
     public bool CanStandInFor(MemberSpec member) =>
@@ -65,13 +70,11 @@ internal sealed record ConsumerMember(string Name, ConsumerMemberUse Use, string
         for (INamedTypeSymbol? type = entity; type is not null; type = type.BaseType)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var isEntity = SymbolEqualityComparer.Default.Equals(type, entity);
-            isFromBaseEntity |= !isEntity && BaseEntity.FindAttribute(type, entityAttribute) is not null;
+            isFromBaseEntity |= !SymbolEqualityComparer.Default.Equals(type, entity) && BaseEntity.FindAttribute(type, entityAttribute) is not null;
 
             foreach (var member in type.GetMembers())
             {
-                // Leaves out constructors, accessors and explicit interface implementations, which take up no name.
-                if (member.CanBeReferencedByName && (isEntity || IsAccessible(member)) && names.Add(member.Name))
+                if (TakesUpName(member, entity, compilation) && names.Add(member.Name))
                 {
                     members.Add(From(member));
                 }
@@ -114,7 +117,7 @@ internal sealed record ConsumerMember(string Name, ConsumerMemberUse Use, string
                 member.Name,
                 use,
                 type is null ? null : TypeNames.Display(type),
-                type is { IsReferenceType: true } ? TypeNames.Nullable(type) : null,
+                type is null ? null : NullableTypeOf(type),
                 missingTypes,
                 IsMarkedObsolete(member),
                 isFromBaseEntity,
@@ -142,8 +145,7 @@ internal sealed record ConsumerMember(string Name, ConsumerMemberUse Use, string
     {
         for (INamedTypeSymbol? type = entity; type is not null; type = type.BaseType)
         {
-            var isEntity = SymbolEqualityComparer.Default.Equals(type, entity);
-            if (type.GetMembers(name).FirstOrDefault(member => member.CanBeReferencedByName && (isEntity || IsAccessibleIn(entity, member, compilation))) is { } found)
+            if (type.GetMembers(name).FirstOrDefault(member => TakesUpName(member, entity, compilation)) is { } found)
             {
                 return found;
             }
@@ -151,6 +153,18 @@ internal sealed record ConsumerMember(string Name, ConsumerMemberUse Use, string
 
         return null;
     }
+
+    private static bool IsSameType(string? type, string? nullableType, string generatedType) => type == generatedType || nullableType == generatedType;
+
+    private static string? NullableTypeOf(ITypeSymbol type) => type.IsReferenceType ? TypeNames.Nullable(type) : null;
+
+    /// <summary>
+    /// Whether the name of a member, of the Entity or of a base class, means that member inside the Entity, unless a class
+    /// nearer to the Entity has one of that name. Constructors, accessors and explicit interface implementations take up no name.
+    /// </summary>
+    private static bool TakesUpName(ISymbol member, INamedTypeSymbol entity, Compilation compilation) =>
+        member.CanBeReferencedByName
+        && (SymbolEqualityComparer.Default.Equals(member.ContainingType, entity) || IsAccessibleIn(entity, member, compilation));
 
     private static bool IsAccessibleIn(INamedTypeSymbol entity, ISymbol member, Compilation compilation) =>
         compilation.IsSymbolAccessibleWithin(member, entity, throughType: member.IsStatic ? null : entity);

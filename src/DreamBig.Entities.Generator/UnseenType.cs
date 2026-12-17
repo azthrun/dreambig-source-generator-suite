@@ -5,12 +5,12 @@ namespace DreamBig.Entities.Generator;
 
 /// <summary>
 /// A type that does not exist for the generator, and for which it reports nothing because the compiler does. When another
-/// source generator emits the type, the compiler reports nothing either. The generator cannot tell, so it leaves a comment
+/// source generator emits the type, or a global using for it, the compiler reports nothing either. The generator cannot tell, so it leaves a comment
 /// in the Entity's generated part, which <see cref="UnseenTypeAnalyzer"/> reads once every generator is done.
 /// </summary>
 /// <param name="Owner">What has the type.</param>
 /// <param name="Name">The name of the member or setting.</param>
-/// <param name="GeneratedType">The type that the generated member has or would have, as the generated code writes it or as a message shows it.</param>
+/// <param name="GeneratedType">The type that the generated member has or would have, as the generated code writes it.</param>
 internal sealed record UnseenType(UnseenTypeOwner Owner, string Name, string GeneratedType)
 {
     private const string Prefix = "// DreamBig.Entities cannot see the type of ";

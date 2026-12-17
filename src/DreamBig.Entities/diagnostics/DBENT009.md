@@ -13,6 +13,7 @@ An Entity declares a member with the name of one DreamBig.Entities would generat
 The message says why:
 
 - It has another type: "The Entity 'Order' already has a member 'Id' of type 'int', but the generated member of that name has type 'System.Guid'; change the type of either one so they match, or use a Name template to give the generated member another name".
+- Its type is the right one, but DreamBig.Entities cannot see that, because the type needs a `global using` that another source generator emits: "The Entity 'Order' already has a member 'Id' with the generated member's type 'System.Guid', but DreamBig.Entities cannot see that because the type needs a global using that another source generator emits; use the type's full name or write the using in your project (an alias under another name)".
 - The Entity cannot both read and set it: "The Entity 'Order' already has a member 'Id', but it cannot take the place of the generated member of that name because the Entity cannot both read and set it; make it a property with get and set accessors, or use a Name template to give the generated member another name".
 
 ## Rule description
@@ -33,6 +34,8 @@ An inherited member can come from a library and have a type from another assembl
 
 A type that another source generator emits is not missing to the compiler, but DreamBig.Entities cannot see it, because source generators cannot see each other's output. A member with such a type, such as `public CustomerKey Id { get; set; }`, is this error too. An analyzer in the package reports it, so you do not get it if you turn analyzers off. The types match only when DreamBig.Entities can see the type: declare it in your project or in an assembly it references, and set it, such as with `IdType`. Setting a type that it cannot see is [DBENT017](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT017.md) instead.
 
+The same goes for a `global using` that another source generator emits, such as `global using Key = System.Guid;`. A member `public Key Id { get; set; }` then has the type of the generated `Id`, but DreamBig.Entities does not know what `Key` is.
+
 Until this is fixed, the Entity does not implement the interface of that Member group. The group's other members, and the other Member groups, are still generated.
 
 ## How to fix
@@ -40,6 +43,7 @@ Until this is fixed, the Entity does not implement the interface of that Member 
 Do one of these:
 
 - Make the types match: change the type of your member, or the generated one with `IdType`, `TimestampType`, `ActorType` or `ConcurrencyTokenType`.
+- If only a `global using` from another source generator is missing, use the type's full name, such as `System.Guid`, or write the using in your project too. An alias needs another name there: the same alias twice is the compiler's error CS1537.
 - Give your member `get` and `set` accessors. The `set` accessor can be `private`, or `protected` in a base class.
 - Keep both, by giving the generated member another name with its Name template.
 - Implement the interface's member yourself, explicitly.

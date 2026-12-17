@@ -4,7 +4,7 @@ Source generators cannot see each other's output: a type that another generator 
 
 A **Product** may therefore also have a `DiagnosticAnalyzer`, which runs on the final compilation with the output of every generator. It is in the generator's assembly, so the package keeps its shape (ADR 0002), and shares the Product's diagnostic IDs. It is only for what the generator cannot decide; every other diagnostic stays in the generator.
 
-The analyzer does not repeat the generator's logic. Where the generator leaves something open, it writes a comment in the generated code that says what, and the analyzer reads only that. Code in which nothing is left open has no such comment.
+The analyzer does not repeat the generator's logic. Where the generator cannot see a type that decides what it generates, it writes a comment in the generated code that says so, and the analyzer works only from those comments. A type that decides nothing there gets no comment and no report, such as a type setting on a derived Entity whose base Entity already has the **Member group**.
 
 ## Consequences
 

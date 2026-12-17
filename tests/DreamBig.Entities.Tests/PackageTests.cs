@@ -5,6 +5,7 @@ using System.Runtime.Loader;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.Text;
 
 namespace DreamBig.Entities.Tests;
 
@@ -34,12 +35,17 @@ public sealed class PackageTests : IDisposable
             var analyzer = Assert.Single(references.SelectMany(reference => reference.GetAnalyzers(LanguageNames.CSharp)));
             Assert.Single(generators);
 
-            var compilation = GeneratorHarness.Compile("#pragma warning disable CS1591\nusing DreamBig.Entities;\n[Entity] public partial class Dog { public Gen? Id { get; set; } }");
+            const string Source = "#pragma warning disable CS1591\nusing DreamBig.Entities;\n[Entity] public partial class Dog { public Gen? Id { get; set; } }";
+            var compilation = GeneratorHarness.Compile(Source);
             CSharpGeneratorDriver.Create([.. generators, new GenGenerator().AsSourceGenerator()], parseOptions: GeneratorHarness.ConsumerParseOptions)
                 .RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics, ct);
 
             Assert.Empty(diagnostics);
-            Assert.Equal("DBENT009", Assert.Single(GeneratorHarness.Analyze(output, analyzer)).Id);
+            Assert.Empty(GeneratorHarness.Problems(output));
+            var diagnostic = Assert.Single(GeneratorHarness.Analyze(output, analyzer));
+            Assert.Equal("DBENT009", diagnostic.Id);
+            Assert.Equal("Source0.cs", diagnostic.Location.GetLineSpan().Path);
+            Assert.Equal(new TextSpan(Source.IndexOf("Id {", StringComparison.Ordinal), "Id".Length), diagnostic.Location.SourceSpan);
         }
         finally
         {
@@ -53,7 +59,7 @@ public sealed class PackageTests : IDisposable
         var configuration = typeof(PackageTests).Assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()!.Configuration;
         var start = new ProcessStartInfo("dotnet", ["pack", "src/DreamBig.Entities/DreamBig.Entities.csproj", "--no-build", "--configuration", configuration, "--output", _folder])
         {
-            WorkingDirectory = RepoRoot(),
+            WorkingDirectory = RepoPaths.Root,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
@@ -77,17 +83,6 @@ public sealed class PackageTests : IDisposable
             process.Kill(entireProcessTree: true);
             throw;
         }
-    }
-
-    private static string RepoRoot()
-    {
-        var folder = new DirectoryInfo(AppContext.BaseDirectory);
-        while (!File.Exists(Path.Combine(folder.FullName, "global.json")))
-        {
-            folder = folder.Parent ?? throw new InvalidOperationException("Repo root (global.json) not found.");
-        }
-
-        return folder.FullName;
     }
 
     private sealed class GenGenerator : IIncrementalGenerator

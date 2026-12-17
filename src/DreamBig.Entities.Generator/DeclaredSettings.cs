@@ -245,7 +245,8 @@ internal sealed record DeclaredSettings(
         _ => true,
     };
 
-    private static bool IsTimestamp(ITypeSymbol? type) =>
+    /// <summary>Whether <c>TimestampType</c> can have the type.</summary>
+    public static bool IsTimestamp(ITypeSymbol? type) =>
         type is { SpecialType: SpecialType.System_DateTime }
             or { Name: "DateTimeOffset", ContainingType: null, ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } };
 
@@ -260,7 +261,8 @@ internal sealed record DeclaredSettings(
 
     /// <summary>
     /// A named argument. One that does not compile counts as not set, so the Consumer sees only the compiler's own error
-    /// for it; <paramref name="keepMissingType"/> is for an attribute where there is no such error.
+    /// for it, or for a type that does not exist only for the generator, what <see cref="UnseenTypeAnalyzer"/> reports.
+    /// <paramref name="keepMissingType"/> is for an attribute where there is neither.
     /// </summary>
     private static TypedConstant? Find(AttributeData attribute, string name, bool keepMissingType = false)
     {

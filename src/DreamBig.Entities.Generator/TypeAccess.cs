@@ -16,7 +16,7 @@ internal sealed record AccessLimit(Accessibility Accessibility, string? Containe
     public static IEnumerable<AccessLimit> FindAll(ITypeSymbol type, IAssemblySymbol project) =>
         TypeNames.NamedTypesIn(type)
 
-            // The compiler reports a type that does not exist.
+            // The compiler reports a type that does not exist, and UnseenTypeAnalyzer one that another generator emits.
             .Where(named => named.TypeKind != TypeKind.Error && named.DeclaredAccessibility != Accessibility.Public)
             .Select(named => new AccessLimit(
                 named.DeclaredAccessibility,

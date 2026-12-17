@@ -7,16 +7,16 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace DreamBig.Entities.Generator;
 
 /// <summary>
-/// Reports what the generator could not: an Entity with a type that another source generator emits. Generators cannot see
-/// each other's output, but an analyzer sees all of it (ADR 0012). A type that is still missing here is the compiler's to
-/// report.
+/// Reports what the generator could not: an Entity with a type that another source generator emits, or that is found only
+/// through a global using it emits. Generators cannot see each other's output, but an analyzer sees all of it (ADR 0012).
+/// A type that is still missing here is the compiler's to report.
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class UnseenTypeAnalyzer : DiagnosticAnalyzer
 {
     /// <inheritdoc />
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } =
-        [Diagnostics.MemberHasAnotherType, Diagnostics.UnseenMemberType, Diagnostics.UnseenDefaultMemberType];
+        [Diagnostics.MemberHasAnotherType, Diagnostics.MemberNeedsUnseenUsing, Diagnostics.UnseenMemberType, Diagnostics.UnseenDefaultMemberType];
 
     /// <inheritdoc />
     public override void Initialize(AnalysisContext context)
@@ -53,7 +53,7 @@ public sealed class UnseenTypeAnalyzer : DiagnosticAnalyzer
                 context.ReportDiagnostic(Diagnostic.Create(
                     Diagnostics.UnseenMemberType,
                     DeclaredSettings.LocationOf(attribute, unseen.Name, context.CancellationToken),
-                    [entity.ToDisplayString(), .. MessageArguments(unseen, type)]));
+                    [entity.ToDisplayString(), .. MessageArguments(unseen, type, context.Compilation)]));
             }
             else if (!HasSetting(attribute, unseen.Name)
                 && BaseEntity.FindDefaultsAttribute(context.Compilation.Assembly) is { } defaults
@@ -63,7 +63,7 @@ public sealed class UnseenTypeAnalyzer : DiagnosticAnalyzer
                 context.ReportDiagnostic(Diagnostic.Create(
                     Diagnostics.UnseenDefaultMemberType,
                     DeclaredSettings.LocationOf(defaults, unseen.Name, context.CancellationToken),
-                    [.. MessageArguments(unseen, defaultType)]));
+                    [.. MessageArguments(unseen, defaultType, context.Compilation)]));
             }
         }
     }
@@ -76,15 +76,26 @@ public sealed class UnseenTypeAnalyzer : DiagnosticAnalyzer
             ? type
             : null;
 
-    private static IEnumerable<string> MessageArguments(UnseenType setting, ITypeSymbol type) =>
-    [
-        setting.Name,
-        TypeNames.ForMessage(type),
-        setting.GeneratedType,
-        setting.Name == DeclaredSettings.TimestampTypeSetting
-            ? "use System.DateTimeOffset or System.DateTime"
-            : "declare the type in your project or in an assembly it references, or use another type",
-    ];
+    private static IEnumerable<string> MessageArguments(UnseenType setting, ITypeSymbol type, Compilation compilation)
+    {
+        // The generator sees a type from a library, so only a global using can be missing. One from the project may be
+        // emitted or not: nothing in the final compilation tells.
+        var needsUsing = TypeNames.NamedTypesIn(type).All(named => !SymbolEqualityComparer.Default.Equals(named.ContainingAssembly, compilation.Assembly));
+
+        // The setting can ask for the type that is used without it, also when the member is always nullable.
+        var isSameType = ConsumerMember.IsSameType(type, setting.GeneratedType) || TypeNames.Nullable(type) == setting.GeneratedType;
+        var isTimestamp = setting.Name == DeclaredSettings.TimestampTypeSetting;
+        return
+        [
+            setting.Name,
+            TypeNames.ForMessage(type),
+            isSameType ? "ignores the setting" : $"uses '{TypeNames.ForMessage(setting.GeneratedType)}' instead",
+            needsUsing ? "global using" : "type or global using",
+            isTimestamp && !DeclaredSettings.IsTimestamp(type) ? "use System.DateTimeOffset or System.DateTime"
+                : isTimestamp || needsUsing ? Diagnostics.GlobalUsingAdvice
+                : $"declare the type in your project or in an assembly it references; for a global using, {Diagnostics.GlobalUsingAdvice}; or use another type",
+        ];
+    }
 
     private static void AnalyzeMember(SymbolAnalysisContext context, INamedTypeSymbol entity, SyntaxReference attribute, UnseenType unseen)
     {
@@ -103,12 +114,12 @@ public sealed class UnseenTypeAnalyzer : DiagnosticAnalyzer
         // The same place as the generator's own DBENT009.
         var isInProject = SymbolEqualityComparer.Default.Equals(member.ContainingAssembly, context.Compilation.Assembly);
         var location = isInProject ? member.Locations.FirstOrDefault(candidate => candidate.IsInSource) : null;
-        context.ReportDiagnostic(Diagnostic.Create(
-            Diagnostics.MemberHasAnotherType,
-            location ?? attribute.GetSyntax(context.CancellationToken).FirstAncestorOrSelf<TypeDeclarationSyntax>()!.Identifier.GetLocation(),
-            entity.ToDisplayString(),
-            member.Name,
-            TypeNames.ForMessage(TypeNames.Display(type)),
-            TypeNames.ForMessage(unseen.GeneratedType)));
+        location ??= attribute.GetSyntax(context.CancellationToken).FirstAncestorOrSelf<TypeDeclarationSyntax>()!.Identifier.GetLocation();
+        var typeName = TypeNames.ForMessage(TypeNames.Display(type));
+
+        // The generator sees the type of its own member, so when this is the same one, it only missed a global using.
+        context.ReportDiagnostic(ConsumerMember.IsSameType(type, unseen.GeneratedType)
+            ? Diagnostic.Create(Diagnostics.MemberNeedsUnseenUsing, location, entity.ToDisplayString(), member.Name, typeName)
+            : Diagnostic.Create(Diagnostics.MemberHasAnotherType, location, entity.ToDisplayString(), member.Name, typeName, TypeNames.ForMessage(unseen.GeneratedType)));
     }
 }

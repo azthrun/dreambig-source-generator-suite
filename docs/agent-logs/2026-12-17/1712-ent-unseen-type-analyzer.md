@@ -17,7 +17,12 @@ Implement #35: tell the Consumer when an Entity's own member or type setting nam
 - When the setting that decides a member's type is missing too, only the setting is reported, also if the two types differ. DBENT009 would compare the member with a fallback type.
 - A setting that a base Entity decides is reported on the base Entity only.
 - A type for `TimestampType` gets another hint in DBENT017: declaring it would only lead to DBENT005.
+- **Global usings.** Another generator can also emit a `global using`, which gives the same silent result, so it is reported under the same IDs and in the same places. The messages had assumed an emitted type and contradicted themselves, such as "type 'System.Guid', but ... type 'System.Guid'".
+  - DBENT009 has a message of its own when the member's final type is that of the generated member, by the same comparison the generator uses. When the types differ, the old message is right however the type was found.
+  - DBENT017 names only a global using when the whole type is from referenced assemblies, since the generator sees those. A type in the project can be emitted or written by hand behind an emitted alias, and the final compilation does not tell, so that text covers both. It says "ignores the setting" when the setting asks for the type that is used anyway.
+  - The advice says to write an alias under another name, because repeating an emitted alias is CS1537. Repeating a namespace using is fine.
+- The comment holds the type as the generated code writes it for a setting too, so DBENT017 now shows `string?` where it showed `string`.
 
 ## Open follow-ups
 
-- A derived Entity that sets, for example, `IdType` to an emitted type while its base Entity already has the Identity group gets no report. A type the generator sees gives DBENT010 there. The brief covers only settings that decide a generated member.
+- A derived Entity that sets, for example, `IdType` to an emitted type while its base Entity already has the Identity group gets no report. A type the generator sees gives DBENT010 there. The brief covers only settings that decide a generated member. This is #40.

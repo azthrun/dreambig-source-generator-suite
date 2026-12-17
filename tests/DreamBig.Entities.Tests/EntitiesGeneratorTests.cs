@@ -4263,7 +4263,7 @@ public sealed class EntitiesGeneratorTests
         Assert.Equal("Source0.cs", lineSpan.Path);
         Assert.Equal(new LinePosition(line, column), lineSpan.StartLinePosition);
         Assert.Equal($"https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/{id}.md", diagnostic.Descriptor.HelpLinkUri);
-        Assert.True(File.Exists(Path.Combine(RepoRoot(), "src", "DreamBig.Entities", "diagnostics", $"{id}.md")), $"Help page for {id} is missing.");
+        Assert.True(File.Exists(Path.Combine(RepoPaths.Root, "src", "DreamBig.Entities", "diagnostics", $"{id}.md")), $"Help page for {id} is missing.");
     }
 
     /// <summary>As <see cref="AssertReported"/>, with the line and column worked out from where <paramref name="text"/> starts in the source.</summary>
@@ -4343,9 +4343,6 @@ public sealed class EntitiesGeneratorTests
         type.GetMembers().OfType<IMethodSymbol>()
             .Where(method => method.Name is "Equals" or "GetHashCode" or "op_Equality" or "op_Inequality")
             .Select(method => $"{method.Name}({string.Join(", ", method.Parameters.Select(parameter => ShortName(parameter.Type).Replace(type.Name, "Target", StringComparison.Ordinal)))})");
-
-    private static string RepoRoot([System.Runtime.CompilerServices.CallerFilePath] string path = "") =>
-        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(path)!, "..", ".."));
 
     /// <summary>
     /// Compiles a public Entity <c>Target</c> with the given <c>[Entity]</c> arguments, and optionally an assembly
