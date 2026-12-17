@@ -147,11 +147,16 @@ public partial class Voucher : IActorStamped<string>
 
 `((IActorStamped<string>)voucher).CreatedBy` can then return `null` despite its type, until you set it. A hook that matches `IActorStamped<string?>` finds this Entity too, because the two are the same interface at run time.
 
-This does not cover a Member group that the Entity inherits from [another Entity](#entity-hierarchies). If `Animal` is an Entity and `Dog : Animal` lists `IActorStamped<string>`, the compiler gives warning CS8766 on `Dog`, as it does for any subclass, because the inherited `CreatedBy` and `UpdatedBy` are `string?`. To avoid it, do one of these:
+This does not cover a Member group that the Entity inherits from [another Entity](#entity-hierarchies). If `Animal` is an Entity and `Dog : Animal` lists `IActorStamped<string>`, the compiler gives a warning on `Dog`, because the inherited `CreatedBy` and `UpdatedBy` are `string?`:
+
+- CS8766 for a member of `Animal` that has a public `set` accessor and the same name as in the interface.
+- CS8644 if a member has [another setter](#setter-access) or another name, such as one from a [Name template](#name-templates) or the `RowVersion` of `IHasConcurrencyToken<TToken>`.
+
+To avoid both, do one of these:
 
 - List `IActorStamped<string?>` instead.
-- Implement both members explicitly on `Dog`, such as `string IActorStamped<string>.CreatedBy { get => CreatedBy!; set => CreatedBy = value; }`. This needs a setter that `Dog` can use, so `SetterAccess` of `Animal` must be `Public` or `Protected`.
-- Put `#pragma warning disable CS8766` before the declaration of `Dog`.
+- Implement every member of the interface explicitly on `Dog`, such as `string IActorStamped<string>.CreatedBy { get => CreatedBy!; set => CreatedBy = value; }`. If `Animal` has the member under another name, use that name inside the accessors. This needs a setter that `Dog` can use, so `SetterAccess` of `Animal` must be `Public` or `Protected`.
+- Put `#pragma warning disable CS8644, CS8766` before the declaration of `Dog`.
 
 ## Soft delete
 
