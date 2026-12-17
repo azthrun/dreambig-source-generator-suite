@@ -308,7 +308,7 @@ When the Entity already has a member with the name of a generated one, its own o
 
 - **Same type:** the member is not generated, and the interface reads and sets yours. A warning lists every such member ([DBENT008](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT008.md)), except those inherited from or through a base class that is [itself an Entity](#entity-hierarchies).
 - **Another type, or a member that cannot be set** (such as `{ get; init; }`): an error on your member, or on the Entity's name when the member comes from another assembly ([DBENT009](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT009.md)), and the Entity does not implement that Member group's interface.
-- **The same type, found only through a `global using` that another source generator emits:** the same error, because DreamBig.Entities cannot see that using, unless the Entity already implements the interface without the generated code. Use the type's full name there.
+- **The same type, found only through a `global using` that another source generator emits:** the same error, because DreamBig.Entities cannot see that using, unless the Entity already implements the interface with that member, or explicitly itself. Use the type's full name there.
 
 ```csharp
 // Id is this one; CreatedAt, UpdatedAt, CreatedBy and UpdatedBy are generated.

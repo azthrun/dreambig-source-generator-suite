@@ -199,6 +199,8 @@ public class UnseenTypeAnalyzerTests
     [InlineData("global using Key = System.Boolean;", "[Entity(UseSoftDelete = true)] public partial class Dog : ISoftDeletable<System.DateTimeOffset> { public Key IsDeleted { get; set; } }", "ISoftDeletable<System.DateTimeOffset>")]
     [InlineData("global using Key = System.Int32;", "[Entity(ActorType = typeof(int))] public partial class Dog : IActorStamped<Key?> { public Key? CreatedBy { get; set; } }", "IActorStamped<int?>")]
     [InlineData("global using Key = System.String;", "[Entity(UseSoftDelete = true)] public partial class Dog : IDeletionActorStamped<Key> { public Key DeletedBy { get; set; } = string.Empty; }", "IDeletionActorStamped<string>")]
+    [InlineData("global using Key = System.Guid;", "[Entity(IdName = \"DogId\")] public partial class Dog : IHasId<Key> { public Key DogId { get; set; } Key IHasId<Key>.Id { get => DogId; set => DogId = value; } }", "IHasId<System.Guid>")]
+    [InlineData("global using Key = System.DateTimeOffset;", "[Entity(CreatedAtName = \"Made\")] public partial class Dog : ITimestamped<Key> { Key ITimestamped<Key>.CreatedAt { get => Made; set => Made = value; } public Key? UpdatedAt { get; set; } }", "ITimestamped<System.DateTimeOffset>")]
     public void A_member_is_not_reported_when_the_Entity_has_the_interface_through_a_global_using_from_another_generator(string emitted, string entity, string expectedInterface)
     {
         foreach (var (_, output, diagnostics) in RunWithEmitted(entity, emitted))
@@ -216,6 +218,22 @@ public class UnseenTypeAnalyzerTests
     [InlineData("global using Key = System.DateTime;", "public class Plain : ITimestamped<Key> { Key ITimestamped<Key>.CreatedAt { get; set; } public Key? UpdatedAt { get; set; } } [Entity] public partial class Dog : Plain;", "UpdatedAt")]
     [InlineData("global using Key = System.Guid;", "[Entity(UseIdEquality = true)] public partial class Dog : IHasId<Key> { public Key Id { get; set; } }", "Id")]
     public void A_member_is_reported_when_the_interface_the_Entity_has_does_not_give_it_all(string emitted, string entity, string reportedOn)
+    {
+        foreach (var (source, output, diagnostics) in RunWithEmitted(entity, emitted))
+        {
+            AssertReported(Assert.Single(diagnostics), "DBENT009", source, reportedOn);
+            Assert.Empty(GeneratorHarness.Problems(output));
+        }
+    }
+
+    /// <summary>The interface then reads and sets other data than the member that the Member group's name means inside the Entity.</summary>
+    [Theory]
+    [InlineData("global using Key = System.Guid;", "public class Plain : IHasId<System.Guid> { public System.Guid Id { get; set; } } [Entity] public partial class Dog : Plain { public new Key Id { get; set; } }", "Id")]
+    [InlineData("public class Gen;", "public class Plain : IHasId<System.Guid> { public System.Guid Id { get; set; } } [Entity] public partial class Dog : Plain { public new Gen? Id { get; set; } }", "Id")]
+    [InlineData("global using Key = System.Guid;", "[Entity(IdName = \"DogId\")] public partial class Dog : IHasId<Key> { public Key Id { get; set; } public Key DogId { get; set; } }", "DogId")]
+    [InlineData("global using Key = System.DateTimeOffset;", "[Entity(CreatedAtName = \"Made\")] public partial class Dog : ITimestamped<Key> { public Key CreatedAt { get; set; } public Key? UpdatedAt { get; set; } }", "UpdatedAt")]
+    [InlineData("global using Key = System.DateTimeOffset;", "public class Plain : ITimestamped<Key> { Key ITimestamped<Key>.CreatedAt { get; set; } public Key? UpdatedAt { get; set; } } [Entity] public partial class Dog : Plain;", "UpdatedAt")]
+    public void A_member_is_reported_when_the_interface_the_Entity_has_does_not_reach_its_members(string emitted, string entity, string reportedOn)
     {
         foreach (var (source, output, diagnostics) in RunWithEmitted(entity, emitted))
         {

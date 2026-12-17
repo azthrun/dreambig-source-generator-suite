@@ -33,6 +33,10 @@ internal sealed record MemberGroup(string Interface, string TypeParameter, Setti
     /// <summary>The <see cref="TypeNames.ComparisonKey"/> of the interface, e.g. <c>DreamBig.Entities.IHasId{System.Int64}</c>.</summary>
     public string ComparisonKey => $"{Interface.Substring("global::".Length)}{{{Type.SignatureKey}}}";
 
+    /// <summary>The names of the interface's members that have another name on the Entity, separated by spaces, or <see langword="null"/> when there are none.</summary>
+    public string? RenamedMembers =>
+        string.Join(" ", Members.Where(member => member.Name != member.InterfaceName).Select(member => member.InterfaceName)) is { Length: > 0 } names ? names : null;
+
     /// <summary>The setting that gives <see cref="Type"/>.</summary>
     public string TypeSetting => Interface switch
     {

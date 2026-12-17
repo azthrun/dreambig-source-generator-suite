@@ -15,7 +15,8 @@ namespace DreamBig.Entities.Generator;
 /// For a member, the <see cref="MemberGroup.ComparisonKey"/> of the interface that is all the Entity loses, so that nothing
 /// is lost when it has that without the generator; <see langword="null"/> when it loses more, and for a setting.
 /// </param>
-internal sealed record UnseenType(UnseenTypeOwner Owner, string Name, string GeneratedType, string? Interface = null)
+/// <param name="RenamedMembers">The names of that interface's members that have another name on the Entity, separated by spaces, or <see langword="null"/>.</param>
+internal sealed record UnseenType(UnseenTypeOwner Owner, string Name, string GeneratedType, string? Interface = null, string? RenamedMembers = null)
 {
     private const string Prefix = "// DreamBig.Entities cannot see the type of ";
 
@@ -23,7 +24,7 @@ internal sealed record UnseenType(UnseenTypeOwner Owner, string Name, string Gen
     private const string Separator = ": ";
 
     /// <summary>The comment, e.g. <c>// DreamBig.Entities cannot see the type of Member Id: global::System.Guid: DreamBig.Entities.IHasId{System.Guid}</c>.</summary>
-    public string ToComment() => $"{Prefix}{Owner} {Name}{Separator}{GeneratedType}{(Interface is null ? string.Empty : Separator + Interface)}";
+    public string ToComment() => Prefix + string.Join(Separator, new[] { $"{Owner} {Name}", GeneratedType, Interface, RenamedMembers }.Where(part => part is not null));
 
     /// <summary>Those in the comments above a declaration; none when it is not a generated part.</summary>
     public static IEnumerable<UnseenType> FindAll(SyntaxNode declaration) =>
@@ -41,8 +42,8 @@ internal sealed record UnseenType(UnseenTypeOwner Owner, string Name, string Gen
 
         var parts = comment.Substring(Prefix.Length).Split([Separator], StringSplitOptions.None);
         var subject = parts[0].Split(' ');
-        return parts.Length is 2 or 3 && subject.Length == 2 && Enum.TryParse<UnseenTypeOwner>(subject[0], out var owner)
-            ? new(owner, subject[1], parts[1], parts.ElementAtOrDefault(2))
+        return parts.Length is >= 2 and <= 4 && subject.Length == 2 && Enum.TryParse<UnseenTypeOwner>(subject[0], out var owner)
+            ? new(owner, subject[1], parts[1], parts.ElementAtOrDefault(2), parts.ElementAtOrDefault(3))
             : null;
     }
 }

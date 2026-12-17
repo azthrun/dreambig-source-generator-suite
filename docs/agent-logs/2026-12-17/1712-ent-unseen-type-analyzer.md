@@ -24,6 +24,8 @@ Implement #35: tell the Consumer when an Entity's own member or type setting nam
 - **Interface the Entity already has.** An Entity that names the interface through the emitted using too, such as `IHasId<Key>`, can implement it without the generator. DBENT009 is then wrong, so the comment for a member also holds the Member group's interface, and the analyzer reports nothing when the Entity implements it.
   - It compares interfaces, not the member's type: `UpdatedAt`, `DeletedAt` and `IsDeleted` do not have the interface's type argument.
   - Listing the interface is not enough. An Entity that lists but does not implement it keeps DBENT009 beside the compiler's error, which does not say why.
+  - Implementing it somehow is not enough either: the interface could silently use other data, such as the `Id` of a base class that the Entity's own hides, or an `Id` beside the one that `IdName` names. So each interface member must be implemented explicitly on the Entity itself, or by the member that the group's name for it means inside the Entity. The comment therefore also lists the interface members that have another name on the Entity.
+  - A needless DBENT009 in a very rare shape is accepted over silence: an explicit implementation in a base class that does reach the right member, or an override of a base class's implementation.
   - With `UseIdEquality`, the Entity still silently loses the equality, so the comment then leaves the interface out and DBENT009 stays.
 - The comment holds the type as the generated code writes it for a setting too, so DBENT017 now shows `string?` where it showed `string`.
 

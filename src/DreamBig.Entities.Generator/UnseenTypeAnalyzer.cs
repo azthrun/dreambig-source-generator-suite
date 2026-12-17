@@ -107,7 +107,7 @@ public sealed class UnseenTypeAnalyzer : DiagnosticAnalyzer
             IFieldSymbol field => field.Type,
             _ => null,
         };
-        if (member is null || type is null || TypeNames.HasMissingType(type) || Implements(entity, unseen.Interface))
+        if (member is null || type is null || TypeNames.HasMissingType(type) || Implements(entity, unseen, context.Compilation))
         {
             return;
         }
@@ -124,8 +124,22 @@ public sealed class UnseenTypeAnalyzer : DiagnosticAnalyzer
             : Diagnostic.Create(Diagnostics.MemberHasAnotherType, location, entity.ToDisplayString(), member.Name, typeName, TypeNames.ForMessage(unseen.GeneratedType)));
     }
 
-    /// <summary>Whether the Entity has the interface without the generator. One that it only lists is the compiler's error, which does not say why.</summary>
-    private static bool Implements(INamedTypeSymbol entity, string? comparisonKey) =>
-        entity.AllInterfaces.Any(candidate => TypeNames.ComparisonKey(candidate) == comparisonKey
-            && candidate.GetMembers().All(member => entity.FindImplementationForInterfaceMember(member) is not null));
+    /// <summary>
+    /// Whether the Entity has the interface without the generator, and each of its members is an explicit implementation on
+    /// the Entity itself or the member that the Member group's name means there. Any other implementation, such as that of
+    /// a base class, can hold other data. An interface that the Entity only lists is the compiler's error, which does not say why.
+    /// </summary>
+    private static bool Implements(INamedTypeSymbol entity, UnseenType unseen, Compilation compilation)
+    {
+        var renamed = unseen.RenamedMembers?.Split(' ') ?? [];
+        return entity.AllInterfaces.Any(candidate => TypeNames.ComparisonKey(candidate) == unseen.Interface
+            && candidate.GetMembers().All(member => entity.FindImplementationForInterfaceMember(member) is { } implementation
+                && (member is not IPropertySymbol || IsOwn(member.Name, implementation))));
+
+        // An implementation that is not explicit has the interface member's name, so it is never a renamed member.
+        bool IsOwn(string name, ISymbol implementation) =>
+            implementation is IPropertySymbol { ExplicitInterfaceImplementations.IsEmpty: false }
+                ? SymbolEqualityComparer.Default.Equals(implementation.ContainingType, entity)
+                : !renamed.Contains(name) && SymbolEqualityComparer.Default.Equals(implementation, ConsumerMember.Find(entity, name, compilation));
+    }
 }
