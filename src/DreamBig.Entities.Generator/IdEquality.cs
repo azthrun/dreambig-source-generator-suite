@@ -23,7 +23,7 @@ internal sealed record IdEquality(string EntityType, string IdType, string IdInt
     /// <summary>What a message calls the members that can be in the way, in the order it lists them.</summary>
     private static readonly string[] MessageNames = ["Equals", "GetHashCode", "==", "!=", WellKnownMemberNames.EqualityOperatorName, WellKnownMemberNames.InequalityOperatorName];
 
-    /// <summary>Whether the name is that of a generated operator, which no other member beside it can have.</summary>
+    /// <summary>Whether the name is that of a generated operator. Beside that, only a method with another signature can have the name.</summary>
     public static bool IsOperatorName(string name) => name is WellKnownMemberNames.EqualityOperatorName or WellKnownMemberNames.InequalityOperatorName;
 
     /// <summary>
@@ -142,10 +142,15 @@ internal sealed record IdEquality(string EntityType, string IdType, string IdInt
             { Name: "GetHashCode", Arity: 0, Parameters.Length: 0 } => "GetHashCode",
             { Name: "Equals", Arity: 0, Parameters.Length: 1 }
                 when method.Parameters[0] is { RefKind: RefKind.None, Type: var type } && (type.SpecialType == SpecialType.System_Object || type.TypeKind == TypeKind.Dynamic || IsEntity(type)) => "Equals",
-            { Name: WellKnownMemberNames.EqualityOperatorName, Parameters.Length: 2 } when method.Parameters.All(parameter => IsEntity(parameter.Type)) => "==",
-            { Name: WellKnownMemberNames.InequalityOperatorName, Parameters.Length: 2 } when method.Parameters.All(parameter => IsEntity(parameter.Type)) => "!=",
+            { Name: WellKnownMemberNames.EqualityOperatorName } when ComparesEntities() => "==",
+            { Name: WellKnownMemberNames.InequalityOperatorName } when ComparesEntities() => "!=",
             _ => null,
         };
+
+        // An operator with "in" parameters is still the Entity's own equality; a method with them is only an overload.
+        bool ComparesEntities() =>
+            method is { Arity: 0, Parameters.Length: 2 }
+            && method.Parameters.All(parameter => IsEntity(parameter.Type) && (method.MethodKind == MethodKind.UserDefinedOperator || parameter.RefKind == RefKind.None));
 
         bool IsEntity(ITypeSymbol type) => SymbolEqualityComparer.Default.Equals(type, entity);
 

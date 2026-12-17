@@ -8,7 +8,7 @@ Triage and implement #32: a name that Id equality or an accessor of a generated 
 
 - DBENT014 also when the Entity's type parameter, its own name, or a non-method member it declares has the name of a generated equality method or operator. Its advice is now "remove or rename your own", which fits those too.
 - DBENT016 also for a Name template that gives `op_Equality` or `op_Inequality` while Id equality is generated, and for a generated member whose accessor name (`get_Id`, `set_Id`) is taken.
-- An `op_Equality` or `op_Inequality` method without exactly two parameters no longer gives DBENT014.
+- An `op_Equality` or `op_Inequality` method gives DBENT014 only with the signature of the generated operator: not generic, and two parameters of the Entity's type without `in`, `ref` or `out`.
 - Help pages, README and XML docs.
 
 ## Decisions
@@ -23,6 +23,11 @@ Triage and implement #32: a name that Id equality or an accessor of a generated 
 - Each generated member carries that key as data (`MemberSpec.TypeKey`). Working it out afterwards from the written type with a `?` appended would break silently when the way types are written changes.
 - DBENT014 has a title and Cause that also fit a type parameter or the Entity's own name. The rule is unshipped, so its title can still change.
 - `EqualityObstacles` and `FindObstacles` replace `OwnEquality` and `FindOwn`, since what they hold is no longer only an equality.
+
+## F2: fixes from review R2
+
+- A generic `op_Equality` or `op_Inequality` method, or one with an `in`, `ref` or `out` parameter, is an overload the compiler accepts beside the generated operators, so it no longer gives DBENT014.
+- A real `operator ==` or `!=` with `in` parameters still does: its signature differs too, but it is an equality of the Entity's own.
 
 ## Open follow-ups
 

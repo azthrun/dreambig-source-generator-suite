@@ -3844,6 +3844,11 @@ public sealed class EntitiesGeneratorTests
     [InlineData("internal partial class Target { public new bool Equals(dynamic? other) => true; }", "'Equals'")]
     [InlineData("internal partial class Target : System.IEquatable<Target> { bool System.IEquatable<Target>.Equals(Target? other) => true; }", "'Equals'")]
     [InlineData("#pragma warning disable CS0660, CS0661\ninternal partial class Target { public static bool operator ==(Target? a, Target? b) => true; public static bool operator !=(Target? a, Target? b) => false; }", "'==', '!='")]
+    // Its parameters differ from those of the generated operators, but it is an equality of the Entity's own all the same.
+    [InlineData("#pragma warning disable CS0660, CS0661\ninternal partial class Target { public static bool operator ==(in Target? a, in Target? b) => true; public static bool operator !=(in Target? a, in Target? b) => false; }", "'==', '!='")]
+    // Plain methods with the signature of the generated operators.
+    [InlineData("internal partial class Target { public bool op_Equality(Target? a, Target? b) => true; }", "'=='")]
+    [InlineData("internal partial class Target { public static bool op_Inequality(Target? a, Target? b) => true; }", "'!='")]
     [InlineData("internal abstract partial class Target { public abstract override int GetHashCode(); }", "'GetHashCode'")]
     // No methods, but they leave no room for the generated ones.
     [InlineData("internal partial class Target { public new bool Equals => true; public new int GetHashCode => 1; }", "'Equals', 'GetHashCode'")]
@@ -3901,6 +3906,10 @@ public sealed class EntitiesGeneratorTests
     [Theory]
     [InlineData("class Target { public bool op_Equality() => true; public bool op_Inequality() => true; }")]
     [InlineData("class Target { public bool op_Equality(Target? other) => true; }")]
+    [InlineData("class Target { public bool op_Equality<U>(Target? a, Target? b) => true; }")]
+    [InlineData("class Target { public bool op_Inequality<U>(Target? a, Target? b) => true; }")]
+    [InlineData("class Target { public bool op_Equality(Target? a, in Target? b) => true; }")]
+    [InlineData("class Target { public bool op_Inequality(ref Target? a, Target? b) => true; }")]
     [InlineData("class Target : Base { } public class Base { public int op_Equality { get; set; } }")]
     public void A_member_that_leaves_room_for_the_generated_operators_keeps_Id_equality(string declaration)
     {
@@ -4111,6 +4120,7 @@ public sealed class EntitiesGeneratorTests
     [Theory]
     [InlineData("GetType", "class")]
     [InlineData("Equals", "class")]
+    [InlineData("GetHashCode", "class")]
     [InlineData("ToString", "class")]
     [InlineData("MemberwiseClone", "class")]
     [InlineData("EqualityContract", "record")]
