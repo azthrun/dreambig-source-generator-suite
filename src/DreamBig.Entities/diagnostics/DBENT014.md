@@ -29,6 +29,7 @@ These count, on an Entity `Order`:
 - `Equals(object)` and `GetHashCode()`, declared on the Entity or inherited from a base class. An `abstract override` in a base class has no code to keep, so it does not count, and the generated one implements it.
 - `Equals(Order)`, also as an explicit implementation of `IEquatable<Order>`, declared on the Entity or inherited, for example from a generic base class `Base<Order>` that declares `Equals(T)`. An inherited one counts also when it is `abstract`.
 - The operators `==` and `!=` between two `Order`s.
+- A plain method with the signature of a generated operator, `op_Equality(Order, Order)` or `op_Inequality(Order, Order)`, listed as `==` or `!=`. An inherited one counts only when it is `virtual`, `abstract` or an `override`.
 - Any member named `Equals` or `GetHashCode` that is not a method, such as a property, declared on the Entity or inherited from a base class and accessible in the Entity.
 - Anything else of the Entity with the name of a generated method or operator (`Equals`, `GetHashCode`, `op_Equality` or `op_Inequality`), which leaves no room for that one: a type parameter, as in `Order<Equals>`, the Entity's own name, or a property, field, event or nested type it declares named `op_Equality` or `op_Inequality`.
 

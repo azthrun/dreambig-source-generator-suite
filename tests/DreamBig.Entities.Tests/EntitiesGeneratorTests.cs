@@ -3849,6 +3849,11 @@ public sealed class EntitiesGeneratorTests
     // Plain methods with the signature of the generated operators.
     [InlineData("internal partial class Target { public bool op_Equality(Target? a, Target? b) => true; }", "'=='")]
     [InlineData("internal partial class Target { public static bool op_Inequality(Target? a, Target? b) => true; }", "'!='")]
+    // Inherited ones count only when they can be, or are, overridden: an operator that hides those gives CS0114 or CS0533.
+    [InlineData("internal partial class Target : Base { } internal class Base { public virtual bool op_Equality(Target? a, Target? b) => true; }", "'=='")]
+    [InlineData("internal abstract partial class Target : Base { } internal abstract class Base { public abstract bool op_Inequality(Target? a, Target? b); }", "'!='")]
+    [InlineData("internal partial class Target : Base { } internal class Base : Top { public sealed override bool op_Equality(Target? a, Target? b) => true; } internal class Top { public virtual bool op_Equality(Target? a, Target? b) => true; }", "'=='")]
+    [InlineData("internal abstract partial class Target : Base { } internal abstract class Base : Top { public abstract override bool op_Equality(Target? a, Target? b); } internal class Top { public virtual bool op_Equality(Target? a, Target? b) => true; }", "'=='")]
     [InlineData("internal abstract partial class Target { public abstract override int GetHashCode(); }", "'GetHashCode'")]
     // No methods, but they leave no room for the generated ones.
     [InlineData("internal partial class Target { public new bool Equals => true; public new int GetHashCode => 1; }", "'Equals', 'GetHashCode'")]
@@ -3911,6 +3916,9 @@ public sealed class EntitiesGeneratorTests
     [InlineData("class Target { public bool op_Equality(Target? a, in Target? b) => true; }")]
     [InlineData("class Target { public bool op_Inequality(ref Target? a, Target? b) => true; }")]
     [InlineData("class Target : Base { } public class Base { public int op_Equality { get; set; } }")]
+    [InlineData("class Target : Base { } public class Base { public static bool op_Equality(Target? a, Target? b) => true; }")]
+    [InlineData("class Target : Base { } public class Base { public bool op_Inequality(Target? a, Target? b) => true; }")]
+    [InlineData("class Target : Base<Target> { } public class Base<T> { public static bool op_Equality(T? a, T? b) => true; }")]
     public void A_member_that_leaves_room_for_the_generated_operators_keeps_Id_equality(string declaration)
     {
         var source = $"#pragma warning disable CS1591\n[DreamBig.Entities.Entity(UseIdEquality = true)] public partial {declaration}";

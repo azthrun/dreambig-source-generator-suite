@@ -86,7 +86,8 @@ internal sealed record IdEquality(string EntityType, string IdType, string IdInt
     /// lists it: each of <c>Equals</c>, <c>GetHashCode</c>, <c>==</c> and <c>!=</c> that is there, its own or inherited,
     /// and whatever else of the Entity has the name of one. An overload with other parameters does not count, nor does an
     /// abstract override in a base class: it has no code to keep, and the generated method implements it. Any other
-    /// abstract method of a base class does count.
+    /// abstract method of a base class does count. An inherited method that only has the name of an operator counts when
+    /// it is virtual, abstract or an override.
     /// </summary>
     public static IEnumerable<string> FindObstacles(INamedTypeSymbol entity, Compilation compilation, CancellationToken cancellationToken)
     {
@@ -147,10 +148,16 @@ internal sealed record IdEquality(string EntityType, string IdType, string IdInt
             _ => null,
         };
 
-        // An operator with "in" parameters is still the Entity's own equality; a method with them is only an overload.
+        // An operator is the Entity's own equality, also with "in" parameters. A method only counts if it clashes with the generated operator.
         bool ComparesEntities() =>
             method is { Arity: 0, Parameters.Length: 2 }
-            && method.Parameters.All(parameter => IsEntity(parameter.Type) && (method.MethodKind == MethodKind.UserDefinedOperator || parameter.RefKind == RefKind.None));
+            && method.Parameters.All(parameter => IsEntity(parameter.Type))
+            && (method.MethodKind == MethodKind.UserDefinedOperator
+                || (method.Parameters.All(parameter => parameter.RefKind == RefKind.None) && !IsHiddenByOperator()));
+
+        // The compiler lets an operator hide an inherited method, unless that could be overridden (CS0114, CS0533).
+        bool IsHiddenByOperator() =>
+            method is { IsVirtual: false, IsAbstract: false, IsOverride: false } && !SymbolEqualityComparer.Default.Equals(method.ContainingType, entity);
 
         bool IsEntity(ITypeSymbol type) => SymbolEqualityComparer.Default.Equals(type, entity);
 

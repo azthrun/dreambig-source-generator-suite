@@ -29,6 +29,11 @@ Triage and implement #32: a name that Id equality or an accessor of a generated 
 - A generic `op_Equality` or `op_Inequality` method, or one with an `in`, `ref` or `out` parameter, is an overload the compiler accepts beside the generated operators, so it no longer gives DBENT014.
 - A real `operator ==` or `!=` with `in` parameters still does: its signature differs too, but it is an equality of the Entity's own.
 
+## F3: fixes from review R3
+
+- An inherited plain method with the signature of a generated operator no longer gives DBENT014: the compiler lets an operator hide it without a warning. A `virtual`, `abstract` or overriding one still does, because hiding it gives CS0114 or CS0533 in the generated file. So "Inherited members never clash" under Decisions does not hold for those.
+- The DBENT014 page says that such plain methods count, and when an inherited one does.
+
 ## Open follow-ups
 
 Still compiler errors in the generated file, not in #32:
