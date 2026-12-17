@@ -12,7 +12,7 @@ dotnet add package DreamBig.Entities
 
 Add `--prerelease` to the command as long as [nuget.org](https://www.nuget.org/packages/DreamBig.Entities) has no stable version.
 
-The package holds the `[Entity]` and `[assembly: EntityDefaults]` attributes and the interfaces, plus the generator, which runs in the compiler. Your project needs **C# 8 or later** (on .NET Framework, set `<LangVersion>8.0</LangVersion>` or later); below that the generator reports [DBENT003](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT003.md) and generates nothing. One setting needs more: [`SetterAccess.Init`](#setter-access) needs C# 9 and the type `IsExternalInit`, which .NET 5 and later have.
+The package holds the `[Entity]` and `[assembly: EntityDefaults]` attributes and the interfaces, plus the generator and an analyzer, which run in the compiler. Your project needs **C# 8 or later** (on .NET Framework, set `<LangVersion>8.0</LangVersion>` or later); below that the generator reports [DBENT003](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT003.md) and generates nothing. One setting needs more: [`SetterAccess.Init`](#setter-access) needs C# 9 and the type `IsExternalInit`, which .NET 5 and later have.
 
 The examples below assume implicit usings and `using DreamBig.Entities;`, and use some newer C#: before C# 12, write `{ }` instead of the `;` after a class without members.
 
@@ -130,6 +130,8 @@ The interfaces follow the types you choose:
 ### Member types
 
 `IdType`, `ActorType` and `ConcurrencyTokenType` take any type that a public property of the Entity and a type argument can have. A type such as `void`, `List<>`, a static class, a `ref struct`, a pointer or one built from `dynamic` is an error, and so is a `file` type or one less accessible than the Entity, such as an `internal` type on a `public` Entity ([DBENT015](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT015.md)).
+
+A type that another source generator emits cannot be used, because source generators cannot see each other's output: the members get the type they would have without the setting, and the setting is an error ([DBENT017](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT017.md)). Declare the type in your project or in an assembly it references.
 
 An `Id` of a reference type is nullable, because a new Entity has no `Id` yet: `IdType = typeof(string)` gives `string? Id` and `IHasId<string?>`.
 
@@ -729,3 +731,4 @@ To soft-delete an Entity, call `stamper.Deleted(entity)` instead of `session.Del
 | [DBENT014](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT014.md) | Warning | `UseIdEquality` is on, but the Entity already has an equality of its own, or something else with a name that Id equality needs. Yours is kept; none is generated. |
 | [DBENT015](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT015.md) | Error | `IdType`, `ActorType` or `ConcurrencyTokenType`, on an Entity or on the Entity defaults, is a type that the generated members cannot have, such as `void` or a type less accessible than the Entity. |
 | [DBENT016](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT016.md) | Error | The name of a generated member, from a Name template or built in, is one that the Entity cannot give it, such as the name of another generated member or of the Entity itself, or the name of one of its accessors, such as `get_Id`, is taken. |
+| [DBENT017](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT017.md) | Error | `IdType`, `TimestampType`, `ActorType` or `ConcurrencyTokenType`, on an Entity or on the Entity defaults, is a type that another source generator emits, so the generated members get another type. |

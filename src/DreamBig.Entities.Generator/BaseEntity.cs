@@ -29,7 +29,7 @@ internal sealed record BaseEntity(string Name, string DisplayName, DeclaredSetti
                     type.OriginalDefinition.ToDisplayString(),
                     DeclaredSettings.From(attribute, compilation.Assembly, isReferenced: !sameProject, ObsoleteAttributes.IsInObsoleteCode(type)),
                     sameProject ? new([.. FindInaccessibleMembers(type, entity, compilation, cancellationToken)]) : default,
-                    sameProject ? null : DefaultsOf(type.ContainingAssembly, entityAttribute, compilation.Assembly)));
+                    sameProject ? null : DefaultsOf(type.ContainingAssembly, compilation.Assembly)));
             }
         }
 
@@ -39,6 +39,13 @@ internal sealed record BaseEntity(string Name, string DisplayName, DeclaredSetti
     /// <summary>The type's own <c>[Entity]</c>, or <see langword="null"/> when it is not an Entity.</summary>
     public static AttributeData? FindAttribute(INamedTypeSymbol type, INamedTypeSymbol entityAttribute) =>
         type.GetAttributes().FirstOrDefault(attribute => SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, entityAttribute));
+
+    /// <summary>As <see cref="FindAttribute(INamedTypeSymbol, INamedTypeSymbol)"/>, where the attribute's own symbol is not at hand.</summary>
+    public static AttributeData? FindAttribute(INamedTypeSymbol type) =>
+        type.GetAttributes().FirstOrDefault(attribute => attribute.AttributeClass is { Name: "EntityAttribute" } found && IsInProductNamespace(found));
+
+    private static bool IsInProductNamespace(INamedTypeSymbol type) =>
+        type.ContainingNamespace is { Name: "Entities", ContainingNamespace: { Name: "DreamBig", ContainingNamespace.IsGlobalNamespace: true } };
 
     private static IEnumerable<string> FindInaccessibleMembers(INamedTypeSymbol baseEntity, INamedTypeSymbol entity, Compilation compilation, CancellationToken cancellationToken)
     {
@@ -58,11 +65,10 @@ internal sealed record BaseEntity(string Name, string DisplayName, DeclaredSetti
             compilation.IsSymbolAccessibleWithin(member, within, throughType: member.IsStatic ? null : within);
     }
 
-    private static DeclaredSettings DefaultsOf(IAssemblySymbol assembly, INamedTypeSymbol entityAttribute, IAssemblySymbol project)
-    {
-        var attribute = assembly.GetAttributes().FirstOrDefault(candidate =>
-            candidate.AttributeClass is { Name: "EntityDefaultsAttribute" } type
-            && SymbolEqualityComparer.Default.Equals(type.ContainingNamespace, entityAttribute.ContainingNamespace));
-        return attribute is null ? DeclaredSettings.None : DeclaredSettings.From(attribute, project, isReferenced: true);
-    }
+    /// <summary>The <c>[assembly: EntityDefaults]</c> of an assembly, or <see langword="null"/> when it has none.</summary>
+    public static AttributeData? FindDefaultsAttribute(IAssemblySymbol assembly) =>
+        assembly.GetAttributes().FirstOrDefault(attribute => attribute.AttributeClass is { Name: "EntityDefaultsAttribute" } found && IsInProductNamespace(found));
+
+    private static DeclaredSettings DefaultsOf(IAssemblySymbol assembly, IAssemblySymbol project) =>
+        FindDefaultsAttribute(assembly) is { } attribute ? DeclaredSettings.From(attribute, project, isReferenced: true) : DeclaredSettings.None;
 }

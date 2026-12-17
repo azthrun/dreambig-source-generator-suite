@@ -4,16 +4,16 @@ using Microsoft.CodeAnalysis;
 namespace DreamBig.Entities.Generator;
 
 /// <summary>
-/// Every diagnostic the generator reports. IDs are <c>DBENT</c> plus three digits; each one is listed in
+/// Every diagnostic the generator and <see cref="UnseenTypeAnalyzer"/> report. IDs are <c>DBENT</c> plus three digits; each one is listed in
 /// <c>AnalyzerReleases.Unshipped.md</c> and documented on its help-link page in the Product's <c>diagnostics/</c> folder.
 /// </summary>
 internal static class Diagnostics
 {
     private const string HelpLinkBase = "https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/";
 
-    // DBENT001, DBENT002, DBENT004 to DBENT007, DBENT009 and DBENT011 each have two descriptors that differ only in their
+    // DBENT001, DBENT002, DBENT004 to DBENT007, DBENT009, DBENT011 and DBENT017 each have two descriptors that differ only in their
     // message: DBENT001 and DBENT004 one for the Entity and one for a containing type, DBENT002 one for a struct and one for
-    // a static class, DBENT005 to DBENT007 one for the Entity and one for the Entity defaults, DBENT009 one for a member of
+    // a static class, DBENT005 to DBENT007 and DBENT017 one for the Entity and one for the Entity defaults, DBENT009 one for a member of
     // another type and one for a member that cannot be set, DBENT011 one for a Member group and one for Id equality.
     // DBENT015 has five: for a type no Entity can have, on the Entity and on the Entity defaults, and for one this Entity
     // cannot have, from its own setting, the Entity defaults or a base Entity. Everything else those of one ID share comes
@@ -82,6 +82,13 @@ internal static class Diagnostics
     private const DiagnosticSeverity MemberTypeSeverity = DiagnosticSeverity.Error;
     private const string MemberTypeDescription = "IdType, ActorType and ConcurrencyTokenType are the types of public properties that DreamBig.Entities generates in a file of its own and exposes through a generic interface, so each has to be a type such a property can have and at least as accessible as the Entity. Otherwise nothing is generated for the Entity.";
     private const string MemberTypeHelpLink = HelpLinkBase + MemberTypeId + ".md";
+
+    private const string UnseenTypeId = "DBENT017";
+    private const string UnseenTypeTitle = "A setting has a type that another source generator emits";
+    private const string UnseenTypeCategory = "Usage";
+    private const DiagnosticSeverity UnseenTypeSeverity = DiagnosticSeverity.Error;
+    private const string UnseenTypeDescription = "Source generators cannot see each other's output, so DreamBig.Entities cannot use a type that another one emits as the IdType, TimestampType, ActorType or ConcurrencyTokenType. The generated members get the type they would have without the setting.";
+    private const string UnseenTypeHelpLink = HelpLinkBase + UnseenTypeId + ".md";
 
     public static readonly DiagnosticDescriptor EntityMustBePartial = new(
         id: PartialId,
@@ -376,9 +383,30 @@ internal static class Diagnostics
         description: "A name that is a valid identifier can still be one that the Entity cannot give a generated member: the name of another generated member or of an accessor, the Entity's own name or that of its type parameter, an operator of Id equality, or Clone on a record. The same goes for a name whose accessors, such as get_Id, would have a name that is taken.",
         helpLinkUri: HelpLinkBase + "DBENT016.md");
 
+    public static readonly DiagnosticDescriptor UnseenMemberType = new(
+        id: UnseenTypeId,
+        title: UnseenTypeTitle,
+        messageFormat: "The Entity '{0}' has {1} '{2}', but DreamBig.Entities uses '{3}' instead because another source generator emits the type and DreamBig.Entities cannot see it; {4}",
+        category: UnseenTypeCategory,
+        defaultSeverity: UnseenTypeSeverity,
+        isEnabledByDefault: true,
+        description: UnseenTypeDescription,
+        helpLinkUri: UnseenTypeHelpLink);
+
+    /// <summary>DBENT017 for the Entity defaults, which belong to no one Entity.</summary>
+    public static readonly DiagnosticDescriptor UnseenDefaultMemberType = new(
+        id: UnseenTypeId,
+        title: UnseenTypeTitle,
+        messageFormat: "The Entity defaults have {0} '{1}', but DreamBig.Entities uses '{2}' instead because another source generator emits the type and DreamBig.Entities cannot see it; {3}",
+        category: UnseenTypeCategory,
+        defaultSeverity: UnseenTypeSeverity,
+        isEnabledByDefault: true,
+        description: UnseenTypeDescription,
+        helpLinkUri: UnseenTypeHelpLink);
+
     /// <summary>
     /// Every descriptor, for a problem stored as data in a pipeline model: it holds a descriptor's index here, not its
-    /// ID, since DBENT001, DBENT002, DBENT004 to DBENT007, DBENT009, DBENT011 and DBENT015 each have several messages.
+    /// ID, since DBENT001, DBENT002, DBENT004 to DBENT007, DBENT009, DBENT011, DBENT015 and DBENT017 each have several messages.
     /// </summary>
     public static ImmutableArray<DiagnosticDescriptor> All { get; } =
     [
@@ -410,5 +438,7 @@ internal static class Diagnostics
         InaccessibleDefaultMemberType,
         InaccessibleInheritedMemberType,
         UnusableMemberName,
+        UnseenMemberType,
+        UnseenDefaultMemberType,
     ];
 }

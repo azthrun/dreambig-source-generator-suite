@@ -31,6 +31,8 @@ The names compared are the ones the Entity ends up with, after its Name template
 
 An inherited member can come from a library and have a type from another assembly that your project does not reference. Unless the generated member has that same type, this is the same error, and the message names the missing type; adding the reference alone does not fix it. A missing type that your own project writes, on a member or in the base class the member is inherited through (`class Order : LibraryBase<Missing>`), is left to the compiler's error. So is a missing type on the inherited member when the setting that decides the generated member's type, on `[Entity]` or on the Entity defaults, names the same missing type. A setting that names another type your project does not have, such as one that another generator emits, does not match the member, so that is this error.
 
+A type that another source generator emits is not missing to the compiler, but DreamBig.Entities cannot see it, because source generators cannot see each other's output. A member with such a type, such as `public CustomerKey Id { get; set; }`, is this error too. An analyzer in the package reports it, so you do not get it if you turn analyzers off. The types match only when DreamBig.Entities can see the type: declare it in your project or in an assembly it references, and set it, such as with `IdType`. Setting a type that it cannot see is [DBENT017](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT017.md) instead.
+
 Until this is fixed, the Entity does not implement the interface of that Member group. The group's other members, and the other Member groups, are still generated.
 
 ## How to fix

@@ -16,6 +16,7 @@ namespace DreamBig.Entities.Generator;
 /// <param name="SetterAccess">Who can set the generated members. Neither this nor <paramref name="Virtual"/> changes a member the Entity already has.</param>
 /// <param name="Groups">The Member groups the Entity gets.</param>
 /// <param name="IdEquality">The Id equality the Entity gets, or <see langword="null"/>.</param>
+/// <param name="UnseenTypes">What the Entity names a type for that does not exist for the generator, and that <see cref="UnseenTypeAnalyzer"/> looks at again.</param>
 /// <param name="Problems">What to report on the Entity.</param>
 internal sealed record EntityPart(
     string? Namespace,
@@ -27,6 +28,7 @@ internal sealed record EntityPart(
     SetterAccess SetterAccess,
     EquatableArray<MemberGroup> Groups,
     IdEquality? IdEquality,
+    EquatableArray<UnseenType> UnseenTypes,
     EquatableArray<EntityProblem> Problems)
 {
     public static EntityPart Resolve(EntityTarget target, EntityDefaults defaults)
@@ -35,13 +37,14 @@ internal sealed record EntityPart(
         // As with an invalid setting on [Entity], nothing is generated even if the setting's Member group is off.
         if (!target.Problems.IsEmpty || defaults.Problems.Any(invalid => !target.Settings.Sets(invalid.Setting)))
         {
-            return Create(settings: null, groups: default, idEquality: null, target.Problems);
+            return CreateEmpty(target.Problems);
         }
 
         var inherited = InheritedGroups.From(target.Bases, defaults.Settings);
         var settings = EntitySettings.Resolve(target.Name, target.IsSealed, target.Settings, defaults.Settings, inherited.Settings);
         var groups = ImmutableArray.CreateBuilder<MemberGroup>();
         var kept = new List<string>();
+        var unseen = ImmutableArray.CreateBuilder<UnseenType>();
         var problems = ImmutableArray.CreateBuilder<EntityProblem>();
         problems.AddRange(inherited.FindProblems(target));
         foreach (var generatedGroup in MemberGroup.From(settings).Where(group => !inherited.Contains(group)))
@@ -89,12 +92,17 @@ internal sealed record EntityPart(
                     implementsInterface = false;
 
                     // When the setting for the generated member's type names the same missing type, that member has only a
-                    // fallback type, and the compiler already reports the setting. It does not report one that names
-                    // another type missing here, if another generator emits that type.
-                    var isSameMissingType = existing.MissingTypes is { } missing && group.TypeSettingOf(member) is { } setting && inherited.MissingTypesOf(target, setting) == missing;
+                    // fallback type, and the setting is what gets reported. One that names another type missing here does
+                    // not excuse the member, since another generator can emit that type.
+                    var missingInSetting = group.TypeSettingOf(member) is { } setting ? inherited.MissingTypesOf(target, setting) : null;
+                    var isSameMissingType = existing.MissingTypes is { } missing && missing == missingInSetting;
                     if (existing.Use != ConsumerMemberUse.Unknown && !isSameMissingType)
                     {
                         problems.Add(CannotStandIn(target, existing, member));
+                    }
+                    else if (missingInSetting is null)
+                    {
+                        unseen.Add(new(UnseenTypeOwner.Member, existing.Name, member.Type));
                     }
                 }
             }
@@ -102,10 +110,16 @@ internal sealed record EntityPart(
             groups.Add(group with { Members = new(members.ToImmutable()), ImplementsInterface = implementsInterface });
         }
 
+        // One that a base Entity decides is reported there.
+        unseen.AddRange(groups
+            .GroupBy(group => group.TypeSetting)
+            .Where(sameType => inherited.TypeOwnerOf(sameType.Key) is null && inherited.MissingTypesOf(target, sameType.Key) is not null)
+            .Select(sameType => new UnseenType(UnseenTypeOwner.Setting, sameType.Key, sameType.First().Type.DisplayName)));
+
         // The compiler reports an error on the setting, and would repeat it at every use in the generated code.
         if (!target.IsInObsoleteCode && groups.Any(group => group.UsesType && IsReportedAsError(group.Type)))
         {
-            return Create(settings: null, groups: default, idEquality: null, problems: default);
+            return CreateEmpty(problems: default);
         }
 
         var idEquality = IdEquality.Resolve(target, settings, groups.FirstOrDefault(group => group.Interface == MemberGroup.Identity), problems);
@@ -117,8 +131,8 @@ internal sealed record EntityPart(
         var unusable = FindInaccessibleTypes(target, inherited, groups).Concat(FindUnusableNames(target, groups, idEquality)).ToList();
         problems.AddRange(unusable);
         return unusable.Count > 0
-            ? Create(settings: null, groups: default, idEquality: null, new(problems.ToImmutable()))
-            : Create(settings, new(groups.ToImmutable()), idEquality, new(problems.ToImmutable()));
+            ? CreateEmpty(new(problems.ToImmutable()))
+            : Create(settings, new(groups.ToImmutable()), idEquality, new(unseen.ToImmutable()), new(problems.ToImmutable()));
 
         // The type can come from an obsolete base Entity, where the compiler reports no error, while another place in the
         // project names the same type, on any setting, and gets the error there. So every place counts, not only the one that
@@ -135,8 +149,11 @@ internal sealed record EntityPart(
             }
         }
 
-        EntityPart Create(EntitySettings? settings, EquatableArray<MemberGroup> groups, IdEquality? idEquality, EquatableArray<EntityProblem> problems) =>
-            new(target.Namespace, target.ContainingTypes, target.Declaration, target.HintName, settings is not null, settings?.Virtual ?? false, settings?.SetterAccess ?? SetterAccess.Public, groups, idEquality, problems);
+        EntityPart CreateEmpty(EquatableArray<EntityProblem> problems) =>
+            Create(settings: null, groups: default, idEquality: null, unseenTypes: default, problems);
+
+        EntityPart Create(EntitySettings? settings, EquatableArray<MemberGroup> groups, IdEquality? idEquality, EquatableArray<UnseenType> unseenTypes, EquatableArray<EntityProblem> problems) =>
+            new(target.Namespace, target.ContainingTypes, target.Declaration, target.HintName, settings is not null, settings?.Virtual ?? false, settings?.SetterAccess ?? SetterAccess.Public, groups, idEquality, unseenTypes, problems);
     }
 
     /// <summary>

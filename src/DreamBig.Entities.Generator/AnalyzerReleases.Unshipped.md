@@ -21,3 +21,4 @@ DBENT013 | Usage | Error | Diagnostics
 DBENT014 | Usage | Warning | Diagnostics
 DBENT015 | Usage | Error | Diagnostics
 DBENT016 | Usage | Error | Diagnostics
+DBENT017 | Usage | Error | UnseenTypeAnalyzer

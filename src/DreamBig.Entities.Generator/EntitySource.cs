@@ -42,6 +42,11 @@ internal static class EntitySource
             Line(source, depth++, "{");
         }
 
+        foreach (var unseen in part.UnseenTypes)
+        {
+            Line(source, depth, unseen.ToComment());
+        }
+
         Line(source, depth, part.Declaration.ToPartial() + (interfaces.Count > 0 ? " :" : string.Empty));
         for (var i = 0; i < interfaces.Count; i++)
         {

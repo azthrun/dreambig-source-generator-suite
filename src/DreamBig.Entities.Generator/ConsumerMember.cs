@@ -77,8 +77,9 @@ internal sealed record ConsumerMember(string Name, ConsumerMemberUse Use, string
                 }
             }
 
-            // The compiler always reports a missing type that the project writes: on its own members, or in the library's
-            // base class that its last class names, such as ThatBase<Missing>. One that a library wrote can go unreported.
+            // A missing type that the project writes, on its own members or in the library's base class that its last class
+            // names, such as ThatBase<Missing>, is the compiler's to report, or UnseenTypeAnalyzer's when another generator
+            // emits it. One that a library wrote can go unreported by both.
             if (IsInProject(type) && type.BaseType is { } baseType)
             {
                 isMissingTypeReported = IsInProject(baseType) || TypeNames.HasMissingType(baseType);
@@ -89,7 +90,7 @@ internal sealed record ConsumerMember(string Name, ConsumerMemberUse Use, string
 
         bool IsInProject(ISymbol symbol) => SymbolEqualityComparer.Default.Equals(symbol.ContainingAssembly, compilation.Assembly);
 
-        bool IsAccessible(ISymbol member) => compilation.IsSymbolAccessibleWithin(member, entity, throughType: member.IsStatic ? null : entity);
+        bool IsAccessible(ISymbol member) => IsAccessibleIn(entity, member, compilation);
 
         ConsumerMember From(ISymbol member)
         {
@@ -136,6 +137,24 @@ internal sealed record ConsumerMember(string Name, ConsumerMemberUse Use, string
         }
     }
 
+    /// <summary>The member that the name means inside the Entity, as <see cref="FindAll"/> finds it, or <see langword="null"/>.</summary>
+    public static ISymbol? Find(INamedTypeSymbol entity, string name, Compilation compilation)
+    {
+        for (INamedTypeSymbol? type = entity; type is not null; type = type.BaseType)
+        {
+            var isEntity = SymbolEqualityComparer.Default.Equals(type, entity);
+            if (type.GetMembers(name).FirstOrDefault(member => member.CanBeReferencedByName && (isEntity || IsAccessibleIn(entity, member, compilation))) is { } found)
+            {
+                return found;
+            }
+        }
+
+        return null;
+    }
+
+    private static bool IsAccessibleIn(INamedTypeSymbol entity, ISymbol member, Compilation compilation) =>
+        compilation.IsSymbolAccessibleWithin(member, entity, throughType: member.IsStatic ? null : entity);
+
     /// <summary>Whether the member, an accessor of it, or one it overrides is obsolete: the compiler looks at the overridden one.</summary>
     private static bool IsMarkedObsolete(ISymbol member)
     {
@@ -175,7 +194,7 @@ internal enum ConsumerMemberUse
     /// <summary>Nothing: it is not an instance property or field the Entity can both read and set.</summary>
     None,
 
-    /// <summary>Not known, because its type does not exist and that type is written in the project itself: on the member, or in the base class it is inherited through. The compiler reports that, so the generator does not report the member too.</summary>
+    /// <summary>Not known, because its type does not exist and that type is written in the project itself: on the member, or in the base class it is inherited through. The compiler reports that, so the generator does not report the member too; when another generator emits the type, <see cref="UnseenTypeAnalyzer"/> reports the member.</summary>
     Unknown,
 
     /// <summary>Read and set it from inside the Entity, so an explicit interface implementation can forward to it.</summary>

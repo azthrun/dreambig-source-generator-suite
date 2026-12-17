@@ -1,0 +1,114 @@
+using System.Collections.Concurrent;
+using System.Collections.Immutable;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Diagnostics;
+
+namespace DreamBig.Entities.Generator;
+
+/// <summary>
+/// Reports what the generator could not: an Entity with a type that another source generator emits. Generators cannot see
+/// each other's output, but an analyzer sees all of it (ADR 0012). A type that is still missing here is the compiler's to
+/// report.
+/// </summary>
+[DiagnosticAnalyzer(LanguageNames.CSharp)]
+public sealed class UnseenTypeAnalyzer : DiagnosticAnalyzer
+{
+    /// <inheritdoc />
+    public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } =
+        [Diagnostics.MemberHasAnotherType, Diagnostics.UnseenMemberType, Diagnostics.UnseenDefaultMemberType];
+
+    /// <inheritdoc />
+    public override void Initialize(AnalysisContext context)
+    {
+        context.EnableConcurrentExecution();
+
+        // The generator reports on an Entity in a generated file too.
+        context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.Analyze | GeneratedCodeAnalysisFlags.ReportDiagnostics);
+        context.RegisterCompilationStartAction(static start =>
+        {
+            // The Entities that rely on the Entity defaults each have the comment, but the setting is one mistake.
+            var reportedDefaults = new ConcurrentDictionary<string, bool>(StringComparer.Ordinal);
+            start.RegisterSymbolAction(symbol => Analyze(symbol, reportedDefaults), SymbolKind.NamedType);
+        });
+    }
+
+    private static void Analyze(SymbolAnalysisContext context, ConcurrentDictionary<string, bool> reportedDefaults)
+    {
+        var entity = (INamedTypeSymbol)context.Symbol;
+        if (BaseEntity.FindAttribute(entity) is not { ApplicationSyntaxReference: { } reference } attribute)
+        {
+            return;
+        }
+
+        var unseenTypes = entity.DeclaringSyntaxReferences.SelectMany(part => UnseenType.FindAll(part.GetSyntax(context.CancellationToken)));
+        foreach (var unseen in unseenTypes)
+        {
+            if (unseen.Owner == UnseenTypeOwner.Member)
+            {
+                AnalyzeMember(context, entity, reference, unseen);
+            }
+            else if (FindEmittedType(attribute, unseen.Name) is { } type)
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    Diagnostics.UnseenMemberType,
+                    DeclaredSettings.LocationOf(attribute, unseen.Name, context.CancellationToken),
+                    [entity.ToDisplayString(), .. MessageArguments(unseen, type)]));
+            }
+            else if (!HasSetting(attribute, unseen.Name)
+                && BaseEntity.FindDefaultsAttribute(context.Compilation.Assembly) is { } defaults
+                && FindEmittedType(defaults, unseen.Name) is { } defaultType
+                && reportedDefaults.TryAdd(unseen.Name, true))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    Diagnostics.UnseenDefaultMemberType,
+                    DeclaredSettings.LocationOf(defaults, unseen.Name, context.CancellationToken),
+                    [.. MessageArguments(unseen, defaultType)]));
+            }
+        }
+    }
+
+    private static bool HasSetting(AttributeData attribute, string setting) => attribute.NamedArguments.Any(argument => argument.Key == setting);
+
+    /// <summary>The type of a setting that the generator did not see, or <see langword="null"/> when it is still missing or the attribute does not have the setting.</summary>
+    private static ITypeSymbol? FindEmittedType(AttributeData attribute, string setting) =>
+        attribute.NamedArguments.FirstOrDefault(argument => argument.Key == setting).Value is { Kind: TypedConstantKind.Type, Value: ITypeSymbol type } && !TypeNames.HasMissingType(type)
+            ? type
+            : null;
+
+    private static IEnumerable<string> MessageArguments(UnseenType setting, ITypeSymbol type) =>
+    [
+        setting.Name,
+        TypeNames.ForMessage(type),
+        setting.GeneratedType,
+        setting.Name == DeclaredSettings.TimestampTypeSetting
+            ? "use System.DateTimeOffset or System.DateTime"
+            : "declare the type in your project or in an assembly it references, or use another type",
+    ];
+
+    private static void AnalyzeMember(SymbolAnalysisContext context, INamedTypeSymbol entity, SyntaxReference attribute, UnseenType unseen)
+    {
+        var member = ConsumerMember.Find(entity, unseen.Name, context.Compilation);
+        var type = member switch
+        {
+            IPropertySymbol property => property.Type,
+            IFieldSymbol field => field.Type,
+            _ => null,
+        };
+        if (member is null || type is null || TypeNames.HasMissingType(type))
+        {
+            return;
+        }
+
+        // The same place as the generator's own DBENT009.
+        var isInProject = SymbolEqualityComparer.Default.Equals(member.ContainingAssembly, context.Compilation.Assembly);
+        var location = isInProject ? member.Locations.FirstOrDefault(candidate => candidate.IsInSource) : null;
+        context.ReportDiagnostic(Diagnostic.Create(
+            Diagnostics.MemberHasAnotherType,
+            location ?? attribute.GetSyntax(context.CancellationToken).FirstAncestorOrSelf<TypeDeclarationSyntax>()!.Identifier.GetLocation(),
+            entity.ToDisplayString(),
+            member.Name,
+            TypeNames.ForMessage(TypeNames.Display(type)),
+            TypeNames.ForMessage(unseen.GeneratedType)));
+    }
+}

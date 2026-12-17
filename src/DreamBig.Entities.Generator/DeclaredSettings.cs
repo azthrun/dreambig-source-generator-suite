@@ -229,7 +229,8 @@ internal sealed record DeclaredSettings(
             || usable.Contains(compilation.ObjectType.ContainingAssembly, SymbolEqualityComparer.Default);
     }
 
-    private static Location LocationOf(AttributeData attribute, string setting, CancellationToken cancellationToken)
+    /// <summary>Where the setting is on an attribute in the project that has it: the whole argument.</summary>
+    public static Location LocationOf(AttributeData attribute, string setting, CancellationToken cancellationToken)
     {
         var syntax = (AttributeSyntax)attribute.ApplicationSyntaxReference!.GetSyntax(cancellationToken);
         return syntax.ArgumentList!.Arguments.First(argument => argument.NameEquals?.Name.Identifier.ValueText == setting).GetLocation();

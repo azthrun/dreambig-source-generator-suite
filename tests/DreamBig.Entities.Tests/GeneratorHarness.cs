@@ -3,6 +3,7 @@ using System.Runtime.Loader;
 using DreamBig.Entities.Generator;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace DreamBig.Entities.Tests;
 
@@ -58,6 +59,22 @@ internal static class GeneratorHarness
         var driver = Driver(options).RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics, TestContext.Current.CancellationToken);
         return (output, diagnostics, driver);
     }
+
+    /// <summary>
+    /// Runs the generator next to <paramref name="others"/> and then the analyzer, as a Consumer's build does; returns the
+    /// compilation with the generated sources added, and what the generator and the analyzer report.
+    /// </summary>
+    public static (Compilation Output, ImmutableArray<Diagnostic> Diagnostics) RunWithAnalyzer(Compilation compilation, params IIncrementalGenerator[] others)
+    {
+        CSharpGeneratorDriver.Create([new EntitiesGenerator().AsSourceGenerator(), .. others.Select(other => other.AsSourceGenerator())], parseOptions: ConsumerParseOptions)
+            .RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics, TestContext.Current.CancellationToken);
+        return (output, diagnostics.AddRange(Analyze(output, new UnseenTypeAnalyzer())));
+    }
+
+    /// <summary>What the analyzer reports on a compilation that already has the generated sources; a crash of the analyzer is in it too.</summary>
+    public static ImmutableArray<Diagnostic> Analyze(Compilation output, DiagnosticAnalyzer analyzer) =>
+        output.WithAnalyzers([analyzer])
+            .GetAnalyzerDiagnosticsAsync(TestContext.Current.CancellationToken).GetAwaiter().GetResult();
 
     /// <summary>
     /// Builds the source, generated code included, as a library that a Consumer project can reference.
