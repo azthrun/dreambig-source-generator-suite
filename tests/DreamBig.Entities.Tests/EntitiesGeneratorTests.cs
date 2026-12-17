@@ -3869,6 +3869,51 @@ public sealed class EntitiesGeneratorTests
         Assert.DoesNotContain("GetHashCode", generated, StringComparison.Ordinal);
     }
 
+    /// <summary>A name that Id equality needs and that something other than a method has: only the equality is left out.</summary>
+    [Theory]
+    [InlineData("class Target<Equals> { }", "the type parameter 'Equals'")]
+    [InlineData("class Target<GetHashCode> { }", "the type parameter 'GetHashCode'")]
+    [InlineData("class Target<op_Equality> { }", "the type parameter 'op_Equality'")]
+    [InlineData("class Target<TKey, @op_Inequality> { }", "the type parameter 'op_Inequality'")]
+    [InlineData("class Equals { }", "the name 'Equals'")]
+    [InlineData("class GetHashCode { }", "the name 'GetHashCode'")]
+    [InlineData("class op_Equality { }", "the name 'op_Equality'")]
+    [InlineData("class op_Inequality { }", "the name 'op_Inequality'")]
+    [InlineData("class Target { public int op_Equality { get; set; } }", "'op_Equality'")]
+    [InlineData("class Target { public int op_Inequality; }", "'op_Inequality'")]
+    [InlineData("class Target { public class op_Equality { } }", "'op_Equality'")]
+    [InlineData("class Target<Equals> { public int op_Equality { get; set; } }", "'op_Equality', the type parameter 'Equals'")]
+    public void Reports_DBENT014_on_an_Entity_where_a_name_that_Id_equality_needs_is_taken(string declaration, string taken)
+    {
+        var source = $"#pragma warning disable CS1591\n[DreamBig.Entities.Entity(UseIdEquality = true)] public partial {declaration}";
+
+        var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+
+        var diagnostic = Assert.Single(diagnostics);
+        AssertReported(diagnostic, "DBENT014", source, "UseIdEquality = true", 1, 26, DiagnosticSeverity.Warning);
+        Assert.Contains($" already has {taken}, so ", diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Equal(["Id", "CreatedAt", "UpdatedAt", "CreatedBy", "UpdatedBy"], GeneratedProperties(driver));
+        Assert.DoesNotContain("IEquatable", Assert.Single(driver.GetRunResult().GeneratedTrees).ToString(), StringComparison.Ordinal);
+    }
+
+    /// <summary>The compiler accepts these beside the generated operators, so they do not stand in the way.</summary>
+    [Theory]
+    [InlineData("class Target { public bool op_Equality() => true; public bool op_Inequality() => true; }")]
+    [InlineData("class Target { public bool op_Equality(Target? other) => true; }")]
+    [InlineData("class Target : Base { } public class Base { public int op_Equality { get; set; } }")]
+    public void A_member_that_leaves_room_for_the_generated_operators_keeps_Id_equality(string declaration)
+    {
+        var entity = declaration.StartsWith("class Outer", StringComparison.Ordinal) ? "" : "[DreamBig.Entities.Entity(UseIdEquality = true)] ";
+        var source = $"#pragma warning disable CS1591\n{entity}public partial {declaration}";
+
+        var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+
+        Assert.Empty(diagnostics);
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Contains("op_Equality(Target?, Target?)", EqualityOf(output.GetTypeByMetadataName("Target")!));
+    }
+
     /// <summary>An abstract one is no implementation to keep: the generated one is what the base class asks for.</summary>
     [Theory]
     [InlineData("internal abstract class Base {")]
@@ -3940,6 +3985,25 @@ public sealed class EntitiesGeneratorTests
     [InlineData("IdName = \"set_Foo\"", "record Order(int Foo)", "IdName = \"set_Foo\"")]
     [InlineData("IdName = \"add_Changed\"", "class Order { public event System.Action? Changed; }", "IdName = \"add_Changed\"")]
     [InlineData("IdName = \"get_Item\"", "class Order { public int this[int i] => i; }", "IdName = \"get_Item\"")]
+    // The name of a generated operator.
+    [InlineData("UseIdEquality = true, CreatedAtName = \"op_Equality\"", "class Order", "CreatedAtName = \"op_Equality\"")]
+    [InlineData("UseIdEquality = true, IdName = \"op_Inequality\"", "class Order", "IdName = \"op_Inequality\"")]
+    // The name of an accessor of the generated member is taken.
+    [InlineData("", "class Order { public int get_Id() => 1; }", "Order")]
+    [InlineData("", "class Order { public static int get_Id<T>() => 1; }", "Order")]
+    [InlineData("SetterAccess = SetterAccess.Init", "class Order { public int get_Id() => 1; }", "Order")]
+    [InlineData("IdName = \"Key\"", "class Order { public int get_Key() => 1; }", "IdName = \"Key\"")]
+    [InlineData("", "class Order { public void set_Id(System.Guid value) { } }", "Order")]
+    [InlineData("", "class Order { public void set_UpdatedAt(System.DateTimeOffset? value) { } }", "Order")]
+    [InlineData("", "class Order { public void set_CreatedBy(string value) { } }", "Order")]
+    [InlineData("ActorType = typeof(int)", "class Order { public void set_CreatedBy(int? value) { } }", "Order")]
+    [InlineData("UseSoftDelete = true", "class Order { public void set_IsDeleted(bool value) { } }", "Order")]
+    [InlineData("", "class Order { public int get_Id { get; set; } }", "Order")]
+    [InlineData("", "class Order { public int set_Id; }", "Order")]
+    [InlineData("", "class Order { public event System.Action? get_Id; }", "Order")]
+    [InlineData("", "class Order { public class get_Id { } }", "Order")]
+    [InlineData("", "class Order<@get_Id>", "Order")]
+    [InlineData("", "class get_Id", "get_Id")]
     public void Reports_DBENT016_on_a_generated_member_name_that_the_Entity_cannot_have(string settings, string declaration, string reported)
     {
         var source = $"using DreamBig.Entities;\n#pragma warning disable CS1591, CS0067\n[Entity({settings})] public partial {declaration};";
@@ -3959,6 +4023,10 @@ public sealed class EntitiesGeneratorTests
     [InlineData("IdName = \"Clone\"", "record Order", "The Entity 'Order' cannot have a member named 'Clone' from IdName, because a record cannot have a member of that name; use a Name template to choose another name")]
     [InlineData("IdName = \"get_CreatedAt\"", "class Order", "The Entity 'Order' cannot have a member named 'get_CreatedAt' from IdName, because it is the name of an accessor of the generated member 'CreatedAt'; use a Name template to choose another name")]
     [InlineData("IdName = \"get_Foo\"", "class Order { public int Foo { get; set; } }", "The Entity 'Order' cannot have a member named 'get_Foo' from IdName, because it is the name of an accessor of the Entity's member 'Foo'; use a Name template to choose another name")]
+    [InlineData("UseIdEquality = true, IdName = \"op_Equality\"", "class Order", "The Entity 'Order' cannot have a member named 'op_Equality' from IdName, because it is the name of an operator of Id equality; use a Name template to choose another name")]
+    [InlineData("", "class Order { public int get_Id() => 1; }", "The Entity 'Order' cannot have a member named 'Id' from IdName, because its accessor 'get_Id' would have the name of a member of the Entity; use a Name template to choose another name")]
+    [InlineData("", "class Order<set_Id>", "The Entity 'Order<set_Id>' cannot have a member named 'Id' from IdName, because its accessor 'set_Id' would have the name of a type parameter of the Entity; use a Name template to choose another name")]
+    [InlineData("", "class get_Id", "The Entity 'get_Id' cannot have a member named 'Id' from IdName, because its accessor 'get_Id' would have the Entity's own name; use a Name template to choose another name")]
     public void DBENT016_names_the_Entity_the_name_and_what_it_clashes_with(string settings, string declaration, string message)
     {
         var source = $"using DreamBig.Entities;\n#pragma warning disable CS1591\n[Entity({settings})] public partial {declaration};";
@@ -4011,6 +4079,17 @@ public sealed class EntitiesGeneratorTests
     [InlineData("[Entity] public partial class Animal; [Entity] public partial class Id : Animal;")]
     [InlineData("public class Pet { public int Foo { get; set; } } [Entity(IdName = \"get_Foo\")] public partial class Order : Pet;")]
     [InlineData("[Entity] public partial class Animal; [Entity(UseSoftDelete = true)] public partial class CreatedAt : Animal;")]
+    // Overloads of an accessor, and methods with the name of an accessor that is not there or is inherited.
+    [InlineData("[Entity] public partial class Order { public int get_Id(int value) => value; public void set_Id(string value) { } public void set_Id() { } }")]
+    [InlineData("[Entity] public partial class Order { public void set_Id(in System.Guid value) { } public void set_UpdatedAt(System.DateTimeOffset value) { } }")]
+    [InlineData("[Entity(UseId = false)] public partial class Order { public int get_Id() => 1; }")]
+    [InlineData("[Entity(IdName = \"Key\")] public partial class Order { public int get_Id() => 1; }")]
+    [InlineData("public class Pet { public int get_Id() => 1; } [Entity] public partial class Order : Pet;")]
+    [InlineData("[Entity] public partial class Animal; [Entity] public partial class Order : Animal { public int get_Id() => 1; }")]
+    [InlineData("public partial class Outer<get_Id> { [Entity] public partial class Order; }")]
+    // The generated operators are not there, or only on the base Entity.
+    [InlineData("[Entity(CreatedAtName = \"op_Equality\")] public partial class Order;")]
+    [InlineData("[Entity(UseIdEquality = true)] public partial class Animal; [Entity(UseSoftDelete = true, IsDeletedName = \"op_Equality\")] public partial class Order : Animal;")]
     public void A_name_that_no_generated_member_clashes_with_still_generates(string entities)
     {
         var source = $"using DreamBig.Entities;\n#pragma warning disable CS1591\n{entities}";

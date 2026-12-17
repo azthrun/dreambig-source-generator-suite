@@ -114,7 +114,7 @@ internal sealed record EntityPart(
             problems.Insert(0, new(Diagnostics.MembersAlreadyDeclared, target.Location, target.DisplayName, string.Join(", ", kept.Select(name => $"'{name}'"))));
         }
 
-        var unusable = FindInaccessibleTypes(target, inherited, groups).Concat(FindUnusableNames(target, groups)).ToList();
+        var unusable = FindInaccessibleTypes(target, inherited, groups).Concat(FindUnusableNames(target, groups, idEquality)).ToList();
         problems.AddRange(unusable);
         return unusable.Count > 0
             ? Create(settings: null, groups: default, idEquality: null, new(problems.ToImmutable()))
@@ -170,28 +170,29 @@ internal sealed record EntityPart(
     }
 
     /// <summary>
-    /// The generated members with a name that is a valid identifier but one this Entity cannot give them, one problem for
-    /// each. Two members of one name are one problem, on the later one, as are more on each after the first. A member the
-    /// Entity already has is not generated, so its name is no problem here.
+    /// The generated members with a name that is a valid identifier but one this Entity cannot give them or their
+    /// accessors, one problem for each. Two members of one name are one problem, on the later one, as are more on each
+    /// after the first. A member the Entity already has is not generated, so its name is no problem here.
     /// </summary>
-    private static IEnumerable<EntityProblem> FindUnusableNames(EntityTarget target, IEnumerable<MemberGroup> groups)
+    private static IEnumerable<EntityProblem> FindUnusableNames(EntityTarget target, IEnumerable<MemberGroup> groups, IdEquality? idEquality)
     {
         // In the order they are emitted.
-        var generated = groups.SelectMany(group => group.Members).Where(member => member.IsGenerated).ToList();
-        var names = generated.Select(member => member.Name.TrimStart('@')).ToList();
+        var generated = groups.SelectMany(group => group.Members.Where(member => member.IsGenerated).Select(member => (Member: member, KeyName: group.KeyNameOf(member)))).ToList();
+        var names = generated.Select(item => item.Member.Name.TrimStart('@')).ToList();
         for (var i = 0; i < names.Count; i++)
         {
-            var (member, name) = (generated[i], names[i]);
+            var ((member, keyName), name) = (generated[i], names[i]);
             var first = names.IndexOf(name);
-            var earlier = first < i ? generated[first] : null;
+            var earlier = first < i ? generated[first].Member : null;
             var accessorOf = names.FirstOrDefault(other => name == "get_" + other || name == "set_" + other);
             var reason = name == target.Name ? "it is the Entity's own name"
                 : target.TypeParameters.Contains(name) ? "it is the name of a type parameter of the Entity"
                 : target.IsRecord && name == "Clone" ? "a record cannot have a member of that name"
+                : idEquality is not null && IdEquality.IsOperatorName(name) ? "it is the name of an operator of Id equality"
                 : earlier is not null ? null
                 : accessorOf is not null ? $"it is the name of an accessor of the generated member '{accessorOf}'"
                 : target.OwnAccessors.FirstOrDefault(accessor => accessor.Name == name) is { } own ? $"it is the name of an accessor of the Entity's member '{own.Member}'"
-                : null;
+                : FindBlockedAccessor("get_" + name, parameterType: null) ?? FindBlockedAccessor("set_" + name, keyName);
             if (reason is not null)
             {
                 yield return new(Diagnostics.UnusableMemberName, target.LocationOf(member.NameSetting), target.DisplayName, name, member.NameSetting, reason);
@@ -203,6 +204,12 @@ internal sealed record EntityPart(
                 yield return new(Diagnostics.UnusableMemberName, location, target.DisplayName, name, $"{earlier.NameSetting} and {member.NameSetting}", "two members cannot have one name");
             }
         }
+
+        string? FindBlockedAccessor(string accessor, string? parameterType) =>
+            accessor == target.Name ? $"its accessor '{accessor}' would have the Entity's own name"
+            : target.TypeParameters.Contains(accessor) ? $"its accessor '{accessor}' would have the name of a type parameter of the Entity"
+            : target.AccessorNames.Any(member => member.Blocks(accessor, parameterType)) ? $"its accessor '{accessor}' would have the name of a member of the Entity"
+            : null;
     }
 
     private static EntityProblem CannotStandIn(EntityTarget target, ConsumerMember existing, MemberSpec member)

@@ -8,7 +8,7 @@
 
 ## Cause
 
-`UseIdEquality` is `true` for an Entity that already has equality members that Id equality would collide with or replace. The warning is on that argument, or on the Entity's name when the setting comes from the Entity defaults, and lists what is there: "The Entity 'Order' already has 'Equals', 'GetHashCode', so DreamBig.Entities generates no Id equality for it; remove your own equality to get the generated one, or set UseIdEquality to false".
+`UseIdEquality` is `true` for an Entity that already has equality members that Id equality would collide with or replace. The warning is on that argument, or on the Entity's name when the setting comes from the Entity defaults, and lists what is there: "The Entity 'Order' already has 'Equals', 'GetHashCode', so DreamBig.Entities generates no Id equality for it; remove or rename your own to get the generated one, or set UseIdEquality to false".
 
 ```csharp
 [Entity(UseIdEquality = true)] // DBENT014
@@ -31,11 +31,13 @@ These count, on an Entity `Order`:
 - The operators `==` and `!=` between two `Order`s.
 - Any member named `Equals` or `GetHashCode` that is not a method, such as a property, declared on the Entity or inherited from a base class and accessible in the Entity.
 
+- Anything else of the Entity with the name of a generated method or operator (`Equals`, `GetHashCode`, `op_Equality` or `op_Inequality`), which leaves no room for that one: a type parameter, as in `Order<Equals>`, the Entity's own name, or a property, field, event or nested type it declares named `op_Equality` or `op_Inequality`.
+
 An overload with other parameters, such as `Equals(string)`, does not count.
 
 ## How to fix
 
 Do one of these:
 
-- Remove your own equality, and use the generated one.
+- Remove your own equality, and use the generated one. Rename a type parameter, member or Entity that only has the name of a generated method or operator.
 - Keep yours, and set `UseIdEquality = false` on the Entity, or remove the setting if it is written there.

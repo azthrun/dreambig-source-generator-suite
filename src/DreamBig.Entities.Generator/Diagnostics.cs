@@ -305,11 +305,11 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor EqualityAlreadyDeclared = new(
         id: "DBENT014",
         title: "The Entity already has an equality of its own",
-        messageFormat: "The Entity '{0}' already has {1}, so DreamBig.Entities generates no Id equality for it; remove your own equality to get the generated one, or set UseIdEquality to false",
+        messageFormat: "The Entity '{0}' already has {1}, so DreamBig.Entities generates no Id equality for it; remove or rename your own to get the generated one, or set UseIdEquality to false",
         category: "Usage",
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
-        description: "An Equals, GetHashCode, == or != that the Entity declares, or an Equals or GetHashCode it inherits from a base class, is kept. DreamBig.Entities then generates no part of Id equality, because a mix of the two would not be consistent.",
+        description: "An Equals, GetHashCode, == or != that the Entity declares, or an Equals or GetHashCode it inherits from a base class, is kept. DreamBig.Entities then generates no part of Id equality, because a mix of the two would not be consistent. The same goes for a type parameter, another member or an Entity with the name of one of them, which leaves no room for the generated one.",
         helpLinkUri: HelpLinkBase + "DBENT014.md");
 
     public static readonly DiagnosticDescriptor UnusableMemberType = new(
@@ -373,7 +373,7 @@ internal static class Diagnostics
         category: "Usage",
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "A name that is a valid identifier can still be one that the Entity cannot give a generated member: the name of another generated member or of an accessor, the Entity's own name or that of its type parameter, or Clone on a record.",
+        description: "A name that is a valid identifier can still be one that the Entity cannot give a generated member: the name of another generated member or of an accessor, the Entity's own name or that of its type parameter, an operator of Id equality, or Clone on a record. The same goes for a name whose accessors, such as get_Id, would have a name that is taken.",
         helpLinkUri: HelpLinkBase + "DBENT016.md");
 
     /// <summary>

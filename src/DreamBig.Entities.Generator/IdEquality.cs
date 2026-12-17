@@ -17,8 +17,14 @@ internal sealed record IdEquality(string EntityType, string IdType, string IdInt
     /// <summary>Whether <see cref="IdType"/> has the nullability of an interface the Entity lists itself, so that it may not allow the default value.</summary>
     public bool IgnoresNullability { get; init; }
 
+    /// <summary>The names of the generated methods and operators, as the Entity's members have them.</summary>
+    private static readonly string[] MemberNames = ["Equals", "GetHashCode", WellKnownMemberNames.EqualityOperatorName, WellKnownMemberNames.InequalityOperatorName];
+
     /// <summary>What a message can list as the Entity's own equality, in the order it does.</summary>
-    private static readonly string[] Names = ["Equals", "GetHashCode", "==", "!="];
+    private static readonly string[] Names = ["Equals", "GetHashCode", "==", "!=", WellKnownMemberNames.EqualityOperatorName, WellKnownMemberNames.InequalityOperatorName];
+
+    /// <summary>Whether the name is that of a generated operator, which no other member beside it can have.</summary>
+    public static bool IsOperatorName(string name) => name is WellKnownMemberNames.EqualityOperatorName or WellKnownMemberNames.InequalityOperatorName;
 
     /// <summary>
     /// Decides whether the Entity gets Id equality: only the root of a hierarchy does. The settings of an Entity below it
@@ -58,7 +64,7 @@ internal sealed record IdEquality(string EntityType, string IdType, string IdInt
 
         if (!target.OwnEquality.IsEmpty)
         {
-            problems.Add(new(Diagnostics.EqualityAlreadyDeclared, location, target.DisplayName, string.Join(", ", target.OwnEquality.Select(name => $"'{name}'"))));
+            problems.Add(new(Diagnostics.EqualityAlreadyDeclared, location, target.DisplayName, string.Join(", ", target.OwnEquality)));
             return null;
         }
 
@@ -76,10 +82,11 @@ internal sealed record IdEquality(string EntityType, string IdType, string IdInt
     }
 
     /// <summary>
-    /// The equality the Entity has without the generator, its own or inherited, which the generated one would collide with
-    /// or replace: each of <c>Equals</c>, <c>GetHashCode</c>, <c>==</c> and <c>!=</c> that is there. An overload with
-    /// other parameters does not count, nor does an abstract override in a base class: it has no code to keep, and the
-    /// generated method implements it. Any other abstract method of a base class does count.
+    /// What the Entity has without the generator that the generated equality would collide with or replace, as a message
+    /// lists it: each of <c>Equals</c>, <c>GetHashCode</c>, <c>==</c> and <c>!=</c> that is there, its own or inherited,
+    /// and whatever else of the Entity has the name of one. An overload with other parameters does not count, nor does an
+    /// abstract override in a base class: it has no code to keep, and the generated method implements it. Any other
+    /// abstract method of a base class does count.
     /// </summary>
     public static IEnumerable<string> FindOwn(INamedTypeSymbol entity, Compilation compilation, CancellationToken cancellationToken)
     {
@@ -110,7 +117,9 @@ internal sealed record IdEquality(string EntityType, string IdType, string IdInt
             }
         }
 
-        return Names.Where(found.Contains);
+        return Names.Where(found.Contains).Select(name => $"'{name}'")
+            .Concat(entity.TypeParameters.Where(parameter => MemberNames.Contains(parameter.Name)).Select(parameter => $"the type parameter '{parameter.Name}'"))
+            .Concat(MemberNames.Where(name => name == entity.Name).Select(name => $"the name '{name}'"));
     }
 
     /// <summary>What a message calls the member if it is in the way of a generated one, else <see langword="null"/>.</summary>
@@ -118,8 +127,9 @@ internal sealed record IdEquality(string EntityType, string IdType, string IdInt
     {
         if (member is not IMethodSymbol method)
         {
-            // A property, field or type of that name leaves no room for the method.
-            return member.Name is "Equals" or "GetHashCode" ? member.Name : null;
+            // A property, field or type of that name leaves no room for the method. An operator hides an inherited one.
+            return member.Name is "Equals" or "GetHashCode"
+                || (IsOperatorName(member.Name) && SymbolEqualityComparer.Default.Equals(member.ContainingType, entity)) ? member.Name : null;
         }
 
         if (IsExplicit(method))
@@ -132,8 +142,8 @@ internal sealed record IdEquality(string EntityType, string IdType, string IdInt
             { Name: "GetHashCode", Arity: 0, Parameters.Length: 0 } => "GetHashCode",
             { Name: "Equals", Arity: 0, Parameters.Length: 1 }
                 when method.Parameters[0] is { RefKind: RefKind.None, Type: var type } && (type.SpecialType == SpecialType.System_Object || type.TypeKind == TypeKind.Dynamic || IsEntity(type)) => "Equals",
-            { Name: WellKnownMemberNames.EqualityOperatorName } when method.Parameters.All(parameter => IsEntity(parameter.Type)) => "==",
-            { Name: WellKnownMemberNames.InequalityOperatorName } when method.Parameters.All(parameter => IsEntity(parameter.Type)) => "!=",
+            { Name: WellKnownMemberNames.EqualityOperatorName, Parameters.Length: 2 } when method.Parameters.All(parameter => IsEntity(parameter.Type)) => "==",
+            { Name: WellKnownMemberNames.InequalityOperatorName, Parameters.Length: 2 } when method.Parameters.All(parameter => IsEntity(parameter.Type)) => "!=",
             _ => null,
         };
 

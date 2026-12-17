@@ -157,7 +157,8 @@ public sealed class EntityAttribute : Attribute
     /// The Entity needs an Id (an error otherwise, DBENT013) and cannot be a record, which has value equality of its own
     /// (DBENT012). If it already has an <c>Equals</c>, <c>GetHashCode</c>, <c>==</c> or <c>!=</c> that this would
     /// replace, its own or an <c>Equals</c> or <c>GetHashCode</c> from a base class, that is kept, no equality is
-    /// generated, and there is a warning (DBENT014).
+    /// generated, and there is a warning (DBENT014). The same happens when something else of the Entity, such as a type
+    /// parameter, has the name of one of these.
     /// </para>
     /// <para>
     /// Only the topmost Entity of a hierarchy gets the equality, and the Entities that derive from it inherit it. Setting

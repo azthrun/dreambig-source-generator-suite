@@ -43,6 +43,12 @@ internal sealed record MemberGroup(string Interface, string TypeParameter, Setti
     /// <summary>The setting that gives the type of one of the group's members, or <see langword="null"/> for <c>IsDeleted</c>, which is always a <c>bool</c>.</summary>
     public string? TypeSettingOf(MemberSpec member) => Interface == SoftDelete && member.InterfaceName == "IsDeleted" ? null : TypeSetting;
 
+    /// <summary>The type of one of the group's members without the nullable annotations of reference types; see <see cref="TypeNames.WithoutNullability"/>.</summary>
+    public string KeyNameOf(MemberSpec member) =>
+        member.Type == Type.Name ? Type.KeyName
+        : member.Type == Type.Name + "?" ? Type.KeyName + "?"
+        : member.Type;
+
     /// <summary>
     /// The group with the nullability that the Entity already has the interface with. Its members keep their types, so
     /// the interface can then return <see langword="null"/> for a type that does not allow it.

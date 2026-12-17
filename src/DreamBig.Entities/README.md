@@ -224,7 +224,7 @@ Id equality is not available everywhere:
 
 - On a record it is an error ([DBENT012](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT012.md)), because a record has value equality of its own.
 - Without an Id (`UseId = false`) it is an error too ([DBENT013](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT013.md)).
-- If the Entity already has an `Equals`, `GetHashCode`, `==` or `!=` of its own, or inherits an `Equals` or `GetHashCode` from a base class, yours is kept, no equality is generated, and there is a warning ([DBENT014](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT014.md)).
+- If the Entity already has an `Equals`, `GetHashCode`, `==` or `!=` of its own, or inherits an `Equals` or `GetHashCode` from a base class, yours is kept, no equality is generated, and there is a warning ([DBENT014](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT014.md)). The same happens when something else of the Entity, such as a type parameter, has the name of one of these.
 
 When you switch it on for the whole assembly with the [Entity defaults](#entity-defaults), set `UseIdEquality = false` on the records and on the Entities without an Id.
 
@@ -247,7 +247,7 @@ global::System.Guid global::DreamBig.Entities.IHasId<global::System.Guid>.Id { g
 
 So code written against the interfaces works whatever the members are called: `((IHasId<Guid>)article).Id = id` sets `article.ArticleId`.
 
-A template that does not give a valid C# identifier, such as `"{Name}Id"` or `"{Entity}-Id"`, is an error ([DBENT006](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT006.md)). To use a C# keyword as a name, write it without `@`. A valid name that the Entity cannot use is an error too ([DBENT016](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT016.md)): the name of another generated member or of an accessor, such as `get_CreatedAt`, the Entity's own name or that of its type parameter, or `Clone` on a record.
+A template that does not give a valid C# identifier, such as `"{Name}Id"` or `"{Entity}-Id"`, is an error ([DBENT006](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT006.md)). To use a C# keyword as a name, write it without `@`. A valid name that the Entity cannot use is an error too ([DBENT016](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT016.md)): the name of another generated member or of an accessor, such as `get_CreatedAt`, the Entity's own name or that of its type parameter, an operator of Id equality (`op_Equality`), or `Clone` on a record. The same goes for a name whose accessors cannot have theirs, such as `Id` next to a method `get_Id()` of your own.
 
 ## Virtual members
 
@@ -715,5 +715,5 @@ To soft-delete an Entity, call `stamper.Deleted(entity)` instead of `session.Del
 | [DBENT011](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT011.md) | Warning | An Entity switches off a Member group that its base Entity has, or sets `UseIdEquality` to something else than the topmost Entity of its hierarchy has. Neither has an effect. |
 | [DBENT012](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT012.md) | Error | `UseIdEquality` is on for a record. |
 | [DBENT013](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT013.md) | Error | `UseIdEquality` is on for an Entity without the Identity Member group. |
-| [DBENT014](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT014.md) | Warning | `UseIdEquality` is on, but the Entity already has an equality of its own, which is kept; none is generated. |
+| [DBENT014](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT014.md) | Warning | `UseIdEquality` is on, but the Entity already has an equality of its own, or something else with a name that Id equality needs. Yours is kept; none is generated. |
 | [DBENT015](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT015.md) | Error | `IdType`, `ActorType` or `ConcurrencyTokenType`, on an Entity or on the Entity defaults, is a type that the generated members cannot have, such as `void` or a type less accessible than the Entity. |
