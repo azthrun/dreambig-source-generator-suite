@@ -11,15 +11,19 @@ namespace DreamBig.Entities.Generator;
 /// <param name="Owner">What has the type.</param>
 /// <param name="Name">The name of the member or setting.</param>
 /// <param name="GeneratedType">The type that the generated member has or would have, as the generated code writes it.</param>
-internal sealed record UnseenType(UnseenTypeOwner Owner, string Name, string GeneratedType)
+/// <param name="Interface">
+/// For a member, the <see cref="MemberGroup.ComparisonKey"/> of the interface that is all the Entity loses, so that nothing
+/// is lost when it has that without the generator; <see langword="null"/> when it loses more, and for a setting.
+/// </param>
+internal sealed record UnseenType(UnseenTypeOwner Owner, string Name, string GeneratedType, string? Interface = null)
 {
     private const string Prefix = "// DreamBig.Entities cannot see the type of ";
 
-    // No name contains a colon and a space, and the type is last because it can.
+    // No name or type contains a colon and a space.
     private const string Separator = ": ";
 
-    /// <summary>The comment, e.g. <c>// DreamBig.Entities cannot see the type of Member Id: global::System.Guid</c>.</summary>
-    public string ToComment() => $"{Prefix}{Owner} {Name}{Separator}{GeneratedType}";
+    /// <summary>The comment, e.g. <c>// DreamBig.Entities cannot see the type of Member Id: global::System.Guid: DreamBig.Entities.IHasId{System.Guid}</c>.</summary>
+    public string ToComment() => $"{Prefix}{Owner} {Name}{Separator}{GeneratedType}{(Interface is null ? string.Empty : Separator + Interface)}";
 
     /// <summary>Those in the comments above a declaration; none when it is not a generated part.</summary>
     public static IEnumerable<UnseenType> FindAll(SyntaxNode declaration) =>
@@ -30,15 +34,15 @@ internal sealed record UnseenType(UnseenTypeOwner Owner, string Name, string Gen
 
     private static UnseenType? Parse(string comment)
     {
-        if (!comment.StartsWith(Prefix, StringComparison.Ordinal)
-            || comment.IndexOf(Separator, StringComparison.Ordinal) is not (> 0 and var end))
+        if (!comment.StartsWith(Prefix, StringComparison.Ordinal))
         {
             return null;
         }
 
-        var subject = comment.Substring(Prefix.Length, end - Prefix.Length).Split(' ');
-        return subject.Length == 2 && Enum.TryParse<UnseenTypeOwner>(subject[0], out var owner)
-            ? new(owner, subject[1], comment.Substring(end + Separator.Length))
+        var parts = comment.Substring(Prefix.Length).Split([Separator], StringSplitOptions.None);
+        var subject = parts[0].Split(' ');
+        return parts.Length is 2 or 3 && subject.Length == 2 && Enum.TryParse<UnseenTypeOwner>(subject[0], out var owner)
+            ? new(owner, subject[1], parts[1], parts.ElementAtOrDefault(2))
             : null;
     }
 }

@@ -1,6 +1,6 @@
 # A Product may ship an analyzer beside its generator, for what only the final compilation shows
 
-Source generators cannot see each other's output: a type that another generator emits does not exist for ours, although the compiler finds it. A generator can therefore not tell a type that is missing from one that another generator emits. If it reports neither, the **Consumer** silently gets other code than they asked for; if it reports both, a missing type gives a second error beside the compiler's own.
+Source generators cannot see each other's output: a type that another generator emits does not exist for ours, nor does a `global using` that it emits, although the compiler finds both. A generator can therefore not tell a type that is missing from one that another generator emits. If it reports neither, the **Consumer** silently gets other code than they asked for; if it reports both, a missing type gives a second error beside the compiler's own.
 
 A **Product** may therefore also have a `DiagnosticAnalyzer`, which runs on the final compilation with the output of every generator. It is in the generator's assembly, so the package keeps its shape (ADR 0002), and shares the Product's diagnostic IDs. It is only for what the generator cannot decide; every other diagnostic stays in the generator.
 

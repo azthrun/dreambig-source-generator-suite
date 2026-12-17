@@ -176,7 +176,8 @@ public sealed class EntityAttribute : Attribute
     /// A type that no such property can have is an error (DBENT015): <c>void</c>, a generic type without its type
     /// arguments such as <c>List&lt;&gt;</c>, a static class, a <c>ref struct</c> such as <c>Span&lt;int&gt;</c>,
     /// <c>TypedReference</c>, a pointer or function pointer or a type built from one, and <c>dynamic</c> or a type built
-    /// from it. So are a <c>file</c> type and a type less accessible than the Entity.
+    /// from it. So are a <c>file</c> type and a type less accessible than the Entity. A type that DreamBig.Entities
+    /// cannot see, because another source generator emits it or a <c>global using</c> for it, is an error too (DBENT017).
     /// </para>
     /// <para>
     /// The Entity implements <see cref="IHasId{TId}"/> with the same type. A reference type such as
@@ -192,7 +193,8 @@ public sealed class EntityAttribute : Attribute
     /// </summary>
     /// <remarks>
     /// The Entity implements <see cref="ITimestamped{TTimestamp}"/> and <see cref="ISoftDeletable{TTimestamp}"/>, each
-    /// when it has that Member group, with the same type.
+    /// when it has that Member group, with the same type. A type that is found only through a <c>global using</c> that
+    /// another source generator emits is an error (DBENT017).
     /// </remarks>
     public Type TimestampType { get; set; } = typeof(DateTimeOffset);
 

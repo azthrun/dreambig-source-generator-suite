@@ -30,6 +30,9 @@ internal sealed record MemberGroup(string Interface, string TypeParameter, Setti
     /// <summary>What tells whether an interface of the Entity is this one to C#; see <see cref="ListedInterface"/>.</summary>
     public string Key => $"{Interface}<{Type.KeyName}>";
 
+    /// <summary>The <see cref="TypeNames.ComparisonKey"/> of the interface, e.g. <c>DreamBig.Entities.IHasId{System.Int64}</c>.</summary>
+    public string ComparisonKey => $"{Interface.Substring("global::".Length)}{{{Type.SignatureKey}}}";
+
     /// <summary>The setting that gives <see cref="Type"/>.</summary>
     public string TypeSetting => Interface switch
     {

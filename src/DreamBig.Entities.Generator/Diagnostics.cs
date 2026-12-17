@@ -399,7 +399,7 @@ internal static class Diagnostics
         description: "A name that is a valid identifier can still be one that the Entity cannot give a generated member: the name of another generated member or of an accessor, the Entity's own name or that of its type parameter, an operator of Id equality, or Clone on a record. The same goes for a name whose accessors, such as get_Id, would have a name that is taken.",
         helpLinkUri: HelpLinkBase + "DBENT016.md");
 
-    public static readonly DiagnosticDescriptor UnseenMemberType = new(
+    public static readonly DiagnosticDescriptor UnseenSettingType = new(
         id: UnseenTypeId,
         title: UnseenTypeTitle,
         messageFormat: "The Entity '{0}' has {1} '{2}', but DreamBig.Entities {3} because the setting needs a {4} that another source generator emits, which DreamBig.Entities cannot see; {5}",
@@ -410,7 +410,7 @@ internal static class Diagnostics
         helpLinkUri: UnseenTypeHelpLink);
 
     /// <summary>DBENT017 for the Entity defaults, which belong to no one Entity.</summary>
-    public static readonly DiagnosticDescriptor UnseenDefaultMemberType = new(
+    public static readonly DiagnosticDescriptor UnseenDefaultSettingType = new(
         id: UnseenTypeId,
         title: UnseenTypeTitle,
         messageFormat: "The Entity defaults have {0} '{1}', but DreamBig.Entities {2} because the setting needs a {3} that another source generator emits, which DreamBig.Entities cannot see; {4}",
@@ -455,7 +455,7 @@ internal static class Diagnostics
         InaccessibleDefaultMemberType,
         InaccessibleInheritedMemberType,
         UnusableMemberName,
-        UnseenMemberType,
-        UnseenDefaultMemberType,
+        UnseenSettingType,
+        UnseenDefaultSettingType,
     ];
 }

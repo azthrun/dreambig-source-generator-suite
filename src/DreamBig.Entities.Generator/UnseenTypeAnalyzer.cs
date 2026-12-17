@@ -16,7 +16,7 @@ public sealed class UnseenTypeAnalyzer : DiagnosticAnalyzer
 {
     /// <inheritdoc />
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } =
-        [Diagnostics.MemberHasAnotherType, Diagnostics.MemberNeedsUnseenUsing, Diagnostics.UnseenMemberType, Diagnostics.UnseenDefaultMemberType];
+        [Diagnostics.MemberHasAnotherType, Diagnostics.MemberNeedsUnseenUsing, Diagnostics.UnseenSettingType, Diagnostics.UnseenDefaultSettingType];
 
     /// <inheritdoc />
     public override void Initialize(AnalysisContext context)
@@ -51,7 +51,7 @@ public sealed class UnseenTypeAnalyzer : DiagnosticAnalyzer
             else if (FindEmittedType(attribute, unseen.Name) is { } type)
             {
                 context.ReportDiagnostic(Diagnostic.Create(
-                    Diagnostics.UnseenMemberType,
+                    Diagnostics.UnseenSettingType,
                     DeclaredSettings.LocationOf(attribute, unseen.Name, context.CancellationToken),
                     [entity.ToDisplayString(), .. MessageArguments(unseen, type, context.Compilation)]));
             }
@@ -61,7 +61,7 @@ public sealed class UnseenTypeAnalyzer : DiagnosticAnalyzer
                 && reportedDefaults.TryAdd(unseen.Name, true))
             {
                 context.ReportDiagnostic(Diagnostic.Create(
-                    Diagnostics.UnseenDefaultMemberType,
+                    Diagnostics.UnseenDefaultSettingType,
                     DeclaredSettings.LocationOf(defaults, unseen.Name, context.CancellationToken),
                     [.. MessageArguments(unseen, defaultType, context.Compilation)]));
             }
@@ -82,8 +82,9 @@ public sealed class UnseenTypeAnalyzer : DiagnosticAnalyzer
         // emitted or not: nothing in the final compilation tells.
         var needsUsing = TypeNames.NamedTypesIn(type).All(named => !SymbolEqualityComparer.Default.Equals(named.ContainingAssembly, compilation.Assembly));
 
-        // The setting can ask for the type that is used without it, also when the member is always nullable.
-        var isSameType = ConsumerMember.IsSameType(type, setting.GeneratedType) || TypeNames.Nullable(type) == setting.GeneratedType;
+        // The setting can ask for the type that is used without it. The Actor members are nullable whatever it says.
+        var isSameType = ConsumerMember.IsSameType(type, setting.GeneratedType)
+            || (setting.Name == DeclaredSettings.ActorTypeSetting && TypeNames.Nullable(type) == setting.GeneratedType);
         var isTimestamp = setting.Name == DeclaredSettings.TimestampTypeSetting;
         return
         [
@@ -106,7 +107,7 @@ public sealed class UnseenTypeAnalyzer : DiagnosticAnalyzer
             IFieldSymbol field => field.Type,
             _ => null,
         };
-        if (member is null || type is null || TypeNames.HasMissingType(type))
+        if (member is null || type is null || TypeNames.HasMissingType(type) || Implements(entity, unseen.Interface))
         {
             return;
         }
@@ -122,4 +123,9 @@ public sealed class UnseenTypeAnalyzer : DiagnosticAnalyzer
             ? Diagnostic.Create(Diagnostics.MemberNeedsUnseenUsing, location, entity.ToDisplayString(), member.Name, typeName)
             : Diagnostic.Create(Diagnostics.MemberHasAnotherType, location, entity.ToDisplayString(), member.Name, typeName, TypeNames.ForMessage(unseen.GeneratedType)));
     }
+
+    /// <summary>Whether the Entity has the interface without the generator. One that it only lists is the compiler's error, which does not say why.</summary>
+    private static bool Implements(INamedTypeSymbol entity, string? comparisonKey) =>
+        entity.AllInterfaces.Any(candidate => TypeNames.ComparisonKey(candidate) == comparisonKey
+            && candidate.GetMembers().All(member => entity.FindImplementationForInterfaceMember(member) is not null));
 }

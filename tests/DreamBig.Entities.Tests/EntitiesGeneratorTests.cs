@@ -3183,7 +3183,7 @@ public sealed class EntitiesGeneratorTests
 
     /// <summary>
     /// A type that another generator emits is missing to this one, but the compiler finds it and reports nothing, so the
-    /// error on the inherited member is the only one.
+    /// error on the inherited member is the only one from the generator. The analyzer also reports the setting.
     /// </summary>
     [Theory]
     [InlineData("Staff.Who? DeletedBy", "[Entity(UseSoftDelete = true, ActorType = typeof(Gen))] public partial class Dog : ThatBase;")]

@@ -187,6 +187,54 @@ public class UnseenTypeAnalyzerTests
         }
     }
 
+    /// <summary>An Entity that gets the interface without the generator loses nothing, so there is nothing to report.</summary>
+    [Theory]
+    [InlineData("global using Key = System.Guid;", "[Entity] public partial class Dog : IHasId<Key> { public Key? Id { get; set; } Key IHasId<Key>.Id { get; set; } }", "IHasId<System.Guid>")]
+    [InlineData("global using Key = System.Guid;", "[Entity] public partial class Dog : IHasId<Key> { public Key Id { get; set; } Key IHasId<Key>.Id { get; set; } }", "IHasId<System.Guid>")]
+    [InlineData("global using Key = System.Guid;", "[Entity] public partial class Dog : IHasId<Key> { public Key Id { get; set; } }", "IHasId<System.Guid>")]
+    [InlineData("global using Key = System.Guid;", "public class Plain : IHasId<Key> { public Key Id { get; set; } } [Entity] public partial class Dog : Plain;", "IHasId<System.Guid>")]
+    [InlineData("global using Key = System.Guid;", "[Entity(IdType = typeof((System.Guid, int)))] public partial class Dog : IHasId<(Key Shop, int Number)> { public (Key Shop, int Number) Id { get; set; } }", "IHasId<(System.Guid Shop, int Number)>")]
+    [InlineData("global using Key = System.DateTimeOffset;", "[Entity] public partial class Dog : ITimestamped<Key> { public Key? UpdatedAt { get; set; } }", "ITimestamped<System.DateTimeOffset>")]
+    [InlineData("global using Key = System.DateTimeOffset;", "[Entity(UseSoftDelete = true)] public partial class Dog : ISoftDeletable<Key> { public Key? DeletedAt { get; set; } }", "ISoftDeletable<System.DateTimeOffset>")]
+    [InlineData("global using Key = System.Boolean;", "[Entity(UseSoftDelete = true)] public partial class Dog : ISoftDeletable<System.DateTimeOffset> { public Key IsDeleted { get; set; } }", "ISoftDeletable<System.DateTimeOffset>")]
+    [InlineData("global using Key = System.Int32;", "[Entity(ActorType = typeof(int))] public partial class Dog : IActorStamped<Key?> { public Key? CreatedBy { get; set; } }", "IActorStamped<int?>")]
+    [InlineData("global using Key = System.String;", "[Entity(UseSoftDelete = true)] public partial class Dog : IDeletionActorStamped<Key> { public Key DeletedBy { get; set; } = string.Empty; }", "IDeletionActorStamped<string>")]
+    public void A_member_is_not_reported_when_the_Entity_has_the_interface_through_a_global_using_from_another_generator(string emitted, string entity, string expectedInterface)
+    {
+        foreach (var (_, output, diagnostics) in RunWithEmitted(entity, emitted))
+        {
+            Assert.Empty(diagnostics);
+            Assert.Empty(GeneratorHarness.Problems(output));
+            Assert.Contains(output.GetTypeByMetadataName("Dog")!.AllInterfaces, candidate => candidate.ToDisplayString() == $"DreamBig.Entities.{expectedInterface}");
+        }
+    }
+
+    /// <summary>The interface with another type argument is not that of the Member group, and without the group's own there is no Id equality.</summary>
+    [Theory]
+    [InlineData("global using Key = System.Int32;", "[Entity] public partial class Dog : IHasId<Key> { public Key Id { get; set; } }", "Id")]
+    [InlineData("global using Key = System.Int32;", "[Entity(UseSoftDelete = true, ActorType = typeof(long))] public partial class Dog : IDeletionActorStamped<Key?> { public Key? DeletedBy { get; set; } }", "DeletedBy")]
+    [InlineData("global using Key = System.DateTime;", "public class Plain : ITimestamped<Key> { Key ITimestamped<Key>.CreatedAt { get; set; } public Key? UpdatedAt { get; set; } } [Entity] public partial class Dog : Plain;", "UpdatedAt")]
+    [InlineData("global using Key = System.Guid;", "[Entity(UseIdEquality = true)] public partial class Dog : IHasId<Key> { public Key Id { get; set; } }", "Id")]
+    public void A_member_is_reported_when_the_interface_the_Entity_has_does_not_give_it_all(string emitted, string entity, string reportedOn)
+    {
+        foreach (var (source, output, diagnostics) in RunWithEmitted(entity, emitted))
+        {
+            AssertReported(Assert.Single(diagnostics), "DBENT009", source, reportedOn);
+            Assert.Empty(GeneratorHarness.Problems(output));
+        }
+    }
+
+    /// <summary>Listing the interface is not enough: the compiler's error does not say why the Entity does not implement it.</summary>
+    [Fact]
+    public void A_member_is_reported_when_the_Entity_lists_the_interface_but_does_not_implement_it()
+    {
+        foreach (var (source, output, diagnostics) in RunWithEmitted("[Entity] public partial class Dog : IHasId<System.Guid> { public Gen? Id { get; set; } }"))
+        {
+            AssertReported(Assert.Single(diagnostics), "DBENT009", source, "Id");
+            Assert.Equal("CS0738", Assert.Single(GeneratorHarness.Problems(output)).Id);
+        }
+    }
+
     /// <summary>
     /// For a type from a library, only a global using can be what the generator did not see. One from the project can be
     /// emitted itself, which nothing in the final compilation shows. The type that is used is named only when it is another.
@@ -199,6 +247,9 @@ public class UnseenTypeAnalyzerTests
     [InlineData("global using Key = System.Int32;", "[Entity(IdType = typeof(System.Collections.Generic.List<Key>))] public partial class Dog;", "IdType = typeof(System.Collections.Generic.List<Key>)", "The Entity 'Dog' has IdType 'System.Collections.Generic.List<int>', but DreamBig.Entities uses 'System.Guid' instead", GlobalUsing)]
     [InlineData("global using Key = System.String;", "[Entity(ActorType = typeof(Key))] public partial class Dog;", "ActorType = typeof(Key)", "The Entity 'Dog' has ActorType 'string', but DreamBig.Entities ignores the setting", GlobalUsing)]
     [InlineData("global using Key = System.Int32;", "[assembly: EntityDefaults(ActorType = typeof(int))] [Entity(ActorType = typeof(Key))] public partial class Dog;", "ActorType = typeof(Key)", "The Entity 'Dog' has ActorType 'int', but DreamBig.Entities ignores the setting", GlobalUsing)]
+    [InlineData("global using Key = System.Int32;", "[assembly: EntityDefaults(ActorType = typeof(int?))] [Entity(ActorType = typeof(Key))] public partial class Dog;", "ActorType = typeof(Key)", "The Entity 'Dog' has ActorType 'int', but DreamBig.Entities ignores the setting", GlobalUsing)]
+    [InlineData("global using Key = System.Int32;", "[assembly: EntityDefaults(IdType = typeof(int?))] [Entity(IdType = typeof(Key))] public partial class Dog;", "IdType = typeof(Key)", "The Entity 'Dog' has IdType 'int', but DreamBig.Entities uses 'int?' instead", GlobalUsing)]
+    [InlineData("global using Key = System.UInt64;", "[assembly: EntityDefaults(ConcurrencyTokenType = typeof(ulong?))] [Entity(UseConcurrencyToken = true, ConcurrencyTokenType = typeof(Key))] public partial class Dog;", "ConcurrencyTokenType = typeof(Key)", "The Entity 'Dog' has ConcurrencyTokenType 'ulong', but DreamBig.Entities uses 'ulong?' instead", GlobalUsing)]
     [InlineData("global using Key = System.Guid;", "[assembly: EntityDefaults(IdType = typeof(Key))] [Entity] public partial class Dog;", "IdType = typeof(Key)", "The Entity defaults have IdType 'System.Guid', but DreamBig.Entities ignores the setting", GlobalUsing)]
     [InlineData("global using System;", "[Entity(TimestampType = typeof(DateTime))] public partial class Dog;", "TimestampType = typeof(DateTime)", "The Entity 'Dog' has TimestampType 'System.DateTime', but DreamBig.Entities uses 'System.DateTimeOffset' instead", GlobalUsing)]
     [InlineData("global using System;", "[assembly: EntityDefaults(TimestampType = typeof(DateTimeOffset))] [Entity] public partial class Dog;", "TimestampType = typeof(DateTimeOffset)", "The Entity defaults have TimestampType 'System.DateTimeOffset', but DreamBig.Entities ignores the setting", GlobalUsing)]

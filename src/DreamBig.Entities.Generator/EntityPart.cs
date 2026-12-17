@@ -102,7 +102,9 @@ internal sealed record EntityPart(
                     }
                     else if (missingInSetting is null)
                     {
-                        unseen.Add(new(UnseenTypeOwner.Member, existing.Name, member.Type));
+                        // Without the interface, the Entity does not get Id equality either.
+                        var losesEquality = group.Interface == MemberGroup.Identity && settings.UseIdEquality;
+                        unseen.Add(new(UnseenTypeOwner.Member, existing.Name, member.Type, losesEquality ? null : group.ComparisonKey));
                     }
                 }
             }

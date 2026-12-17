@@ -21,6 +21,10 @@ Implement #35: tell the Consumer when an Entity's own member or type setting nam
   - DBENT009 has a message of its own when the member's final type is that of the generated member, by the same comparison the generator uses. When the types differ, the old message is right however the type was found.
   - DBENT017 names only a global using when the whole type is from referenced assemblies, since the generator sees those. A type in the project can be emitted or written by hand behind an emitted alias, and the final compilation does not tell, so that text covers both. It says "ignores the setting" when the setting asks for the type that is used anyway.
   - The advice says to write an alias under another name, because repeating an emitted alias is CS1537. Repeating a namespace using is fine.
+- **Interface the Entity already has.** An Entity that names the interface through the emitted using too, such as `IHasId<Key>`, can implement it without the generator. DBENT009 is then wrong, so the comment for a member also holds the Member group's interface, and the analyzer reports nothing when the Entity implements it.
+  - It compares interfaces, not the member's type: `UpdatedAt`, `DeletedAt` and `IsDeleted` do not have the interface's type argument.
+  - Listing the interface is not enough. An Entity that lists but does not implement it keeps DBENT009 beside the compiler's error, which does not say why.
+  - With `UseIdEquality`, the Entity still silently loses the equality, so the comment then leaves the interface out and DBENT009 stays.
 - The comment holds the type as the generated code writes it for a setting too, so DBENT017 now shows `string?` where it showed `string`.
 
 ## Open follow-ups

@@ -94,7 +94,8 @@ public sealed class EntityDefaultsAttribute : Attribute
     /// A reference type such as <see cref="string"/> gives a nullable <c>Id</c>, as on <c>[Entity]</c>. A type that no
     /// such property can have is an error here (DBENT015). One that only some Entities cannot have, such as an
     /// <see langword="internal"/> type on a <see langword="public"/> Entity, is an error on each of those, unless it sets
-    /// its own.
+    /// its own. A type that DreamBig.Entities cannot see, because another source generator emits it or a
+    /// <c>global using</c> for it, is an error here when an Entity relies on it (DBENT017).
     /// </remarks>
     public Type IdType { get; set; } = typeof(Guid);
 
@@ -103,6 +104,10 @@ public sealed class EntityDefaultsAttribute : Attribute
     /// <see cref="DateTimeOffset"/> (the built-in default) or <see cref="DateTime"/>. Any other type is an error
     /// (DBENT005). An Entity overrides it with <see cref="EntityAttribute.TimestampType"/>.
     /// </summary>
+    /// <remarks>
+    /// A type that is found only through a <c>global using</c> that another source generator emits is an error here when
+    /// an Entity relies on it (DBENT017).
+    /// </remarks>
     public Type TimestampType { get; set; } = typeof(DateTimeOffset);
 
     /// <summary>
