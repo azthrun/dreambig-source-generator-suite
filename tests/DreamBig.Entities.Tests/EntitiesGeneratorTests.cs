@@ -3854,6 +3854,16 @@ public sealed class EntitiesGeneratorTests
     [InlineData("internal abstract partial class Target : Base { } internal abstract class Base { public abstract bool op_Inequality(Target? a, Target? b); }", "'!='")]
     [InlineData("internal partial class Target : Base { } internal class Base : Top { public sealed override bool op_Equality(Target? a, Target? b) => true; } internal class Top { public virtual bool op_Equality(Target? a, Target? b) => true; }", "'=='")]
     [InlineData("internal abstract partial class Target : Base { } internal abstract class Base : Top { public abstract override bool op_Equality(Target? a, Target? b); } internal class Top { public virtual bool op_Equality(Target? a, Target? b) => true; }", "'=='")]
+    // Nor can an operator hide an inherited abstract member that is no method (CS0533).
+    [InlineData("internal abstract partial class Target : Base { } internal abstract class Base { public abstract int op_Equality { get; } }", "'op_Equality'")]
+    [InlineData("internal abstract partial class Target : Base { } internal abstract class Base { public abstract event System.Action op_Inequality; }", "'op_Inequality'")]
+    [InlineData("internal abstract partial class Target : Base { } internal abstract class Base : Top { public abstract override int op_Equality { get; } } internal class Top { public virtual int op_Equality => 1; }", "'op_Equality'")]
+    // What is nearer does not hide these from an operator: it is inaccessible, or has another signature or arity.
+    [InlineData("internal partial class Target : Base { } internal class Base : Top { private new bool op_Equality(Target? a, Target? b) => true; } internal class Top { public virtual bool op_Equality(Target? a, Target? b) => true; }", "'=='")]
+    [InlineData("internal partial class Target : Base { } internal class Base : Top { private new int op_Equality => 1; } internal class Top { public virtual bool op_Equality(Target? a, Target? b) => true; }", "'=='")]
+    [InlineData("internal partial class Target : Base { } internal class Base : Top { public bool op_Equality(in Target? a, Target? b) => true; } internal class Top { public virtual bool op_Equality(Target? a, Target? b) => true; }", "'=='")]
+    [InlineData("internal partial class Target : Base { } internal class Base : Top { public class op_Equality<T> { } } internal class Top { public virtual bool op_Equality(Target? a, Target? b) => true; }", "'=='")]
+    [InlineData("internal abstract partial class Target : Base { } internal abstract class Base : Top { private new int op_Equality => 1; } internal abstract class Top { public abstract int op_Equality { get; } }", "'op_Equality'")]
     [InlineData("internal abstract partial class Target { public abstract override int GetHashCode(); }", "'GetHashCode'")]
     // No methods, but they leave no room for the generated ones.
     [InlineData("internal partial class Target { public new bool Equals => true; public new int GetHashCode => 1; }", "'Equals', 'GetHashCode'")]
@@ -3919,6 +3929,15 @@ public sealed class EntitiesGeneratorTests
     [InlineData("class Target : Base { } public class Base { public static bool op_Equality(Target? a, Target? b) => true; }")]
     [InlineData("class Target : Base { } public class Base { public bool op_Inequality(Target? a, Target? b) => true; }")]
     [InlineData("class Target : Base<Target> { } public class Base<T> { public static bool op_Equality(T? a, T? b) => true; }")]
+    [InlineData("class Target : Base { } public class Base { public virtual int op_Equality => 1; }")]
+    [InlineData("class Target : Base { } public class Base : Top { public sealed override int op_Equality => 1; } public abstract class Top { public abstract int op_Equality { get; } }")]
+    [InlineData("class Target : Base { } public class Base { public abstract class op_Equality { } }")]
+    // Here a nearer member already hides the virtual method.
+    [InlineData("class Target : Base { } public class Base : Top { public new bool op_Equality(Target? a, Target? b) => true; } public class Top { public virtual bool op_Equality(Target? a, Target? b) => true; }")]
+    [InlineData("class Target : Base { } public class Base : Top { public new static bool op_Equality(Target? a, Target? b) => true; } public class Top { public virtual bool op_Equality(Target? a, Target? b) => true; }")]
+    [InlineData("class Target : Base { } public class Base : Top { protected new bool op_Equality(Target? a, Target? b) => true; } public class Top { public virtual bool op_Equality(Target? a, Target? b) => true; }")]
+    [InlineData("class Target : Base { } public class Base : Top { public new int op_Equality => 1; } public class Top { public virtual bool op_Equality(Target? a, Target? b) => true; }")]
+    [InlineData("class Target : Base { } public class Base : Top { public new class op_Equality { } } public class Top { public virtual bool op_Equality(Target? a, Target? b) => true; }")]
     public void A_member_that_leaves_room_for_the_generated_operators_keeps_Id_equality(string declaration)
     {
         var source = $"#pragma warning disable CS1591\n[DreamBig.Entities.Entity(UseIdEquality = true)] public partial {declaration}";

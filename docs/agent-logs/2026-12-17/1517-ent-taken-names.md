@@ -31,8 +31,15 @@ Triage and implement #32: a name that Id equality or an accessor of a generated 
 
 ## F3: fixes from review R3
 
-- An inherited plain method with the signature of a generated operator no longer gives DBENT014: the compiler lets an operator hide it without a warning. A `virtual`, `abstract` or overriding one still does, because hiding it gives CS0114 or CS0533 in the generated file. So "Inherited members never clash" under Decisions does not hold for those.
+- An inherited plain method with the signature of a generated operator no longer gives DBENT014: the compiler lets an operator hide it without a warning. A `virtual`, `abstract` or overriding one still does, because hiding it gives CS0114 or CS0533 in the generated file. So "Inherited members never clash" under Decisions does not hold for those, nor for inherited abstract properties and events (F4).
 - The DBENT014 page says that such plain methods count, and when an inherited one does.
+
+## F4: fixes from review R4
+
+- An inherited abstract property or event named like an operator gives DBENT014: an operator cannot hide it (CS0533). Any other inherited non-method member still does not, a virtual one or an abstract nested type included.
+- For the operators, only the nearest base class with an accessible member that the operator would hide decides, as in the compiler. So a virtual method that a nearer class already hides no longer gives DBENT014, but one behind a `private new` member does. Each case was probed with hand-written operators.
+- This is a separate walk over the base classes (`FindOperatorObstacle`), so that the rules for `Equals` and `GetHashCode` stay as they were.
+- When the Entity itself has such a member, what it inherits under the same operator name is no longer listed in the message; its own decides.
 
 ## Open follow-ups
 
