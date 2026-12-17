@@ -18,7 +18,7 @@ The examples below assume implicit usings and `using DreamBig.Entities;`, and us
 
 ## Usage
 
-Mark a `partial` class or `partial record class` with `[Entity]`. It may be nested (its containing types must be `partial` too) or generic. A struct or record struct cannot be an Entity, and neither the Entity nor a type containing it can have the `file` modifier.
+Mark a `partial` class or `partial record class` with `[Entity]`. It may be nested (its containing types must be `partial` too) or generic. A struct, record struct or static class cannot be an Entity, and neither the Entity nor a type containing it can have the `file` modifier.
 
 ```csharp
 using DreamBig.Entities;
@@ -703,7 +703,7 @@ To soft-delete an Entity, call `stamper.Deleted(entity)` instead of `session.Del
 | ID | Severity | Reported when |
 | --- | --- | --- |
 | [DBENT001](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT001.md) | Error | The Entity, or a type containing it, is not `partial`. |
-| [DBENT002](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT002.md) | Error | `[Entity]` is on a struct or record struct. |
+| [DBENT002](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT002.md) | Error | `[Entity]` is on a struct, record struct or static class. |
 | [DBENT003](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT003.md) | Error | The project's C# version is below 8. |
 | [DBENT004](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT004.md) | Error | The Entity, or a type containing it, has the `file` modifier. |
 | [DBENT005](https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/DBENT005.md) | Error | `TimestampType`, on an Entity or on the Entity defaults, is not `DateTimeOffset` or `DateTime`. |

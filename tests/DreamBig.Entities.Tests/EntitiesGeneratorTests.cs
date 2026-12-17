@@ -944,6 +944,42 @@ public sealed class EntitiesGeneratorTests
     }
 
     [Fact]
+    public void Reports_DBENT002_on_the_name_of_a_static_class_and_still_generates_the_other_Entities()
+    {
+        const string Source = """
+            namespace Consumer;
+
+            /// <summary>A static class.</summary>
+            [global::DreamBig.Entities.Entity]
+            public static partial class Target;
+
+            /// <summary>An Entity that is not static.</summary>
+            [global::DreamBig.Entities.Entity]
+            public partial class Other;
+            """;
+
+        var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(Source));
+
+        AssertReported(Assert.Single(diagnostics), "DBENT002", Source, "Target", line: 4, "public static partial class ".Length);
+        Assert.Equal("'Consumer.Target' is a static class, but [Entity] applies only to a class or record class that can have instances; remove the static modifier, or remove [Entity]", Assert.Single(diagnostics).GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Equal("Consumer.Other.ENT.g.cs", Path.GetFileName(Assert.Single(driver.GetRunResult().GeneratedTrees).FilePath));
+    }
+
+    [Fact]
+    public void Reports_DBENT002_on_the_part_of_a_static_class_that_has_the_static_modifier()
+    {
+        const string StaticPart = "namespace Consumer;\n\n/// <summary>A static class.</summary>\npublic static partial class Target;";
+        const string EntityPart = "namespace Consumer;\n\n[global::DreamBig.Entities.Entity]\npublic partial class Target;";
+
+        var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(StaticPart, EntityPart));
+
+        AssertReported(Assert.Single(diagnostics), "DBENT002", StaticPart, "Target", line: 3, "public static partial class ".Length);
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Empty(driver.GetRunResult().GeneratedTrees);
+    }
+
+    [Fact]
     public void Reports_DBENT003_on_the_name_of_an_Entity_in_a_project_below_CSharp_8()
     {
         const string Source = """
@@ -3358,8 +3394,8 @@ public sealed class EntitiesGeneratorTests
     }
 
     /// <summary>
-    /// Every problem the Consumer has to fix is reported at once, except that a struct is not an Entity at all. The
-    /// last three cases are also compiler errors, and still must not make the generator throw (CS8785).
+    /// Every problem the Consumer has to fix is reported at once, except that a struct or static class is not an
+    /// Entity at all. The last three cases are also compiler errors, and still must not make the generator throw (CS8785).
     /// </summary>
     [Theory]
     [InlineData("[global::DreamBig.Entities.Entity] file class Target { }", "DBENT001 Target", "DBENT004 Target")]
@@ -3372,6 +3408,7 @@ public sealed class EntitiesGeneratorTests
     [InlineData("[global::DreamBig.Entities.Entity(ConcurrencyTokenName = \"{x}\")] public partial class Target { }", "DBENT006 ConcurrencyTokenName = \"{x}\"")]
     [InlineData("[global::DreamBig.Entities.Entity(IdName = \"\")] public partial struct Target { }", "DBENT002 Target")]
     [InlineData("file partial class Outer { [global::DreamBig.Entities.Entity] public partial struct Target { } }", "DBENT002 Target")]
+    [InlineData("[global::DreamBig.Entities.Entity(TimestampType = typeof(int))] file static class Target { }", "DBENT002 Target")]
     [InlineData("public partial class Outer { [global::DreamBig.Entities.Entity] file partial class Target { } }", "DBENT004 Target")]
     [InlineData("[global::DreamBig.Entities.Entity] partial class Target { } file partial class Target { }", "DBENT004 Target")]
     [InlineData("partial class Outer { [global::DreamBig.Entities.Entity] public partial class Target { } } file partial class Outer { }", "DBENT004 Outer")]

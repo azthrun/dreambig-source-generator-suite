@@ -89,6 +89,12 @@ internal sealed record EntityTarget(
             // Not an Entity at all, so its modifiers and settings do not matter.
             problems.Add(new(Diagnostics.EntityMustBeAClass, syntax.Identifier.GetLocation(), entityName));
         }
+        else if (symbol.IsStatic)
+        {
+            // Likewise not an Entity. One part with the modifier makes the whole type static, and it need not be this one.
+            var declaration = Declarations(symbol, cancellationToken).First(part => part.Modifiers.Any(SyntaxKind.StaticKeyword));
+            problems.Add(new(Diagnostics.EntityMustNotBeStatic, declaration.Identifier.GetLocation(), entityName));
+        }
         else
         {
             AddPartialProblems(problems, syntax, containing, entityName, cancellationToken);

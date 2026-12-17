@@ -11,12 +11,13 @@ internal static class Diagnostics
 {
     private const string HelpLinkBase = "https://github.com/azthrun/dreambig-source-generator-suite/blob/main/src/DreamBig.Entities/diagnostics/";
 
-    // DBENT001, DBENT004 to DBENT007, DBENT009 and DBENT011 each have two descriptors that differ only in their message:
-    // DBENT001 and DBENT004 one for the Entity and one for a containing type, DBENT005 to DBENT007 one for the Entity and
-    // one for the Entity defaults, DBENT009 one for a member of another type and one for a member that cannot be set,
-    // DBENT011 one for a Member group and one for Id equality. DBENT015 has five: for a type no Entity can have, on the
-    // Entity and on the Entity defaults, and for one this Entity cannot have, from its own setting, the Entity defaults or
-    // a base Entity. Everything else those of one ID share comes from these consts, so they cannot drift apart.
+    // DBENT001, DBENT002, DBENT004 to DBENT007, DBENT009 and DBENT011 each have two descriptors that differ only in their
+    // message: DBENT001 and DBENT004 one for the Entity and one for a containing type, DBENT002 one for a struct and one for
+    // a static class, DBENT005 to DBENT007 one for the Entity and one for the Entity defaults, DBENT009 one for a member of
+    // another type and one for a member that cannot be set, DBENT011 one for a Member group and one for Id equality.
+    // DBENT015 has five: for a type no Entity can have, on the Entity and on the Entity defaults, and for one this Entity
+    // cannot have, from its own setting, the Entity defaults or a base Entity. Everything else those of one ID share comes
+    // from these consts, so they cannot drift apart.
     // (Release tracking needs each descriptor created with constant arguments in place, so a shared factory method
     // would hide the rule from it.)
     private const string NoEffectId = "DBENT011";
@@ -32,6 +33,13 @@ internal static class Diagnostics
     private const DiagnosticSeverity PartialSeverity = DiagnosticSeverity.Error;
     private const string PartialDescription = "DreamBig.Entities adds members to a type marked with [Entity] by generating another part of it, so the type and every type that contains it must be declared partial.";
     private const string PartialHelpLink = HelpLinkBase + PartialId + ".md";
+
+    private const string TargetKindId = "DBENT002";
+    private const string TargetKindTitle = "An Entity must be a class or record class that is not static";
+    private const string TargetKindCategory = "Usage";
+    private const DiagnosticSeverity TargetKindSeverity = DiagnosticSeverity.Error;
+    private const string TargetKindDescription = "An Entity is a reference type that has instances, so DreamBig.Entities generates nothing for a struct, record struct or static class marked with [Entity].";
+    private const string TargetKindHelpLink = HelpLinkBase + TargetKindId + ".md";
 
     private const string FileLocalId = "DBENT004";
     private const string FileLocalTitle = "An Entity and its containing types must not be file-local";
@@ -97,14 +105,25 @@ internal static class Diagnostics
         helpLinkUri: PartialHelpLink);
 
     public static readonly DiagnosticDescriptor EntityMustBeAClass = new(
-        id: "DBENT002",
-        title: "An Entity must be a class or record class",
+        id: TargetKindId,
+        title: TargetKindTitle,
         messageFormat: "'{0}' is a struct, but [Entity] applies only to a class or record class; declare it as a class or record class, or remove [Entity]",
-        category: "Usage",
-        defaultSeverity: DiagnosticSeverity.Error,
+        category: TargetKindCategory,
+        defaultSeverity: TargetKindSeverity,
         isEnabledByDefault: true,
-        description: "An Entity is a reference type: DreamBig.Entities generates nothing for a struct or record struct marked with [Entity].",
-        helpLinkUri: HelpLinkBase + "DBENT002.md");
+        description: TargetKindDescription,
+        helpLinkUri: TargetKindHelpLink);
+
+    /// <summary>DBENT002 for a static class.</summary>
+    public static readonly DiagnosticDescriptor EntityMustNotBeStatic = new(
+        id: TargetKindId,
+        title: TargetKindTitle,
+        messageFormat: "'{0}' is a static class, but [Entity] applies only to a class or record class that can have instances; remove the static modifier, or remove [Entity]",
+        category: TargetKindCategory,
+        defaultSeverity: TargetKindSeverity,
+        isEnabledByDefault: true,
+        description: TargetKindDescription,
+        helpLinkUri: TargetKindHelpLink);
 
     public static readonly DiagnosticDescriptor LanguageVersionTooLow = new(
         id: "DBENT003",
@@ -359,13 +378,14 @@ internal static class Diagnostics
 
     /// <summary>
     /// Every descriptor, for a problem stored as data in a pipeline model: it holds a descriptor's index here, not its
-    /// ID, since DBENT001, DBENT004 to DBENT007, DBENT009, DBENT011 and DBENT015 each have several messages.
+    /// ID, since DBENT001, DBENT002, DBENT004 to DBENT007, DBENT009, DBENT011 and DBENT015 each have several messages.
     /// </summary>
     public static ImmutableArray<DiagnosticDescriptor> All { get; } =
     [
         EntityMustBePartial,
         ContainingTypeMustBePartial,
         EntityMustBeAClass,
+        EntityMustNotBeStatic,
         LanguageVersionTooLow,
         EntityMustNotBeFileLocal,
         ContainingTypeMustNotBeFileLocal,
