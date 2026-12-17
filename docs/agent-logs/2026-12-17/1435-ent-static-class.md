@@ -16,6 +16,10 @@ Implement #25: `[Entity]` on a static partial class got no Product diagnostic, a
 - The Release notes of beta.1 need no change: the version is not published, and they already list DBENT002.
 - No new test for an Entity nested in a static class: `A_nested_generic_Entity_inside_generic_and_value_containing_types_generates_and_compiles` already covers it.
 
+## Review
+
+R1 (Standards and Spec) found nothing to fix.
+
 ## Open follow-ups
 
 None.
