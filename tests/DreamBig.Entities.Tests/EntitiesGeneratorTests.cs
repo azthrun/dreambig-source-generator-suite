@@ -3655,6 +3655,92 @@ public sealed class EntitiesGeneratorTests
         Assert.Equal(ExpectedEquality, GeneratorHarness.Invoke(output, "Probe", "Run"));
     }
 
+    /// <summary>
+    /// The Entity can list <c>IEquatable</c> of itself with another nullability inside its own type arguments (#34).
+    /// A type argument that does not fit its constraint then is the Consumer's to fix, and is reported only there.
+    /// </summary>
+    [Theory]
+    [InlineData("class Target<T> : IEquatable<Target<T?>> where T : class?", "Target<string>", "IEquatable<Target<string?>>")]
+    [InlineData("class Target<T> : IEquatable<Target<T?>>", "Target<string>", "IEquatable<Target<string?>>")]
+    [InlineData("class Target<T> : IEquatable<Target<T?>?> where T : class?", "Target<string>", "IEquatable<Target<string?>?>")]
+    [InlineData("class Target<T> : ISame<Target<T?>> where T : class?", "Target<string>", "IEquatable<Target<string?>>")]
+    [InlineData("class Target<T, U> : IEquatable<Target<T, U?>> where U : class?", "Target<int, string>", "IEquatable<Target<int, string?>>")]
+    [InlineData("class Target<T> : IEquatable<Target<T?>> where T : class", "Target<string>", "IEquatable<Target<string>>", "CS8634")]
+    [InlineData("class Target<T> : IEquatable<Target<T?>> where T : notnull", "Target<string>", "IEquatable<Target<string>>", "CS8714")]
+    [InlineData("class Target<T> : IEquatable<Target<T?>> where T : class, IComparable", "Target<string>", "IEquatable<Target<string>>", "CS8631", "CS8634")]
+    public void Id_equality_follows_nullability_inside_the_type_arguments_of_the_Entity(string declaration, string type, string listed, params string[] expected)
+    {
+        foreach (var isVirtual in new[] { "false", "true" })
+        {
+            var source = $$"""
+                #pragma warning disable CS1591
+                using System;
+                using DreamBig.Entities;
+                public interface ISame<T> : IEquatable<T> { }
+                [Entity(UseIdEquality = true, Virtual = {{isVirtual}})] public partial {{declaration}} { }
+                public static class Probe
+                {
+                    private static string Compare({{type}} left, {{type}}? right) =>
+                        $"{(({{listed}})left).Equals(right!)} {left.Equals(right)}";
+
+                    public static string Run()
+                    {
+                        var (one, two) = (new Guid(1, 2, 3, new byte[8]), new Guid(2, 2, 3, new byte[8]));
+                        var saved = new {{type}} { Id = one };
+                        var unsaved = new {{type}}();
+                        return $"{Compare(saved, new {{type}} { Id = one })}, {Compare(saved, new {{type}} { Id = two })}, {Compare(unsaved, new {{type}}())}, {Compare(unsaved, unsaved)}, {Compare(saved, null)}";
+                    }
+                }
+                """;
+
+            var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+
+            Assert.Empty(diagnostics);
+            var problems = GeneratorHarness.Problems(output);
+            Assert.Equal(expected, problems.Select(problem => problem.Id).Order(StringComparer.Ordinal));
+            Assert.All(problems, problem => Assert.DoesNotContain(".g.cs", problem.Location.GetLineSpan().Path, StringComparison.Ordinal));
+            Assert.Equal("True True, False False, False False, True True, False False", GeneratorHarness.Invoke(output, "Probe", "Run"));
+        }
+    }
+
+    /// <summary>The nullability can also differ in the type arguments of a containing type.</summary>
+    [Fact]
+    public void Id_equality_follows_nullability_inside_the_type_arguments_of_a_containing_type()
+    {
+        const string Source = """
+            #pragma warning disable CS1591
+            using System;
+            using DreamBig.Entities;
+            public partial class Outer<T> where T : Exception?
+            {
+                [Entity(UseIdEquality = true, IdType = typeof(int))] public partial class Target : IEquatable<Outer<T?>.Target> { }
+            }
+            public static class Probe
+            {
+                public static string Run()
+                {
+                    IEquatable<Outer<Exception?>.Target> saved = new Outer<Exception>.Target { Id = 1 };
+                    return $"{saved.Equals(new Outer<Exception?>.Target { Id = 1 })} {saved.Equals(new Outer<Exception?>.Target { Id = 2 })} {saved.Equals(null)}";
+                }
+            }
+            """;
+
+        foreach (var version in new[] { LanguageVersion.CSharp8, LanguageVersion.Latest })
+        {
+            // C# 8 takes T? only for a type parameter that is known to be a non-nullable reference type.
+            var source = version == LanguageVersion.CSharp8 ? Source.Replace("T : Exception?", "T : Exception", StringComparison.Ordinal) : Source;
+            var compilation = GeneratorHarness.Compile(GeneratorHarness.ConsumerParseOptions.WithLanguageVersion(version), source);
+            foreach (var project in new[] { compilation, GeneratorHarness.OnNetStandard20(compilation) })
+            {
+                var (output, diagnostics, _) = GeneratorHarness.Run(project);
+
+                Assert.Empty(diagnostics);
+                Assert.DoesNotContain(GeneratorHarness.Problems(output), problem => problem.Location.GetLineSpan().Path.EndsWith(".g.cs", StringComparison.Ordinal));
+                Assert.Equal("True False False", GeneratorHarness.Invoke(output, "Probe", "Run"));
+            }
+        }
+    }
+
     [Theory]
     [InlineData("", "", false)]
     [InlineData("UseIdEquality = true", "", true)]

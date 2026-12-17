@@ -17,6 +17,13 @@ internal sealed record IdEquality(string EntityType, string IdType, string IdInt
     /// <summary>Whether <see cref="IdType"/> has the nullability of an interface the Entity lists itself, so that it may not allow the default value.</summary>
     public bool IgnoresNullability { get; init; }
 
+    /// <summary>
+    /// The Entity's type with the nullability of the listed <c>IEquatable</c>, when that differs inside its type arguments,
+    /// as in <c>Target&lt;T?&gt;</c>; else <see langword="null"/>. The public <c>Equals</c> does not implement that
+    /// interface without a warning, so it needs a forwarder.
+    /// </summary>
+    public string? ForwardedType { get; init; }
+
     private static readonly string[] OperatorNames = [WellKnownMemberNames.EqualityOperatorName, WellKnownMemberNames.InequalityOperatorName];
 
     /// <summary>The names of the generated methods and operators, as the Entity's members have them.</summary>
@@ -80,6 +87,9 @@ internal sealed record IdEquality(string EntityType, string IdType, string IdInt
         return new(target.TypeName, identity.TypeArgument, identity.ImplementedInterface, $"{Equatable}<{equatable}>")
         {
             IgnoresNullability = identity.TypeArgument != settings.IdType?.Name,
+
+            // The parameter of Equals is nullable anyway, so a "?" on the Entity itself makes no difference.
+            ForwardedType = equatable.TrimEnd('?') is var listed && listed != target.TypeName ? listed : null,
         };
     }
 

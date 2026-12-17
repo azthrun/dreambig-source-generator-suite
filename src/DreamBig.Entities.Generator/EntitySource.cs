@@ -194,6 +194,17 @@ internal static class EntitySource
         Line(source, depth, "}");
         source.Append('\n');
 
+        if (equality.ForwardedType is { } forwarded)
+        {
+            // A type argument that does not fit its constraint, as T? with "where T : class", is reported where the Consumer lists it.
+            Line(source, 0, "#pragma warning disable CS8631, CS8634, CS8714");
+            Line(source, depth, "/// <summary>Calls the public <c>Equals</c>, which differs from the interface's only in nullability.</summary>");
+            Line(source, depth, GeneratedCode);
+            Line(source, depth, $"bool {equality.ImplementedInterface}.Equals({forwarded}? other) => this.Equals(other!);");
+            Line(source, 0, "#pragma warning restore CS8631, CS8634, CS8714");
+            source.Append('\n');
+        }
+
         Line(source, depth, "/// <summary>Determines whether the given object is this Entity, or one with the same Id.</summary>");
         Line(source, depth, "/// <remarks>An Entity whose Id is still the default value, as before it is first saved, is equal only to itself.</remarks>");
         Line(source, depth, "/// <param name=\"obj\">The object to compare with.</param>");

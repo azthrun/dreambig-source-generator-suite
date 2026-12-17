@@ -147,6 +147,12 @@ public partial class Voucher : IActorStamped<string>
 
 `((IActorStamped<string>)voucher).CreatedBy` can then return `null` despite its type, until you set it. A hook that matches `IActorStamped<string?>` finds this Entity too, because the two are the same interface at run time.
 
+This does not cover a Member group that the Entity inherits from [another Entity](#entity-hierarchies). If `Animal` is an Entity and `Dog : Animal` lists `IActorStamped<string>`, the compiler gives warning CS8766 on `Dog`, as it does for any subclass, because the inherited `CreatedBy` and `UpdatedBy` are `string?`. To avoid it, do one of these:
+
+- List `IActorStamped<string?>` instead.
+- Implement both members explicitly on `Dog`, such as `string IActorStamped<string>.CreatedBy { get => CreatedBy!; set => CreatedBy = value; }`.
+- Put `#pragma warning disable CS8766` before the declaration of `Dog`.
+
 ## Soft delete
 
 To mark rows as deleted instead of removing them, switch on `UseSoftDelete`:
