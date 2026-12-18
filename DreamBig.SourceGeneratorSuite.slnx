@@ -1,5 +1,10 @@
 <Solution>
+  <Folder Name="/src/">
+    <Project Path="src/DreamBig.Entities.Generator/DreamBig.Entities.Generator.csproj" />
+    <Project Path="src/DreamBig.Entities/DreamBig.Entities.csproj" />
+  </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/DreamBig.Entities.Tests/DreamBig.Entities.Tests.csproj" />
     <Project Path="tests/RepoTooling.Tests/RepoTooling.Tests.csproj" />
   </Folder>
   <Folder Name="/tools/">
