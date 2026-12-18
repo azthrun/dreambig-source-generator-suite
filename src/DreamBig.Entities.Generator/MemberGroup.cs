@@ -27,6 +27,15 @@ internal sealed record MemberGroup(string Interface, string TypeParameter, Setti
     /// <summary>Whether the generated code names <see cref="Type"/>: not when the Entity has all the members and does not get the interface.</summary>
     public bool UsesType => ImplementsInterface || Members.Any(member => member.IsGenerated);
 
+    /// <summary>
+    /// The IDs under which the compiler reports a member that a forwarder reaches as experimental, in the generated code;
+    /// see <see cref="MemberSpec.ExperimentalIds"/>.
+    /// </summary>
+    public IEnumerable<string> ForwardedExperimentalIds => Members.Where(HasForwarder).SelectMany(member => member.ExperimentalIds);
+
+    /// <summary>Whether the generated code reaches the member through an explicit implementation of the interface's.</summary>
+    public bool HasForwarder(MemberSpec member) => member.NeedsForwarder && ImplementsInterface;
+
     /// <summary>What tells whether an interface of the Entity is this one to C#; see <see cref="ListedInterface"/>.</summary>
     public string Key => $"{Interface}<{Type.KeyName}>";
 

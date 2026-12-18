@@ -17,7 +17,7 @@ namespace DreamBig.Entities.Generator;
 /// <param name="Location">The member's name in the Consumer's code, or <see langword="null"/> when it is generated or comes from a referenced assembly.</param>
 internal sealed record ConsumerMember(string Name, ConsumerMemberUse Use, string? Type, string? NullableType, string? MissingTypes, bool IsObsolete, bool IsFromBaseEntity, LocationInfo? Location)
 {
-    /// <summary>The IDs under which the compiler reports a use of the member as experimental; see <see cref="ObsoleteAttributes.FindExperimentalIds"/>.</summary>
+    /// <summary>The IDs under which the compiler reports a use of the member as experimental in the generated code; see <see cref="ObsoleteAttributes.FindExperimentalIds"/>.</summary>
     public EquatableArray<string> ExperimentalIds { get; init; }
 
     /// <summary>
@@ -127,7 +127,7 @@ internal sealed record ConsumerMember(string Name, ConsumerMemberUse Use, string
                 isFromBaseEntity,
                 location is null ? null : LocationInfo.From(location))
             {
-                ExperimentalIds = new([.. ObsoleteAttributes.FindExperimentalIds(member)]),
+                ExperimentalIds = new([.. ObsoleteAttributes.FindExperimentalIds(member, entity)]),
             };
         }
 

@@ -65,7 +65,7 @@ internal static class EntitySource
                     Member(source, depth + 1, part, group, member);
                 }
 
-                if (member.NeedsForwarder && group.ImplementsInterface)
+                if (group.HasForwarder(member))
                 {
                     Separate();
                     Forwarder(source, depth + 1, part, group, member);
@@ -109,11 +109,7 @@ internal static class EntitySource
         part.Groups
             .Where(group => group.UsesType)
             .SelectMany(group => group.Type.CustomIds)
-            .Concat(part.Groups
-                .Where(group => group.ImplementsInterface)
-                .SelectMany(group => group.Members)
-                .Where(member => member.NeedsForwarder)
-                .SelectMany(member => member.ExperimentalIds))
+            .Concat(part.Groups.SelectMany(group => group.ForwardedExperimentalIds))
             .Distinct(StringComparer.Ordinal)
             .OrderBy(id => id, StringComparer.Ordinal);
 

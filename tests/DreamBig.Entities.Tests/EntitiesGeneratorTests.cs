@@ -1894,14 +1894,14 @@ public sealed class EntitiesGeneratorTests
         }
     }
 
-    /// <summary>A library can be experimental as a whole, without an attribute on the member.</summary>
+    /// <summary>A referenced assembly can be experimental as a whole, without an attribute on the member.</summary>
     [Fact]
-    public void A_Consumer_member_from_an_experimental_library_stands_in_without_an_error_in_the_generated_code()
+    public void A_Consumer_member_from_an_experimental_assembly_stands_in_without_an_error_in_the_generated_code()
     {
         const string Library = "#pragma warning disable CS1591\n[assembly: System.Diagnostics.CodeAnalysis.Experimental(\"EXP001\")]\npublic class Root { public string? CreatedBy { get; protected set; } }";
         const string Source = """
             #pragma warning disable CS1591, EXP001
-            [DreamBig.Entities.Entity] public partial class Target : Root;
+            [DreamBig.Entities.Entity] public partial class Target : Root { }
             public static class Probe
             {
                 public static string? Run()
@@ -1912,13 +1912,79 @@ public sealed class EntitiesGeneratorTests
                 }
             }
             """;
+        var image = GeneratorHarness.EmitLibrary(Library);
 
-        foreach (var reference in GeneratorHarness.LibraryReferences(Library))
+        foreach (var version in new[] { LanguageVersion.CSharp8, LanguageVersion.Latest })
         {
-            var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(Source).AddReferences(reference));
+            foreach (var reference in GeneratorHarness.LibraryReferences(Library))
+            {
+                var (output, diagnostics, _) = GeneratorHarness.Run(
+                    GeneratorHarness.Compile(GeneratorHarness.ConsumerParseOptions.WithLanguageVersion(version), Source).AddReferences(reference));
 
-            Assert.Equal(["DBENT008 Target"], Reported(diagnostics, Source));
+                Assert.Equal(["DBENT008 Target"], Reported(diagnostics, Source));
+                Assert.Empty(GeneratorHarness.Problems(output));
+                Assert.Equal("alice", GeneratorHarness.Invoke(output, "Probe", "Run", image));
+            }
+        }
+    }
+
+    /// <summary>
+    /// The generated file disables only the experimental IDs that the compiler reports in it. It takes the member's from
+    /// the property that the member overrides first, and leaves out one that <c>[Obsolete]</c> on the same symbol hides
+    /// and all of them where the Entity is experimental itself.
+    /// </summary>
+    [Theory]
+    [InlineData("", "[Exp(\"EXPB\")] protected virtual string? CreatedBy { get; set; }", "", "[Exp(\"EXPA\")] protected override string? CreatedBy { get; set; }", ", EXPB")]
+    [InlineData("", "[Exp(\"EXPB\")] protected virtual string? CreatedBy { get; set; }", "", "protected override string? CreatedBy { [Exp(\"EXPA\")] get; set; }", ", EXPB")]
+    [InlineData("", "protected virtual string? CreatedBy { get; set; }", "", "[Exp(\"EXPA\")] protected override string? CreatedBy { get; set; }", "")]
+    [InlineData("", "[System.Obsolete] protected virtual string? CreatedBy { get; set; }", "", "[Exp(\"EXPA\")] protected override string? CreatedBy { get; set; }", "")]
+    [InlineData("", "", "", "[System.Obsolete, Exp(\"EXPA\")] public string? CreatedBy { get; private set; }", "")]
+    [InlineData("", "", "", "[System.Obsolete] public string? CreatedBy { [Exp(\"EXPB\")] get; private set; }", ", EXPB")]
+    [InlineData("", "", "", "[Exp(\"EXPA\")] public string? CreatedBy { [Exp(\"EXPB\")] get; private set; }", ", EXPA, EXPB")]
+    [InlineData("", "", "[System.Obsolete]", "[Exp(\"EXPA\")] public string? CreatedBy { get; private set; }", ", EXPA")]
+    [InlineData("", "", "[Exp(\"EXPT\")]", "[Exp(\"EXPA\")] public string? CreatedBy { get; private set; }", "")]
+    [InlineData("", "", "[Exp(\"EXPT\")]", "[System.Obsolete] public string? CreatedBy { [Exp(\"EXPB\")] get; private set; }", "")]
+    [InlineData("[assembly: Exp(\"EXPC\")]", "", "", "[Exp(\"EXPA\")] public string? CreatedBy { get; private set; }", "")]
+    [InlineData("[module: Exp(\"EXPC\")]", "", "[System.Obsolete]", "[Exp(\"EXPA\")] public string? CreatedBy { get; private set; }", "")]
+    public void Only_the_experimental_IDs_that_the_compiler_reports_in_the_generated_code_are_disabled(string assembly, string inherited, string attributes, string declared, string ids)
+    {
+        var source = $$"""
+            #pragma warning disable CS0612, CS0618, CS0672, CS1591, EXPA, EXPB, EXPC, EXPT
+            using Exp = System.Diagnostics.CodeAnalysis.ExperimentalAttribute;
+            {{assembly}}
+            public class Root { {{inherited}} }
+            {{attributes}} [DreamBig.Entities.Entity] public partial class Target : Root { {{declared}} }
+            """;
+
+        var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+
+        Assert.Equal(["DBENT008 Target"], Reported(diagnostics, source));
+        Assert.Empty(GeneratorHarness.Problems(output));
+        Assert.Equal("#pragma warning disable CS0612, CS0618" + ids, PragmaLine(driver));
+    }
+
+    /// <summary>
+    /// The same holds for a member from a referenced assembly: an experimental module or assembly applies only to a symbol
+    /// without an attribute of its own, the module before the assembly, and to none where the Consumer's assembly is experimental.
+    /// </summary>
+    [Theory]
+    [InlineData("[assembly: Exp(\"EXPC\")] public class Root { [Exp(\"EXPA\")] public string? CreatedBy { [Exp(\"EXPB\")] get; [Exp(\"EXPB\")] protected set; } }", "", "", ", EXPA, EXPB")]
+    [InlineData("[assembly: Exp(\"EXPC\")] public class Root { [Exp(\"EXPA\")] public string? CreatedBy { get; protected set; } }", "", "", ", EXPA, EXPC")]
+    [InlineData("[assembly: Exp(\"EXPC\")] [module: Exp(\"EXPM\")] public class Root { public string? CreatedBy { get; protected set; } }", "", "", ", EXPM")]
+    [InlineData("[assembly: Exp(\"EXPC\")] public class Root { public virtual string? CreatedBy { get; protected set; } }", "", "[Exp(\"EXPA\")] public override string? CreatedBy { get; protected set; }", ", EXPC")]
+    [InlineData("public class Root { [Exp(\"EXPA\")] public string? CreatedBy { get; protected set; } }", "[assembly: Exp(\"EXPD\")]", "", "")]
+    public void Only_the_experimental_IDs_that_the_compiler_reports_for_a_member_from_a_referenced_assembly_are_disabled(string library, string assembly, string declared, string ids)
+    {
+        const string Usings = "using Exp = System.Diagnostics.CodeAnalysis.ExperimentalAttribute;\n";
+        var source = $"#pragma warning disable CS1591, EXPA, EXPB, EXPC, EXPD, EXPM\n{Usings}{assembly}\n[DreamBig.Entities.Entity] public partial class Target : Root {{ {declared} }}";
+
+        foreach (var reference in GeneratorHarness.LibraryReferences("#pragma warning disable CS1591\n" + Usings + library))
+        {
+            var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(source).AddReferences(reference));
+
+            Assert.Equal(["DBENT008 Target"], Reported(diagnostics, source));
             Assert.Empty(GeneratorHarness.Problems(output));
+            Assert.Equal("#pragma warning disable CS0612, CS0618" + ids, PragmaLine(driver));
         }
     }
 
@@ -4403,6 +4469,10 @@ public sealed class EntitiesGeneratorTests
         diagnostics
             .Select(diagnostic => $"{diagnostic.Id} {source.Substring(diagnostic.Location.SourceSpan.Start, diagnostic.Location.SourceSpan.Length)}")
             .Order(StringComparer.Ordinal);
+
+    /// <summary>The <c>#pragma warning disable</c> line of the one generated file.</summary>
+    private static string PragmaLine(GeneratorDriver driver) =>
+        Assert.Single(driver.GetRunResult().GeneratedTrees).GetText(TestContext.Current.CancellationToken).Lines[2].ToString();
 
     /// <summary>The names of the public properties in the one generated file, in the order they are emitted.</summary>
     private static IEnumerable<string> GeneratedProperties(GeneratorDriver driver) =>

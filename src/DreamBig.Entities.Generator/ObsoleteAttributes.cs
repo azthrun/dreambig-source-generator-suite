@@ -39,32 +39,69 @@ internal static class ObsoleteAttributes
             .Select(CustomIdOf));
 
     /// <summary>
-    /// The IDs under which the compiler reports a use of the member as experimental, in a fixed order: from the member, an
-    /// accessor of it, or one it overrides, since the compiler looks at the overridden one, and from the library of each.
-    /// Leaves out an ID that a <c>#pragma warning</c> cannot name.
+    /// The IDs under which the compiler reports a use of the member as experimental in code of the Entity, in a fixed
+    /// order. For a property that overrides another, the compiler looks only at the one that is overridden first, and at
+    /// its accessors. It takes the ID of a symbol's own <c>[Experimental]</c>, else of its module's, else of its assembly's,
+    /// and none for a symbol that has <c>[Obsolete]</c> too. It reports none in code that is experimental itself. Leaves out
+    /// an ID that a <c>#pragma warning</c> cannot name.
     /// </summary>
-    public static IEnumerable<string> FindExperimentalIds(ISymbol member) =>
-        PragmaIds(SymbolsReportedFor(member)
-            .SelectMany(symbol => symbol.GetAttributes().Concat(AttributesOnAssemblyOf(symbol)))
-            .Where(IsExperimentalAttribute)
-            .Select(CustomIdOf));
+    public static IEnumerable<string> FindExperimentalIds(ISymbol member, INamedTypeSymbol entity) =>
+        IsInExperimentalCode(entity) ? [] : PragmaIds(SymbolsReportedFor(member).Select(ExperimentalIdOf));
+
+    /// <summary>
+    /// Whether the type, a containing type, or its module or assembly is experimental, and not obsolete as well, so that
+    /// the compiler reports no use of experimental code in it.
+    /// </summary>
+    private static bool IsInExperimentalCode(INamedTypeSymbol type)
+    {
+        for (INamedTypeSymbol? candidate = type; candidate is not null; candidate = candidate.ContainingType)
+        {
+            if (!IsObsolete(candidate) && candidate.GetAttributes().Any(IsExperimentalAttribute))
+            {
+                return true;
+            }
+        }
+
+        return AttributesOnAssemblyOf(type).Any();
+    }
 
     private static IEnumerable<ISymbol> SymbolsReportedFor(ISymbol member)
     {
-        yield return member;
-        for (var property = member as IPropertySymbol; property is not null; property = property.OverriddenProperty)
+        if (member is not IPropertySymbol property)
         {
-            yield return property;
-            if (property.GetMethod is { } get)
-            {
-                yield return get;
-            }
-
-            if (property.SetMethod is { } set)
-            {
-                yield return set;
-            }
+            yield return member;
+            yield break;
         }
+
+        while (property.OverriddenProperty is { } overridden)
+        {
+            property = overridden;
+        }
+
+        yield return property;
+        if (property.GetMethod is { } get)
+        {
+            yield return get;
+        }
+
+        if (property.SetMethod is { } set)
+        {
+            yield return set;
+        }
+    }
+
+    /// <summary>The ID under which the compiler reports a use of the symbol as experimental, or <see langword="null"/>.</summary>
+    private static string? ExperimentalIdOf(ISymbol symbol)
+    {
+        if (IsObsolete(symbol))
+        {
+            return null;
+        }
+
+        var attribute = new[] { symbol, symbol.ContainingModule, symbol.ContainingAssembly }
+            .Select(candidate => candidate?.GetAttributes().FirstOrDefault(IsExperimentalAttribute))
+            .FirstOrDefault(found => found is not null);
+        return attribute is null ? null : CustomIdOf(attribute);
     }
 
     /// <summary>The IDs that a <c>#pragma warning</c> can name, once each, in a fixed order.</summary>
