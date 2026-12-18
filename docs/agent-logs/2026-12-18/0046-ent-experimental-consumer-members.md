@@ -24,4 +24,4 @@ Implement #36: the forwarder that reaches a Consumer member marked `[Experimenta
 
 ## Open follow-ups
 
-- `ObsoleteAttributes.FindCustomIds` (setting types, #33) probably disables more than the compiler reports in the same ways (module and assembly IDs both, an experimental Entity, `[Obsolete]` with `[Experimental]` on one type). Not verified; out of scope here, worth its own issue.
+- `ObsoleteAttributes.FindCustomIds` (setting types, #33) probably disables more than the compiler reports in the same ways (module and assembly IDs both, an experimental Entity, `[Obsolete]` with `[Experimental]` on one type). Not verified; out of scope here: #41.
