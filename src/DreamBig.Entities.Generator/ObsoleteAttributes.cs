@@ -10,18 +10,7 @@ internal static class ObsoleteAttributes
     public static bool IsObsolete(ISymbol? symbol) => symbol is not null && symbol.GetAttributes().Any(IsObsoleteAttribute);
 
     /// <summary>Whether the type or a containing type is obsolete. Code in it may use obsolete types, also those whose use is an error.</summary>
-    public static bool IsInObsoleteCode(INamedTypeSymbol? type)
-    {
-        for (; type is not null; type = type.ContainingType)
-        {
-            if (IsObsolete(type))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
+    public static bool IsInObsoleteCode(INamedTypeSymbol? type) => SelfAndContainingTypes(type).Any(IsObsolete);
 
     /// <summary>Whether using the type is an error, because it or a type in it has <c>[Obsolete("...", true)]</c>. Nothing can suppress that error.</summary>
     public static bool IsErrorToUse(ITypeSymbol type) =>
@@ -35,7 +24,7 @@ internal static class ObsoleteAttributes
     /// </summary>
     public static IEnumerable<string> FindCustomIds(ITypeSymbol type) =>
         PragmaIds(TypeNames.NamedTypesIn(type)
-            .SelectMany(named => named.GetAttributes().Concat(AttributesOnAssemblyOf(named)))
+            .SelectMany(named => named.GetAttributes().Concat(ExperimentalAttributesOnModuleOrAssemblyOf(named)))
             .Select(CustomIdOf));
 
     /// <summary>
@@ -52,17 +41,17 @@ internal static class ObsoleteAttributes
     /// Whether the type, a containing type, or its module or assembly is experimental, and not obsolete as well, so that
     /// the compiler reports no use of experimental code in it.
     /// </summary>
-    private static bool IsInExperimentalCode(INamedTypeSymbol type)
-    {
-        for (INamedTypeSymbol? candidate = type; candidate is not null; candidate = candidate.ContainingType)
-        {
-            if (!IsObsolete(candidate) && candidate.GetAttributes().Any(IsExperimentalAttribute))
-            {
-                return true;
-            }
-        }
+    private static bool IsInExperimentalCode(INamedTypeSymbol type) =>
+        SelfAndContainingTypes(type).Any(candidate => !IsObsolete(candidate) && candidate.GetAttributes().Any(IsExperimentalAttribute))
+        || ExperimentalAttributesOnModuleOrAssemblyOf(type).Any();
 
-        return AttributesOnAssemblyOf(type).Any();
+    /// <summary>The type, then each type that contains it, innermost first.</summary>
+    private static IEnumerable<INamedTypeSymbol> SelfAndContainingTypes(INamedTypeSymbol? type)
+    {
+        for (; type is not null; type = type.ContainingType)
+        {
+            yield return type;
+        }
     }
 
     private static IEnumerable<ISymbol> SymbolsReportedFor(ISymbol member)
@@ -98,8 +87,8 @@ internal static class ObsoleteAttributes
             return null;
         }
 
-        var attribute = new[] { symbol, symbol.ContainingModule, symbol.ContainingAssembly }
-            .Select(candidate => candidate?.GetAttributes().FirstOrDefault(IsExperimentalAttribute))
+        var attribute = new[] { symbol }.Concat(ModuleThenAssemblyOf(symbol))
+            .Select(candidate => candidate.GetAttributes().FirstOrDefault(IsExperimentalAttribute))
             .FirstOrDefault(found => found is not null);
         return attribute is null ? null : CustomIdOf(attribute);
     }
@@ -111,12 +100,18 @@ internal static class ObsoleteAttributes
             .Distinct(StringComparer.Ordinal)
             .OrderBy(id => id, StringComparer.Ordinal);
 
-    /// <summary>An assembly or module can be experimental as a whole, and then each of its types and members is.</summary>
-    private static IEnumerable<AttributeData> AttributesOnAssemblyOf(ISymbol symbol) =>
-        new ISymbol?[] { symbol.ContainingModule, symbol.ContainingAssembly }
-            .OfType<ISymbol>()
-            .SelectMany(symbol => symbol.GetAttributes())
+    /// <summary>
+    /// The <c>[Experimental]</c> attributes on the module and the assembly that contain the symbol, a type or a member.
+    /// A module or assembly can be experimental as a whole, and then each of its types and members is.
+    /// </summary>
+    private static IEnumerable<AttributeData> ExperimentalAttributesOnModuleOrAssemblyOf(ISymbol symbol) =>
+        ModuleThenAssemblyOf(symbol)
+            .SelectMany(container => container.GetAttributes())
             .Where(IsExperimentalAttribute);
+
+    /// <summary>The module, then the assembly, that contain the symbol, leaving out one it has not got.</summary>
+    private static IEnumerable<ISymbol> ModuleThenAssemblyOf(ISymbol symbol) =>
+        new ISymbol?[] { symbol.ContainingModule, symbol.ContainingAssembly }.OfType<ISymbol>();
 
     private static string? CustomIdOf(AttributeData attribute) =>
         IsObsoleteAttribute(attribute) ? attribute.NamedArguments.FirstOrDefault(argument => argument.Key == "DiagnosticId").Value.Value as string

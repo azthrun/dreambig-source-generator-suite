@@ -4470,9 +4470,15 @@ public sealed class EntitiesGeneratorTests
             .Select(diagnostic => $"{diagnostic.Id} {source.Substring(diagnostic.Location.SourceSpan.Start, diagnostic.Location.SourceSpan.Length)}")
             .Order(StringComparer.Ordinal);
 
-    /// <summary>The <c>#pragma warning disable</c> line of the one generated file.</summary>
-    private static string PragmaLine(GeneratorDriver driver) =>
-        Assert.Single(driver.GetRunResult().GeneratedTrees).GetText(TestContext.Current.CancellationToken).Lines[2].ToString();
+    /// <summary>The first <c>#pragma warning disable</c> line of the one generated file, the one in its header.</summary>
+    private static string PragmaLine(GeneratorDriver driver)
+    {
+        var pragma = Assert.Single(driver.GetRunResult().GeneratedTrees).GetText(TestContext.Current.CancellationToken).Lines
+            .Select(line => line.ToString())
+            .FirstOrDefault(line => line.StartsWith("#pragma warning disable", StringComparison.Ordinal));
+        Assert.True(pragma is not null, "The generated file has no #pragma warning disable line.");
+        return pragma;
+    }
 
     /// <summary>The names of the public properties in the one generated file, in the order they are emitted.</summary>
     private static IEnumerable<string> GeneratedProperties(GeneratorDriver driver) =>
