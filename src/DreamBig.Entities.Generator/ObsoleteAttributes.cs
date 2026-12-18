@@ -34,17 +34,49 @@ internal static class ObsoleteAttributes
     /// in a fixed order. Leaves out an ID that a <c>#pragma warning</c> cannot name.
     /// </summary>
     public static IEnumerable<string> FindCustomIds(ITypeSymbol type) =>
-        TypeNames.NamedTypesIn(type)
+        PragmaIds(TypeNames.NamedTypesIn(type)
             .SelectMany(named => named.GetAttributes().Concat(AttributesOnAssemblyOf(named)))
-            .Select(CustomIdOf)
-            .OfType<string>()
+            .Select(CustomIdOf));
+
+    /// <summary>
+    /// The IDs under which the compiler reports a use of the member as experimental, in a fixed order: from the member, an
+    /// accessor of it, or one it overrides, since the compiler looks at the overridden one, and from the library of each.
+    /// Leaves out an ID that a <c>#pragma warning</c> cannot name.
+    /// </summary>
+    public static IEnumerable<string> FindExperimentalIds(ISymbol member) =>
+        PragmaIds(SymbolsReportedFor(member)
+            .SelectMany(symbol => symbol.GetAttributes().Concat(AttributesOnAssemblyOf(symbol)))
+            .Where(IsExperimentalAttribute)
+            .Select(CustomIdOf));
+
+    private static IEnumerable<ISymbol> SymbolsReportedFor(ISymbol member)
+    {
+        yield return member;
+        for (var property = member as IPropertySymbol; property is not null; property = property.OverriddenProperty)
+        {
+            yield return property;
+            if (property.GetMethod is { } get)
+            {
+                yield return get;
+            }
+
+            if (property.SetMethod is { } set)
+            {
+                yield return set;
+            }
+        }
+    }
+
+    /// <summary>The IDs that a <c>#pragma warning</c> can name, once each, in a fixed order.</summary>
+    private static IEnumerable<string> PragmaIds(IEnumerable<string?> ids) =>
+        ids.OfType<string>()
             .Where(id => SyntaxFacts.IsValidIdentifier(id) && SyntaxFacts.GetPreprocessorKeywordKind(id) == SyntaxKind.None)
             .Distinct(StringComparer.Ordinal)
             .OrderBy(id => id, StringComparer.Ordinal);
 
-    /// <summary>An assembly or module can be experimental as a whole, and then each of its types is.</summary>
-    private static IEnumerable<AttributeData> AttributesOnAssemblyOf(INamedTypeSymbol type) =>
-        new ISymbol?[] { type.ContainingModule, type.ContainingAssembly }
+    /// <summary>An assembly or module can be experimental as a whole, and then each of its types and members is.</summary>
+    private static IEnumerable<AttributeData> AttributesOnAssemblyOf(ISymbol symbol) =>
+        new ISymbol?[] { symbol.ContainingModule, symbol.ContainingAssembly }
             .OfType<ISymbol>()
             .SelectMany(symbol => symbol.GetAttributes())
             .Where(IsExperimentalAttribute);

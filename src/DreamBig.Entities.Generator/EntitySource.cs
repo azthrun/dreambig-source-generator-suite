@@ -6,7 +6,7 @@ namespace DreamBig.Entities.Generator;
 /// <summary>
 /// Renders the generated part of one <see cref="EntityPart"/>: the members and interfaces of
 /// its Member groups, and its Id equality. The file starts with the <c>&lt;auto-generated/&gt;</c> header,
-/// <c>#nullable enable</c> and a <c>#pragma</c> for obsolete types, <c>global::</c>-qualifies every type it references, and puts <c>[GeneratedCode]</c> on each member, since the
+/// <c>#nullable enable</c> and a <c>#pragma</c> for obsolete and experimental code, <c>global::</c>-qualifies every type it references, and puts <c>[GeneratedCode]</c> on each member, since the
 /// Consumer owns the type.
 /// </summary>
 internal static class EntitySource
@@ -101,13 +101,19 @@ internal static class EntitySource
 
     /// <summary>
     /// The custom IDs, besides CS0612 and CS0618, under which the compiler reports an obsolete or experimental type from a
-    /// setting. It reports that on the setting too, where the Consumer can suppress it, as is not possible here. Nothing
-    /// else is disabled, so that a mistake in the generated code still shows.
+    /// setting, or an experimental Consumer member that a forwarder reaches. It reports that on the setting or the member
+    /// too, where the Consumer can suppress it, as is not possible here. Nothing else is disabled, so that a mistake in the
+    /// generated code still shows.
     /// </summary>
     private static IEnumerable<string> CustomIds(EntityPart part) =>
         part.Groups
             .Where(group => group.UsesType)
             .SelectMany(group => group.Type.CustomIds)
+            .Concat(part.Groups
+                .Where(group => group.ImplementsInterface)
+                .SelectMany(group => group.Members)
+                .Where(member => member.NeedsForwarder)
+                .SelectMany(member => member.ExperimentalIds))
             .Distinct(StringComparer.Ordinal)
             .OrderBy(id => id, StringComparer.Ordinal);
 

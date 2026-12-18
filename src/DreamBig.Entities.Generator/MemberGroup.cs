@@ -216,6 +216,12 @@ internal sealed record MemberSpec(string Summary, string SetBy, string Type, str
     /// <summary>Whether the member is obsolete, which the forwarder then has to be too, so that using it gives no warning or error.</summary>
     public bool IsObsolete { get; init; }
 
+    /// <summary>
+    /// The IDs under which the compiler reports a use of the member as experimental, which the generated file disables
+    /// when it has a forwarder for the member.
+    /// </summary>
+    public EquatableArray<string> ExperimentalIds { get; init; }
+
     /// <summary>Whether the Entity itself has an explicit implementation of the interface's member, which need not reach this one.</summary>
     public bool IsImplementedByEntity { get; init; }
 

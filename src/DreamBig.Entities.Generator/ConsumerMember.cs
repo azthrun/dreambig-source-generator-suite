@@ -17,6 +17,9 @@ namespace DreamBig.Entities.Generator;
 /// <param name="Location">The member's name in the Consumer's code, or <see langword="null"/> when it is generated or comes from a referenced assembly.</param>
 internal sealed record ConsumerMember(string Name, ConsumerMemberUse Use, string? Type, string? NullableType, string? MissingTypes, bool IsObsolete, bool IsFromBaseEntity, LocationInfo? Location)
 {
+    /// <summary>The IDs under which the compiler reports a use of the member as experimental; see <see cref="ObsoleteAttributes.FindExperimentalIds"/>.</summary>
+    public EquatableArray<string> ExperimentalIds { get; init; }
+
     /// <summary>
     /// A member generated for a base Entity, as a derived Entity sees it. <see cref="FindAll"/> finds it only when the
     /// base Entity is in a referenced assembly.
@@ -55,6 +58,7 @@ internal sealed record ConsumerMember(string Name, ConsumerMemberUse Use, string
         NeedsForwarder = member.NeedsForwarder || Use != ConsumerMemberUse.ImplementInterface || Type != member.InterfaceType,
         IgnoresNullability = Type != member.InterfaceType,
         IsObsolete = IsObsolete,
+        ExperimentalIds = ExperimentalIds,
     };
 
     /// <summary>
@@ -121,7 +125,10 @@ internal sealed record ConsumerMember(string Name, ConsumerMemberUse Use, string
                 missingTypes,
                 IsMarkedObsolete(member),
                 isFromBaseEntity,
-                location is null ? null : LocationInfo.From(location));
+                location is null ? null : LocationInfo.From(location))
+            {
+                ExperimentalIds = new([.. ObsoleteAttributes.FindExperimentalIds(member)]),
+            };
         }
 
         ConsumerMemberUse UseOf(IPropertySymbol property)

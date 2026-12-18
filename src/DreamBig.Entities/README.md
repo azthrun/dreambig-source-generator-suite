@@ -321,6 +321,8 @@ public partial class Shipment
 
 `((IHasId<Guid>)shipment).Id = id` sets `shipment.Id`, although its `set` accessor is private. [`Virtual`](#virtual-members) and [`SetterAccess`](#setter-access) do not change your member. If you implement an interface member explicitly yourself, such as `Guid IHasId<Guid>.Id { get; set; }`, the interface uses that, and a member of yours named `Id` can have any type; DBENT008 still lists it. To keep both members, rename the generated one with its [Name template](#name-templates).
 
+If your member is marked `[Obsolete]` or `[Experimental]`, the code generated to reach it gives no warning or error of its own: the compiler reports only your uses of it. The exception is an `[Experimental]` diagnostic ID that a `#pragma` cannot name, such as `restore`: it is still reported in the generated code.
+
 ## Entity defaults
 
 Set a setting once for the whole assembly with `[assembly: EntityDefaults]`, in any file, instead of repeating it on every Entity:

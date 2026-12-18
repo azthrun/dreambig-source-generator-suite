@@ -1859,6 +1859,69 @@ public sealed class EntitiesGeneratorTests
         }
     }
 
+    /// <summary>The generated code that reaches an experimental member gives no error of its own, wherever the attribute is.</summary>
+    [Theory]
+    [InlineData("", "[System.Diagnostics.CodeAnalysis.Experimental(\"EXP001\")] public string? CreatedBy { get; private set; }")]
+    [InlineData("", "public string CreatedBy { [System.Diagnostics.CodeAnalysis.Experimental(\"EXP001\")] get; private set; } = \"\";")]
+    [InlineData("", "public string CreatedBy { get; [System.Diagnostics.CodeAnalysis.Experimental(\"EXP001\")] private set; } = \"\";")]
+    [InlineData("[System.Diagnostics.CodeAnalysis.Experimental(\"EXP001\")] protected string? CreatedBy { get; set; }", "")]
+    [InlineData("[System.Diagnostics.CodeAnalysis.Experimental(\"EXP001\")] protected virtual string? CreatedBy { get; set; }", "protected override string? CreatedBy { get; set; }")]
+    [InlineData("protected virtual string? CreatedBy { [System.Diagnostics.CodeAnalysis.Experimental(\"EXP001\")] get; set; }", "protected override string? CreatedBy { set => base.CreatedBy = value; }")]
+    public void An_experimental_Consumer_member_stands_in_without_an_error_in_the_generated_code(string inherited, string declared)
+    {
+        var source = $$"""
+            #pragma warning disable CS1591, EXP001
+            public class Root { {{inherited}} }
+            [DreamBig.Entities.Entity] public partial class Target : Root { {{declared}} }
+            public static class Probe
+            {
+                public static string? Run()
+                {
+                    DreamBig.Entities.IActorStamped<string?> actors = new Target();
+                    actors.CreatedBy = "alice";
+                    return actors.CreatedBy;
+                }
+            }
+            """;
+
+        foreach (var version in new[] { LanguageVersion.CSharp8, LanguageVersion.Latest })
+        {
+            var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(GeneratorHarness.ConsumerParseOptions.WithLanguageVersion(version), source));
+
+            Assert.Equal(["DBENT008 Target"], Reported(diagnostics, source));
+            Assert.Empty(GeneratorHarness.Problems(output));
+            Assert.Equal("alice", GeneratorHarness.Invoke(output, "Probe", "Run"));
+        }
+    }
+
+    /// <summary>A library can be experimental as a whole, without an attribute on the member.</summary>
+    [Fact]
+    public void A_Consumer_member_from_an_experimental_library_stands_in_without_an_error_in_the_generated_code()
+    {
+        const string Library = "#pragma warning disable CS1591\n[assembly: System.Diagnostics.CodeAnalysis.Experimental(\"EXP001\")]\npublic class Root { public string? CreatedBy { get; protected set; } }";
+        const string Source = """
+            #pragma warning disable CS1591, EXP001
+            [DreamBig.Entities.Entity] public partial class Target : Root;
+            public static class Probe
+            {
+                public static string? Run()
+                {
+                    DreamBig.Entities.IActorStamped<string?> actors = new Target();
+                    actors.CreatedBy = "alice";
+                    return actors.CreatedBy;
+                }
+            }
+            """;
+
+        foreach (var reference in GeneratorHarness.LibraryReferences(Library))
+        {
+            var (output, diagnostics, _) = GeneratorHarness.Run(GeneratorHarness.Compile(Source).AddReferences(reference));
+
+            Assert.Equal(["DBENT008 Target"], Reported(diagnostics, Source));
+            Assert.Empty(GeneratorHarness.Problems(output));
+        }
+    }
+
     /// <summary>
     /// The compiler reports a setting's obsolete or experimental type where the Consumer names it, and can be told not to
     /// there, so the generated code must not report it again.
@@ -1947,6 +2010,28 @@ public sealed class EntitiesGeneratorTests
         Assert.Equal(
             isReportedInGeneratedCode ? ["Source0.cs", generated] : ["Source0.cs"],
             problems.Select(problem => problem.Location.SourceTree!.FilePath).Distinct().Order(StringComparer.Ordinal).Reverse());
+    }
+
+    /// <summary>
+    /// An experimental Consumer member with an ID that a <c>#pragma</c> cannot name stays reported in the generated code,
+    /// and adds no problem of its own. The compiler takes only an identifier, so that ID is a preprocessor keyword.
+    /// </summary>
+    [Fact]
+    public void An_experimental_ID_of_a_Consumer_member_that_a_pragma_cannot_name_does_not_break_the_generated_code()
+    {
+        const string Id = "restore";
+        var source = $$"""
+            #pragma warning disable CS1591
+            [DreamBig.Entities.Entity] public partial class Target { [System.Diagnostics.CodeAnalysis.Experimental("{{Id}}")] public string? CreatedBy { get; private set; } }
+            """;
+
+        var (output, diagnostics, driver) = GeneratorHarness.Run(GeneratorHarness.Compile(source));
+
+        Assert.Equal(["DBENT008 Target"], Reported(diagnostics, source));
+        var generated = Assert.Single(driver.GetRunResult().GeneratedTrees).FilePath;
+        var problems = GeneratorHarness.Problems(output).ToList();
+        Assert.NotEmpty(problems);
+        Assert.All(problems, problem => Assert.Equal((Id, generated), (problem.Id, problem.Location.SourceTree!.FilePath)));
     }
 
     /// <summary>
